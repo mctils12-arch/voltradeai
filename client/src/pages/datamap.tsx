@@ -2224,7 +2224,7 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px solid #cbd5e1" }} /> The restriction's own outline</span>
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dotted #cbd5e1" }} /> Outline read from the notice's text</span>
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dashed #cbd5e1" }} /> A circle that encloses it (outline not sent)</span>
-                    <span className="vt-legend-note">FAA public list (US) and FAA notice feed, each named on its card. The layer's status line says when the FAA's list was read; without that read this is not the FAA's complete list. Faint = starts within 6 hours. Not for flight planning.</span>
+                    <span className="vt-legend-note">FAA public list (US) and a notice feed, each named on its card. The layer's status line says when the FAA's list was read; without that read this is not the FAA's complete list. Faint = starts within 6 hours. Not for flight planning.</span>
                   </>
                 )}
                 {enabled.class_airspace && (

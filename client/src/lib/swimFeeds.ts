@@ -92,5 +92,5 @@ export function feedsSentence(v: FeedsView): string {
   const live = v.feeds.filter((f) => f.state === "receiving").length;
   const read = v.feeds.filter((f) => f.state === "receiving" || f.state === "quiet" || f.state === "disconnected").length;
   const down = v.feeds.filter((f) => f.state === "disconnected" || f.state === "quiet");
-  return `${live} of ${read} FAA feeds the server reads are receiving${down.length ? ` · ${down.map((f) => `${f.name.toLowerCase()} ${FEED_STATE_WORDS[f.state]}`).join(", ")}` : ""} · ${v.feeds.length - read} more not read`;
+  return `${live} of ${read} US air traffic feeds the server reads are receiving${down.length ? ` · ${down.map((f) => `${f.name.toLowerCase()} ${FEED_STATE_WORDS[f.state]}`).join(", ")}` : ""} · ${v.feeds.length - read} more not read`;
 }

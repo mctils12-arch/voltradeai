@@ -218,7 +218,7 @@
       <a href="/credits" data-route="/credits">Credits</a>
       <a href="/terms">Terms</a>
     </div>
-    <p class="foot-small">Live positions come from receivers on the ground, so a plane can drop out far from land. Filed routes come from the FAA and aren&rsquo;t available for every plane. Not for navigation.</p>
+    <p class="foot-small">Live positions come from receivers on the ground, so a plane can drop out far from land. Filed routes aren&rsquo;t available for every plane. Not for navigation.</p>
     <p class="foot-small">&copy; 2026 VolTradeAI. Stock and options pages are information only and are not investment advice.</p>
     <a href="/api/_internal/export" style="display:none" aria-hidden="true" tabindex="-1" rel="nofollow">.</a>
   </div>

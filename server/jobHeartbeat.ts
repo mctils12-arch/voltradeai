@@ -326,7 +326,7 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
       const v = String(env.VOLTRADE_FAA_TFR_LIST ?? "").trim().toLowerCase();
       return !(v === "off" || v === "0" || v === "false" || v === "no") && swimMissingEnv("SWIM_NOTAM", env as NodeJS.ProcessEnv).length === 0;
     },
-    disabledReason: "VOLTRADE_FAA_TFR_LIST off, or the FAA notice feed is not configured",
+    disabledReason: "VOLTRADE_FAA_TFR_LIST off, or the notice feed is not configured",
   },
   {
     // chokepointTransits.ts bootChokepointTransits: first pass 3 min after

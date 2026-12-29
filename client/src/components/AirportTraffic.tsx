@@ -77,7 +77,7 @@ function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: Ai
   const now = Date.now();
   const dim = "var(--flight-ink-dim)";
   const line = { whiteSpace: "nowrap", overflow: "hidden", textOverflow: "ellipsis" } as const;
-  const headline = v ? trafficHeadline(v, v.atMs ?? now) : failed ? `FAA traffic management not read for ${code} (${failed})` : `FAA traffic management not read for ${code}: the answer was not in the expected form`;
+  const headline = v ? trafficHeadline(v, v.atMs ?? now) : failed ? `Traffic management not read for ${code} (${failed})` : `Traffic management not read for ${code}: the answer was not in the expected form`;
   const config = v ? configLine(v, v.atMs ?? now) : null;
   const hasList = !!v && (v.programs.length > 0 || v.restrictions.length > 0 || !!config);
   return (
@@ -101,7 +101,7 @@ function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: Ai
           disabled={!hasList}
           data-vt-airport-traffic-toggle
           style={{ margin: 0, flex: "0 0 auto", padding: "0 12px", minHeight: isPhone() ? 44 : 32, opacity: hasList ? 1 : 0.6, cursor: hasList ? "pointer" : "default" }}
-          title="What the FAA's traffic-management feed lists for this airport: ground stops and delay programs, restrictions, and the runways and hourly rates the tower last reported"
+          title="What the US traffic-management feed lists for this airport: ground stops and delay programs, restrictions, and the runways and hourly rates the tower last reported"
           onClick={() => setOpen((o) => !o)}
         >
           <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" aria-hidden>
@@ -117,13 +117,13 @@ function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: Ai
         </div>
       </div>
       {open && v ? (
-        <div data-vt-airport-traffic-list role="list" aria-label={`FAA traffic management for ${code}`}
+        <div data-vt-airport-traffic-list role="list" aria-label={`Traffic management for ${code}`}
              style={{ maxHeight: full ? undefined : 148, overflowY: full ? "visible" : "auto", overflowX: full ? "visible" : "hidden", display: "flex", flexDirection: "column", gap: 4, fontFamily: "var(--font-mono)", fontSize: full ? 12 : 10.5, lineHeight: 1.4, color: dim, paddingRight: 2 }}>
           {v.programs.map((p) => (
             <div key={p.key} role="listitem" data-vt-traffic-program={p.kind} style={{ overflowWrap: "anywhere" }}>
               <span style={{ color: "var(--flight-ink)", fontWeight: 600 }}>{PROGRAM_WORDS[p.kind]}</span>
               {p.reason ? ` · ${p.reason}` : ""}{periodWords(p.startMs, p.endMs, v.atMs ?? now) ? ` · ${periodWords(p.startMs, p.endMs, v.atMs ?? now)}` : ""}
-              {p.advisory ? <span title="the FAA Command Center advisory that names this program">{` · ${p.advisory}`}</span> : null}
+              {p.advisory ? <span title="the air traffic command center advisory that names this program">{` · ${p.advisory}`}</span> : null}
               {!p.fromProgram ? " · from the advisory only: the program message itself is not in the feed" : ""}
             </div>
           ))}
@@ -132,7 +132,7 @@ function AirportTrafficRow({ code, v, fetchedAt, failed }: { code: string; v: Ai
             <div key={r.key} role="listitem" data-vt-traffic-restriction style={{ overflowWrap: "anywhere" }}>{restrictionLine(r, v.atMs ?? now)}</div>
           ))}
           <div data-vt-airport-traffic-source>
-            FAA traffic-management feed (SWIM TFMS), as received: {v.searched} programs and restrictions searched for {code}.
+            US air traffic-management feed, as received: {v.searched} programs and restrictions searched for {code}.
             {v.restrictions.length ? " A restriction is listed until its published end; one cancelled early can still be listed." : ""}
             {" "}{restartWords(v, v.atMs ?? now)}
             {" "}{timeMode === "zulu" ? "Times are Zulu. " : ""}Not for operational use. Read {fmtAge(now - fetchedAt)} ago{failed ? `; the last refresh failed (${failed})` : ""}.

@@ -3,6 +3,12 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [PRODUCT] — LABELS FOR FILED PLANS, TRAFFIC PROGRAMS AND NOTICES NAME THE FEED (v1.0.2004)
+TERRITORY: words only: airport card, flight restrictions, Streams page, plane page, main page, two API source lines, layers.json.
+CHANGED: these come through the SWIM Cloud Distribution Service, whose agreement asks that redistributed information isn't characterized as FAA data. The labels now say "filed plans", "traffic-management feed" and "notice feed". Charts, airport diagrams, procedures, the public restriction list (tfr.faa.gov) and the registry keep their FAA credit. The wire value FILED_FAA is unchanged.
+CHECKED: server/feedWording.test.ts reads every text in client/src and server and fails on a label that names the feed that way.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.

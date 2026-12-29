@@ -157,7 +157,7 @@ test("the status line: counts, what is held, and how old the data is", () => {
   assert.equal(short.withoutShape, 7);
   assert.equal(statusWords(short, NOW), "1 in force, 0 starting within 6 hours of 18 held · 7 restriction notices arrived without a shape and are not drawn · not the FAA's complete list · last notice received 12 s ago");
   assert.match(statusWords(parseFlightRestrictions(answer([], { stats: { tfrs: 3, tfrs_without_shape: 1 } }))!, NOW), /1 restriction notice arrived without a shape and is not drawn/);
-  assert.equal(statusWords(parseFlightRestrictions(answer([]))!, NOW), "None in force or starting within 6 hours among the 18 held from the FAA notice feed · not the FAA's complete list · last notice received 12 s ago");
+  assert.equal(statusWords(parseFlightRestrictions(answer([]))!, NOW), "None in force or starting within 6 hours among the 18 held from the notice feed · not the FAA's complete list · last notice received 12 s ago");
   const quiet = parseFlightRestrictions(answer([], { feed: { connected: true, last_message_at: NOW - 11 * 60_000 } }))!;
   assert.equal(feedWords(quiet, NOW), "notice feed quiet, last notice received 11 min ago");
   const down = parseFlightRestrictions(answer([], { feed: { connected: false, last_message_at: NOW - 3 * H } }))!;

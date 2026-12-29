@@ -21,7 +21,7 @@ test("the five feeds as production reports them: three receiving, one deliberate
     ["SFDPS", "Flight plans", "receiving"], ["TFMS", "Traffic management", "receiving"], ["STDDS", "Terminal data", "not_consumed"],
     ["NOTAM", "Notices to airmen", "receiving"], ["ITWS", "Terminal weather", "not_set_up"],
   ]);
-  assert.equal(feedsSentence(v), "3 of 3 FAA feeds the server reads are receiving · 2 more not read");
+  assert.equal(feedsSentence(v), "3 of 3 US air traffic feeds the server reads are receiving · 2 more not read");
   // a dropped message is said, with the number
   assert.equal(feedCounts(v.feeds[0]), "18,113 messages since the server started · 17,506 handled · 607 dropped under load");
   assert.equal(feedCounts(v.feeds[1]), "21,624 messages since the server started");
@@ -43,7 +43,7 @@ test("connected with no recent message is quiet, not receiving; a dropped connec
     NOTAM: feed({ messagesReceived: 0, lastMessageAt: null }),
   } }, NOW)!;
   assert.deepEqual(v.feeds.map((f) => f.state), ["quiet", "disconnected", "quiet"]);
-  assert.equal(feedsSentence(v), "0 of 3 FAA feeds the server reads are receiving · flight plans quiet, traffic management disconnected, notices to airmen quiet · 0 more not read");
+  assert.equal(feedsSentence(v), "0 of 3 US air traffic feeds the server reads are receiving · flight plans quiet, traffic management disconnected, notices to airmen quiet · 0 more not read");
   assert.equal(feedCounts(v.feeds[1]), "40 messages since the server started · 38 handled · 2 failed to parse · 3 reconnects");
   assert.equal(v.feeds[1].lastError, "socket closed");
 });
