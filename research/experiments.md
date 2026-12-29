@@ -129318,6 +129318,15 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 **Not checked.** The private network between the two services: only the live main server can ask.
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
+## 2026-12-27 (owner-asked, options question) [RULE-REVIEW] — A LOG-ONLY test of one sold-put rule at real quotes both ends: no earnings report before expiry, no 21-day close (server/optionsPaperLog.ts, research/options_paper_log_2026-12-27.md) (v1.0.1991)
+TERRITORY: T-BOT, a new read-only module; a small read helper (server/alpacaDataGet.ts), one boot line in server/routes.ts, one probe in server/bot.ts + diag.ts, one job in jobHeartbeat.ts. Opened as a DRAFT for the owner on a branch the auto-merge job does not take. No strategy, parameter, sizing, risk-limit or order code is edited, and no existing measurement changes: no before/after to state.
+WHY: the owner asked why options lost and whether it was how they are bought and sold. A replay of the 447 archived puts (07-06 to 10-26, entries re-dated to their true session) found today's exits at about even at the midpoint and a loss at the full spread; the best of 12 cells kept +$12 a contract at the midpoint with the stock's move removed (95% -15 to 31), +$1 at the bot's limit price. Its exits were MODEL prices, because the archive's names rotate. He said to draft the forward log.
+PRIOR (before any data): 10% that it passes.
+CHANGE: after the evening chain archive, up to 10 puts the bot's selection would have sold (drawn by a hash of date + name, never by price) are logged, then marked once a day at their own closing bid and ask under today's exits and under the tested ones, at three prices, with the stock's move removed. One pre-registered reading: 900 matured puts or 2027-12-31, taken once by the code.
+UI: the job's row on Pipeline health says how far the test is. Profit figures stay off the pages until the one reading (ladder gate 2).
+TESTS: server/optionsPaperLog.test.ts (21). Server, client, tsc ratchet, counter ratchet and both smokes green here; python 6,048 passed, 1 failed (test_earnings_language_gate2: it reads Yahoo, which this container blocks; same on untouched main).
+KILL DATE: 2027-12-31 (it stops opening rows by itself). OFF SWITCH: VOLTRADE_OPTIONS_PAPER_LOG=off. ROLLBACK: revert; no trading code reads the log.
+FIRST LOOK OWED: the first trading evening after merge, `GET /api/diag/options_paper_log?rows=1`: rows opened, quotes found for them the next day, few lookups failed.
 STARVED: no.
 
 ## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
@@ -129374,3 +129383,28 @@ STARVED: yes. Queued: what grows with the window, page and chip, counted part by
 **Holds the self-tuning of 1.0.1992 too,** because both change which tiles are looked through.
 **Rollback:** revert.
 STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
+
+## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — One page per company: the price, what to know today, its sites and its filings (client/src/stock/ new; client/src/pages/home.tsx; scripts/visual_check.mjs)
+
+**Found.** To learn about one stock today a person opens up to twelve panels, two of which can disagree about it, and the one thing other services don't have, what is happening at the company's own plants, is on the map and not on any stock.
+
+**Built.** `#/stock/<SYMBOL>`: price and chart, "What to know today" (fixed rules in client/src/stock/facts.ts, each line with its source: reactors at 0% or reduced from the NRC's daily report, NWS warnings over its sites, Form 4 buys and sales of the past month, the next report, the newest headline), four numbers, then Overview, Sites, Options, Company, Who's buying, News and filings. Only routes that exist already. No Sites tab where no site is linked, and no filler line on a quiet day.
+
+**Left out on purpose.** The rule-made call in /api/analyze ("Buy puts" and the like), ranked spreads, gamma lines and the research score: none has passed a gate. A test fails if the page reads them. Option prices are described as what traders pay for, not a forecast.
+
+**Who sees what.** Prices, options and headlines are asked for only for the owner, because the market data plan is for personal use. Other accounts see the public records: sites, reactors, warnings, filings.
+
+**Checked.** client/src/stock/facts.test.ts; the harness pages `stock` and `stockmember` at 390, 768 and 1440 px, no hard failure; a scripted run at 1440 and 360 px over every tab, range, look-up, list button, Back, the hand-over to the live map, a member's view, a source still filling, and every source failing (each loading line ends within 30 s).
+
+**Not checked.** The live site's data. The live answers behind the longer ranges. The chart asks /api/bot/bars for a start day, which that route does not read yet; until it does the page opens on today, and says that the longer ranges, the averages and three of the marks turn on with the server update.
+
+**The chart (owner, 19:30Z: "can we get a better graph more choices").** It opens as one line with volume, the full width of the page. Nine ranges from a day to everything held; area, line, candles and bars; drag, pinch, wheel, keys and buttons to move and zoom; up to three stocks or the S&P 500 beside it as percent change; 20, 50 and 200-day averages, VWAP, RSI 14 and MACD 12/26/9; marks for insider trades, results, dividends and reactor shutdowns, each with its date and source. Each choice says in a sentence what it shows, and that RSI and MACD describe past prices, since nothing in research/ supports more. The page says how far back the prices and the reactor reports really go.
+**The look (owner, 20:36Z: "Make it look more high-end looks cheap").** One accent, two soft colours for up and down (they differ in lightness too, so they hold for colour-blind readers), grey volume, no upright grid lines, plain text ranges, and four words (Compare, Style, Indicators, Marks) that each open one short list, from the bottom on a phone. The large price reads the day under the pointer, so the figures sit in one place. The four boxes of numbers became plain rows. The site-wide scan-line texture is off on this page, because it showed as stripes in the chart's shade.
+**Phones.** Looked at once more at 360 by 780 and 412 by 915, upright and sideways. Held sideways, the chart was taller than the screen and the lists hid it; now the whole chart and its ranges fit, and a list stands at the left, clear of the newest prices.
+**Own drawing, no package.** lightweight-charts 5.4.0 (Apache-2.0, about 62 KB gzipped) was the other candidate; its notice asks for a credit and a link to TradingView on the page. The bot page's chart already had the scales and the zoom, so this one reuses them: 14 KB gzipped, loaded only where prices show.
+**Checked.** chart/series.test.ts (RSI against Wilder's own worked series), and a scripted run at 1440 and 360 wide with mouse, keys and touch: every range and option, drag, pinch, hold and slide, a tap on a mark, a symbol with no prices, today's server, no bars, every source failing.
+
+**Known gaps.** Only companies in datacore/entity_map.json have sites. The registry still gives FirstEnergy three plants it no longer has; the page leaves them out until the map is corrected.
+
+**Rollback:** revert. The older trading panels are unchanged.
+STARVED: no.
