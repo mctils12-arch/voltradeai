@@ -11,7 +11,7 @@ source-of-truth URL. "Resell" = include in a paid data API response.
 |---|---|---|---|
 | SEC EDGAR (Form 4, 8-K) | US public domain | YES | none; courtesy attribution |
 | NOAA Office of Coast Survey ENC Direct — Anchorage_Area (ACHARE) polygons (port congestion / waiting-at-anchor, 2026-12-16; datacore/sites/port_anchorages.json) | US government work, public domain (NOAA ENC data is free to use; ENC Direct carries NOAA's "not for navigation" notice) | YES | courtesy credit on the Credits page; the port card names the source and repeats "not for navigation" |
-| NOAA/NWS (radar) | US public domain | YES (as display tiles we don't — see OWM row for why tiles differ) | none |
+| NOAA/NWS (radar) | US public domain | YES | none |
 | NOAA/NWS Storm Prediction Center (storm_reports layer: today/yesterday filtered storm-report CSVs + Day 1 categorical outlook GeoJSON; archived 2024-05-06 day as test fixture) | US Government work, public domain (weather.gov/disclaimer, read 2026-12-16) | YES | courtesy credit; reports labelled preliminary/unverified, outlook labelled a forecast |
 | NOAA National Hurricane Center / CPHC (hurricanes layer: CurrentStorms.json + the NWS tropical ArcGIS service; archived GIS advisory as test fixture) | US Government work, public domain (nhc.noaa.gov/disclaimer.shtml, read 2026-12-16) | YES | courtesy credit; safety-of-life disclaimer on every card. JTWC (DoD) not used |
 | USGS (3DEP, Landsat) | US public domain | YES | none |
@@ -44,7 +44,7 @@ source-of-truth URL. "Resell" = include in a paid data API response.
 | aisstream.io (vessels) | ToS-conditional | CONDITIONAL | re-read redistribution terms at switch; vessel + AIS-derived endpoints marked conditional until then |
 | Digitraffic Marine AIS, Finland (vessels layer, server/aisFeed.ts) | CC BY 4.0 (digitraffic.fi terms, read 2026-12-16) | YES | "Fintraffic / digitraffic.fi, CC BY 4.0" credit |
 | Kystverket live AIS stream, Norway (vessels layer, server/aisNorway.ts; raw TCP, no key; Norwegian economic zone, Svalbard, Jan Mayen; fishing vessels under 15 m and leisure craft under 45 m left out by Kystverket) | NLOD 2.0 (Kystverket "Access to AIS data", read 2026-12-27): use, copying, redistribution and commercial use with credit | YES | "Contains data under the Norwegian licence for Open Government data (NLOD) distributed by Kystverket" |
-| OpenWeatherMap (temp/wind tiles) | Display product | NO | excluded from the data API entirely; on-map display with attribution only |
+| NOAA GFS 0.25° (wind and temperature layers; read by the browser from NOAA Open Data on AWS and Microsoft Azure) | US public domain, "may be used without charge for any lawful purpose" (weather.gov/disclaimer, read 2026-12-27) | YES | none required; credited on the Credits page. Replaced OpenWeatherMap (display only, not resellable) 2026-12-27 |
 | Copernicus S1/S2 (imagery) | CC BY-SA-like open license (free incl. commercial) | YES | attribution "Contains modified Copernicus Sentinel data [year]" |
 | WRI GPPD (power plants) | CC BY 4.0 | YES | attribution required |
 | Natural Earth (borders; since 2026-12-07 also 10m land + minor islands + 50m countries as a BUILD-TIME input for the submarine cables layer's section-end and landing-country classification, nothing of it shipped) | Public domain — re-read at the source 2026-12-07 (naturalearthdata.com/about/terms-of-use: "All versions of Natural Earth raster + vector map data found on this website are in the public domain … commercial purposes") | YES | none (courtesy credit shown on the cable card) |

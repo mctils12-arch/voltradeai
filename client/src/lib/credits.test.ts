@@ -81,7 +81,6 @@ test("credits whose terms require them stay on the map", () => {
   assert.equal(onScreenAttribution("© Esri, Maxar, Earthstar Geographics"), "© Esri, Maxar, Earthstar Geographics");
   assert.equal(onScreenAttribution("© OpenStreetMap contributors, ODbL"), "© OpenStreetMap contributors");
   assert.equal(onScreenAttribution("adsb.lol"), "adsb.lol");
-  assert.equal(onScreenAttribution("Weather data © OpenWeatherMap"), "Weather © OpenWeatherMap");
   assert.equal(onScreenAttribution("Surface water © EC JRC/Google"), "Surface water © EC JRC/Google");
   // mixed strings keep exactly their required parts
   assert.equal(onScreenAttribution(PIPELINE_ATTRIBUTION),
@@ -98,7 +97,7 @@ test("public-domain, CC0 and link-satisfiable CC BY 4.0 credits move to the Cred
     NOAA_HILLSHADE_ATTRIBUTION, "Wikidata (CC0 1.0)", "Global Energy Monitor (CC BY 4.0)",
     "Place data © GeoNames (CC BY 4.0)", "U.S. EPA UCMR 5, public domain", GEBCO_ATTRIBUTION,
     "HIFLD — U.S. DHS / Oak Ridge National Laboratory (public domain)", ASSET_EVENT_ATTRIBUTION,
-    CABLE_APPROX_ATTRIBUTION, "US BOEM (public domain)", STAR_CATALOG_CREDIT,
+    CABLE_APPROX_ATTRIBUTION, "US BOEM (public domain)", STAR_CATALOG_CREDIT, "Wind and temperature: NOAA GFS",
   ]) assert.equal(onScreenAttribution(s), undefined, s);
 });
 
@@ -130,6 +129,6 @@ test("the addSource seam rewrites attribution and nothing else", () => {
 test("the control's Credits link and the tripwire list", () => {
   assert.match(CREDITS_LINK_HTML, /href="\/credits"/);
   const trip = tripwireItems().map((t) => t.id);
-  for (const id of ["gem", "esri-world-imagery", "openweathermap", "sipri-johnston"]) assert.ok(trip.includes(id), id);
+  for (const id of ["gem", "esri-world-imagery", "sipri-johnston"]) assert.ok(trip.includes(id), id);
   assert.ok(!trip.includes("openstreetmap"));
 });

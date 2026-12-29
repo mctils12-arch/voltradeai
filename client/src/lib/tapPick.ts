@@ -55,7 +55,7 @@ export interface Candidate {
 }
 /** the decision on the event: one thing, or a list the reader chooses from */
 export type TapPick = Candidate | { kind: "list"; items: Candidate[] };
-export type PickedEvent = { __vtPick?: TapPick; __vtAirClaim?: boolean; __vtFeatClaim?: boolean };
+export type PickedEvent = { __vtPick?: TapPick; __vtAirClaim?: boolean; __vtFeatClaim?: boolean; /** a sea reading is being looked up here: true once there is one */ __vtSea?: Promise<boolean> };
 
 /** a click another handler has answered, or that was decided for another thing */
 export const taken = (oe: PickedEvent | undefined | null): boolean => !!(oe?.__vtAirClaim || oe?.__vtFeatClaim || oe?.__vtPick);
