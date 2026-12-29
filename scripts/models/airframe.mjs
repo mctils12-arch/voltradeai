@@ -220,7 +220,7 @@ export function buildAircraft(sp0, hi = 1) {
       const u = i / n, s = lerp(q.s0, q.s1, u), e = Math.sin(Math.PI * Math.min(1, Math.max(0, u))) ** 0.45, sh = q.pod ? Math.min(1, u / 0.09, (1 - u) / 0.3) ** 0.55 : 1; G.push([]);
       for (let j = 0; j <= m; j++) { const a = lerp(-Math.PI / 2, Math.PI / 2, j / m), k = Math.sign(Math.sin(a)) * Math.abs(Math.sin(a)) ** 0.8; G[i].push([k * q.w / 2 * (q.pod ? lerp(0.12, 1, sh) : lerp(0.55, 1, e)), Y(s), q.zTop - (q.zTop - q.zBot) * (q.pod ? lerp(0.02, 1, sh) : lerp(0.35, 1, e)) * Math.abs(Math.cos(a)) ** 0.62]); }
     }
-    b.with({ c: col.belly, slot: SLOT.BELLY }, () => b.grid(G));
+    b.with({ c: col.belly, slot: SLOT.BELLY }, () => b.grid(G, { rev: true })); // skin faces out
   }
   // ── lifting surfaces ──
   const secOf = (w) => ({ p: [w.x, Y(w.s), w.z], chord: w.c, t: w.t ?? 0.11, n: w.n, camber: w.cam });

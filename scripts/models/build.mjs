@@ -41,6 +41,7 @@ function build(j) {
   }
   // how far the wheels (or skids) hang below the origin
   const groundM = j.kind !== "aircraft" ? 0 : j.s.gear ? -j.s.gear.z : -hi.bounds().mn[2];
+  for (const m of [hi, lo, close]) m?.faceOut(); // every skin faces out, or it is lit from the wrong side
   const reach = j.kind === "ship" ? j.s.B * 0.5 : null;
   hi.bakeAO({ rays: 40, reach }); lo.bakeAO({ rays: 16, reach }); close?.bakeAO({ rays: 36, reach, mirror: j.kind === "aircraft", grid: 1800 });
   const r = writeVtm2(path.join(OUT, `${j.id}.vtm`), hi, lo, { lengthM: j.L, groundM });
