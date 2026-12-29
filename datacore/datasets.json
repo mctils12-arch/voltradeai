@@ -724,7 +724,7 @@
   },
   {
    "id": "boundaries",
-   "label": "Country borders (Natural Earth 1:110m)",
+   "label": "Country shapes (Natural Earth 1:110m), for country lookups, country fills and the installed plane app",
    "layer": "boundaries",
    "storage": "repo",
    "builder": null,
@@ -758,7 +758,7 @@
   },
   {
    "id": "boundaries_admin1",
-   "label": "State and province lines (Natural Earth 1:50m)",
+   "label": "State and province lines (Natural Earth 1:50m), for the installed plane app",
    "layer": "boundaries_admin1",
    "storage": "repo",
    "builder": "scripts/boundaries_admin1_build.py",
@@ -789,6 +789,26 @@
     ]
    },
    "builder_note": "Natural Earth releases rarely; rebuilt by hand on a new release, not on a cadence"
+  },
+  {
+   "id": "borders_world",
+   "label": "Country, coast and state lines (OpenStreetMap via Overture Maps)",
+   "layer": "boundaries",
+   "storage": "repo",
+   "builder": "scripts/borders_build.py",
+   "artifacts": [
+    "client/public/tiles/borders.meta.json",
+    "client/public/tiles/borders_admin1.pmtiles",
+    "client/public/tiles/borders_country.pmtiles"
+   ],
+   "builder_note": "its builder writes the output directly, outside the shrink guard, and records the manifest after (scripts/borders_build.py --manifest-only)",
+   "rebuild_every_h": null,
+   "max_age_h": null,
+   "max_age_note": "borders and coasts change rarely; rebuilt by hand from a newer monthly Overture release, not on a cadence",
+   "shrink": {
+    "feature_count": 0.05,
+    "countries": 0.02
+   }
   },
   {
    "id": "pfas",

@@ -115,7 +115,7 @@ test("two about as near: the reader chooses, nearest first, with what lies under
 test("what can't be seen, has no card, or is only a backdrop is not picked", () => {
   const a = point("sites-pt", 100, 100, "Site");
   assert.equal(at(fake([a], ["sites-pt"]), 100, 100), null, "faded out");
-  const border = line("ne-boundaries", { x: 0, y: 100 }, { x: 300, y: 100 }, "Border");
+  const border = line("borders-country", { x: 0, y: 100 }, { x: 300, y: 100 }, "Border");
   assert.equal(at(fake([border]), 50, 100), null, "left to the line picker");
   assert.equal(name(at(fake([area("alerts-fill", "Flood Watch"), border]), 50, 100)), "Flood Watch");
 });
@@ -167,7 +167,7 @@ test("height only settles what a finger can't well tell apart", () => {
 
 test("space junk over a sea cable or a border: the junk, out to where the finger is plainly on the line", () => {
   const line = (id: string, props: object) => ({ layer: { id, type: "line" }, properties: props, geometry: { type: "LineString", coordinates: [[1, 0], [1, -2]] } });
-  const map = fake([line("submarine-cables-active", { id: "t:marea:1:0:0" }), line("ne-boundaries", { name: "Canada" })] as never);
+  const map = fake([line("submarine-cables-active", { id: "t:marea:1:0:0" }), line("borders-country", { name: "Canada" })] as never);
   let off = 0;
   registerOwnPicker(map, "space_junk", { name: "Space junk", near: (_p, r) => (off <= r ? [{ index: 3, dist: off, label: "DEB 3", height: 800_000 }] : []) });
   const by = (px: number, coarse: boolean) => { off = px; const d = decide(candidatesAt(map, { x: 100, y: 100 }, coarse, (id) => id), coarse, 9_000_000); return d && d.kind !== "list" ? d.label : name(d); };
@@ -264,7 +264,7 @@ test("the look under a moving mouse waits for the mouse to rest where it takes l
 
 test("only layers that open something are asked, and the picks are those of asking about all of them", () => {
   const seed = (n: number) => () => { n = (n * 1103515245 + 12345) & 0x7fffffff; return n / 0x7fffffff; };
-  const kinds = ["plants-pt", "sites-pt", "city-label", "cables-line", "ne-borders-line", "trail-line", "vt-picked-pt", "alerts-fill", "nobody-pt"];
+  const kinds = ["plants-pt", "sites-pt", "city-label", "cables-line", "borders-country", "trail-line", "vt-picked-pt", "alerts-fill", "nobody-pt"];
   let picks = 0;
   for (let run = 0; run < 60; run++) {
     const r = seed(run + 1), xy = () => [r() * 200, r() * 200];
@@ -279,7 +279,7 @@ test("only layers that open something are asked, and the picks are those of aski
       const brief = (m: PickMap) => candidatesAt(m, { x, y }, coarse, (id) => id).map((c) => [c.layerId, c.label, c.kind, c.on]);
       askedOf.length = 0;
       const got = brief(map);
-      assert.ok(askedOf.every((l) => l && !l.some((id) => /^(ne-|trail-|vt-)/.test(id))));
+      assert.ok(askedOf.every((l) => l && !l.some((id) => /^(borders-|trail-|vt-)/.test(id))));
       assert.deepEqual(got, brief(all));
       picks += got.length;
     }

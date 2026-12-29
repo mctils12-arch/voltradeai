@@ -107,10 +107,10 @@ test("mount order: under the first point/line/label layer, never under its own o
   const layers = [
     { id: "imagery", type: "raster" },
     { id: "steelraw-outline", type: "line" },
-    { id: "ne-admin1", type: "line" },
+    { id: "borders-state", type: "line" },
     { id: "ships", type: "symbol" },
   ];
-  assert.equal(choroplethBeforeId(layers), "ne-admin1");
+  assert.equal(choroplethBeforeId(layers), "borders-state");
   assert.equal(choroplethBeforeId([{ id: "imagery", type: "raster" }]), undefined);
 });
 

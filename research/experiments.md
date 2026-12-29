@@ -127935,6 +127935,21 @@ ALSO: a single page opened on its own (News) still showed the six empty stock ti
 AFTER, same page, same width: Clinical trials 274 -> 1 (a source link inside a sentence), Signals 36 -> 0 and no sideways scroll, Analyze 103 -> 32 (31 are "?" marks whose tap area is larger than their box); Clinical trials table 53 -> 540 px.
 CHECKED: client 2,709 of 2,709; build clean; tsc ratchet 5 <= 5. Styles applied locally to the live site in desktop Chrome, signed out.
 NOT CHECKED: `npm run visual` (no browser in this container); a real phone and touch; signed-in owner pages.
+
+## 2026-12-27 (owner-asked, 16:05 ET) [PRODUCT] — Country borders, coastlines and state lines follow their real shape (scripts/borders_build.py, client/public/tiles/borders_*.pmtiles, client/src/lib/borders.ts new; datamap.tsx, linePick.ts, farEarth.ts) (v1.0.2017)
+TERRITORY: T-CLIENT, the two border layers only. OWNER'S WORDS: "here it does not follow the country or state exactly" (phone photo of /data at z6 over Sweden).
+CAUSE: the country layer drew Natural Earth 1:110m, 10,654 points for the whole world, so at z6 one straight stroke crossed 100+ km of coast. The state layer drew Natural Earth 1:50m, 581 lines in 9 countries.
+FIX: both layers now read zoomed vector tiles (z0-9) built from Overture Maps 2026-12-16.0: 374 land borders, the OpenStreetMap coastline, 8,834 state and province lines in 204 countries and territories. Points are thinned to half a pixel per zoom; nothing is smoothed or curved, so a border that is straight on the ground stays straight. The coast is cut to the source's exact 1-degree cells, or the cells' overlap draws a grid across the land.
+LICENCE: free sources. Border and state lines: OpenStreetMap (ODbL 1.0) 15,279 source records, geoBoundaries (CC BY 4.0) 18. Coastline: OpenStreetMap in every one of 72,682 records sampled. Both allow a paid site with credit; ODbL asks that a changed copy of the DATA be offered under the same licence. Recorded in attributions.json, LICENSING_AUDIT.md, datasets.json.
+ACCURACY (random source points, distance to the drawn line at z9): borders and coast, 887 points, median 2.1 m, p95 10.0 m, max 18.5 m. State lines, 700 points, median 2.4 m, p95 11.7 m, max 17.0 m. Points on the source's own 1-degree cell cuts are left out of the first count: those cuts are not coast and are deliberately not drawn.
+SPEED (owner's Chrome, 1280x529 at 1.5x, borders alone on an empty globe, both layers on, best of three interleaved rounds; best-case ms per frame with a GPU read-back, then triangles):
+  z2 world: old 5.1 ms / 268k, new 8.1 / 285k. z4 Europe: 5.7 / 77k, 6.7 / 168k. z5 US: 5.8 / 42k, 6.0 / 67k. z6 Sweden: 7.9 / 24k, 8.2 / 89k. z9 Norway: 6.7 / 13k, 5.2 / 66k.
+  Draw calls old and new differ by at most 7 per frame. The machine was busy with other tabs, so medians swung by 2-3x between rounds and are not quoted. NOT measured: a phone. To buy speed: borders and coast share one style layer, joins and caps are plain, islands under 3 px are left out per zoom.
+DISPUTES: 47 lines the source marks as disputed are dashed. NOT marked by the source, so solid: the India-Pakistan line in Kashmir; Western Sahara's outer border is labelled Morocco; Crimea's coast is labelled Ukraine. The map takes no side; sea boundaries are not drawn.
+OTHER LINE LAYERS CHECKED, NOT CHANGED: time zones follow borders (of samples near a border, median 35 m off). Undersea cables have long straight pieces in their data (64 segments over 300 km in the main file, 1,210 in the extra one): the cable layer's own work.
+KEPT: /api/data/boundaries (country look-up and fills) and /api/data/boundaries_admin1. Taken out at first, put back on 2026-12-29: the plane app on the owner's phone (0.2 to 0.4) draws its lines from both.
+COST: 61.6 MB of tiles in the repo and image; a visitor downloads only the tiles on screen, and the state file only with that layer on.
+LIMITS: npm run visual not run here (no local browser in this container); the shipped style was looked at on the live map in the owner's Chrome.
 ROLLBACK: revert.
 
 ## 2026-12-27 (owner request, Sun) [PRODUCT] — a searched plane with no signal shows its FAA-filed route and ETA on the map, marked as a plan and not a position (T-CLIENT: components/NoSignalPlan.tsx and lib/air/filedPlan.ts new; PlannedRoute.tsx, lib/air/{flightPlan,planCurtainLayer,planRouteController,planeFind}.ts; the search, card and camera wiring in datamap.tsx; index.css .vt-nosig. Server: filedRoute.ts new; aircraftFindFiled.ts, aircraftFind.ts, flightPlans.ts, swimSfdps.ts; one registration in routes.ts. Shared: docs/aircraft_app_data_contract.md 7a, UI_COVERAGE.md, package.json, research/experiments.md) (v1.0.1817)
@@ -129207,6 +129222,8 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
 STARVED: no.
 
+CI NOTE on the borders change above (2026-12-27): 13 tests of test_dtcc_trs_panel_job.py went red on that branch. The job stops at a 600 MB process peak, and under pytest the process is the whole run, whose peak had reached 616 MB. Measured on the suite up to that file: main 473 MB, this branch 466 MB here, so the borders tests did not raise it. Reproduced by holding 700 MB first (13 failed), fixed in the test helper (21 pass with the same 700 MB); the job's own 600 MB default is unchanged and now has a test.
+
 ## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
 TERRITORY: T-CLIENT, the map. New file client/src/lib/labelRounds.ts and one line in datamap.tsx. No layer, style, data or server change.
 ASK (owner, verbatim): "and work on speed fixes for all the layers"; earlier: "if I have all 200, 300 layers on, can we still run it and run it fast and zoom around fast?"
@@ -129217,3 +129234,14 @@ NOT CHECKED: a browser. The graphics chip's time doesn't change.
 FALSIFIED BY: labels that stay in the wrong place, or missing, for more than a second after a zoom through 10 or after switching a layer on.
 ROLLBACK: revert, or take installLabelRounds(map) out of datamap.tsx.
 STARVED: no.
+
+## 2026-12-29 (owner okayed the borders 2026-12-27; leveled for the evening line, 14:10 ET) [PRODUCT] — The detailed borders, level with v1.0.1980, and what they cost now (client/src/lib/tapPick.ts, farEarth.ts, linePick.ts) (v1.0.2017)
+FOUND WHILE LEVELING, two rules main gained since that went by the old layers' names: borders stay drawn when the whole Earth is in view (farEarth.ts), and a tap near something else never picks a border (tapPick.ts). Both now name the new layers; without the second, every coast in reach of a finger would have won taps from what is on it. KEPT after all: /api/data/boundaries_admin1 and its file, which the installed plane app reads.
+SPEED, CORRECTED 14:13 ET the same day. The first numbers here said "quicker in a fast zoom" and were wrong: the bench multiplies small answers up to 1,500 features, and it did that to the two old border files as well (ten times too much old data). Measured again with the files as they are (the site's own page on a computer without a screen; page work in ms a frame, median of 3 interleaved rounds; both layers on, v1.0.1979 then this):
+  3D ground, 1280x551: moving near 2.13, 2.05; country 1.73, 1.69. Fast zoom near 3.77, 3.78; country 2.90, 2.76.
+  flat, 1280x551: moving near 2.02, 2.00; country 1.82, 1.82; Swedish coast 1.27, 1.43. Zoom 3.20, 3.20; 2.32, 2.64; 1.63, 1.74.
+  flat, 2560x1440: moving near 4.82, 5.11; country 4.94, 5.46; coast 2.50, 2.53. Zoom 8.90, 8.91; 4.54, 4.79; 4.91, 5.09. Ready 0.80 to 0.86 s before, 0.84 to 0.98 s after.
+  Whole frames swing by more than most of these differences, so the border layers and their sources were also timed by themselves (one run each): between 0.10 ms a frame less and 0.10 ms more than the old ones. So: level, not quicker.
+WHOLE EARTH IN VIEW (asked: is the 5.1 to 8.1 ms of 12-27 the borders?). Triangles of the border layers a frame, old then new, globe, 1280x551: z0.6 65k, 52k; z1.4 118k, 85k; z2 116k, 133k; z3 117k, 146k. So z2 and z3 were heavier. Those two zooms are now thinned to 0.6 and 0.75 px with islands from 4 px (WORLD_VIEW_UNITS): z2 111k, z2.6 113k (old 147k), z3 106k, z3.6 85k (old 84k). At 2560x1440: z2 111k (old 122k), z2.5 130k (167k), z3 199k (147k: more of Arctic Canada is in view), which is 5% of all that frame draws. Up to 10 more draw calls a frame at these zooms. Every other zoom's tiles are byte for byte what they were. Drawn side by side the two thinnings differ by under a pixel.
+  The 3 ms themselves were most likely the busy computer: on 12-27 the same view had 6% more triangles, while z6 had nearly four times as many as before and took 0.3 ms longer. NOT re-timed on a graphics chip: that needs a real browser.
+BASE LAYER: the lines still go in under every other line, icon and name.

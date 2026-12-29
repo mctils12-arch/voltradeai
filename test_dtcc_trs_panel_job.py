@@ -45,7 +45,17 @@ def run(tmp_path, **kw):
     kw.setdefault("build", fake_vendor())
     kw.setdefault("max_days", 10_000)
     kw.setdefault("ftd_fetch", lambda root, budget_s: None)      # no SEC request from a test
+    # The job reads its process's lifetime peak memory. Here that process is the whole pytest run, whose peak belongs to
+    # whichever tests ran before (616 MB on 2026-12-27, over the job's 600 MB): only the budget's own test sets one.
+    kw.setdefault("max_rss_mb", float("inf"))
     return job.run(str(tmp_path / "root"), **kw)
+
+
+def test_the_memory_budget_stops_the_run_before_the_next_day_is_read(tmp_path):
+    asked = []
+    out = run(tmp_path, max_rss_mb=1.0, build=lambda day, root, tmp: asked.append(day))      # any process is past 1 MB
+    assert asked == []
+    assert out["stopped"].startswith("peak memory") and out["stopped"].endswith("over the 1 MB budget")
 
 
 def test_the_registered_digest_is_the_committed_event_list():

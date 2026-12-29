@@ -18,7 +18,7 @@ const zoomed = ["interpolate", ["linear"], ["zoom"], 3, 0.4, 8, 1];
 test("far out every mark on the ground fades, and each gets its own value back", () => {
   const f = fake({
     imagery: { type: "raster", paint: { "raster-opacity": 1 } },
-    "ne-boundaries": { type: "line", paint: { "line-opacity": 0.7 } },
+    "borders-country": { type: "line", paint: { "line-opacity": 0.7 } },
     "daynight-shade": { type: "fill", paint: { "fill-opacity": 0.4 } },
     "wx-wind-arrows": { type: "symbol", paint: { "icon-opacity": zoomed } },
     "grid-hv": { type: "line", paint: { "line-opacity": 0.8 } },
@@ -30,7 +30,7 @@ test("far out every mark on the ground fades, and each gets its own value back",
   assert.equal(f.layers["wx-wind-arrows"].paint!["icon-opacity"], 0);
   assert.equal(f.layers["wx-wind-arrows"].paint!["text-opacity"], 0, "the wind numbers");
   assert.equal(f.layers["grid-hv"].paint!["line-opacity"], 0);
-  assert.equal(f.layers["ne-boundaries"].paint!["line-opacity"], 0.7);
+  assert.equal(f.layers["borders-country"].paint!["line-opacity"], 0.7);
   assert.equal(f.layers["daynight-shade"].paint!["fill-opacity"], 0.4);
   assert.equal(f.layers["aircraft-sym"].paint!["icon-opacity"], 0.95, "planes have their own fade");
   assert.equal(f.layers["trail-line"].paint, undefined, "the picked plane's trail");

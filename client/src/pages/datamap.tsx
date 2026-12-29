@@ -457,6 +457,7 @@ import { addTurbineLayer, removeTurbineLayer, turbineDetail, turbineStatusNote, 
 import { addReaderLayer, removeReaderLayer, readerDetail, readerStatusNote, PLATE_READERS_LAYER_ID, PLATE_READERS_TILES, PLATE_READERS_META, PLATE_READERS_ALL_FROM_ZOOM, READER_FACING_ORDER, READER_FACING_ICON, READER_FACING_LABEL, READER_MAKER_ORDER, READER_MAKER_COLOR, READER_MAKER_LABEL, VOLUNTEER_NOTE as READER_VOLUNTEER_NOTE, LOCATION_ONLY_NOTE as READER_LOCATION_ONLY_NOTE, type ReaderProps, type ReaderMeta } from "@/lib/plateReaders";
 import { addTowerLayer, removeTowerLayer, towerDetail, towerStatusNote, heightLegendRows, COMM_TOWERS_LAYER_ID, COMM_TOWERS_TILES, COMM_TOWERS_META, TOWER_CLASS_ORDER, TOWER_CLASS_ICON, TOWER_CLASS_LABEL, LIMIT_NOTE as TOWER_LIMIT_NOTE, type TowerMeta, type TowerProps } from "@/lib/commTowers";
 import { anchorageByPort, anchorageLabelSuffix, disposeAnchorageLayers, ANCHORAGE_SOURCE_ID, ANCHORAGE_LAYER_IDS, ANCHORAGE_LINE_COLOR, type AnchoragePayload } from "@/lib/portAnchorageView";
+import { addBorders, borderColor, disposeBorders, borderStatusNote, BORDERS_META, BORDERS_COUNTRY_TILES, BORDERS_ADMIN1_TILES } from "@/lib/borders";
 import { addRoadLayer, dispose as disposeRoads, roadDetail, roadStatusNote, roadLegendRows, ROAD_LAYER_ID, ROAD_TILES, ROAD_META, ROAD_ONEWAY_COLOR, ROAD_LINE_SPEC } from "@/lib/roads";
 import { addPipelineLayer, removePipelineLayer, pipelineDetail, pipelineStatusNote, PIPELINE_LAYER_ID, PIPELINE_TILES, PIPELINE_TILES_ARE_CONTRACT, pipeSubstanceLegendRows, pipeStatusLegendRows, applyPipelineColorMode, PIPELINE_GEM_FILE, type PipeGemDoc, type PipeProps } from "@/lib/pipelines";
 import { serviceLegendRows, readLineColorModes, saveLineColorModes, LINE_COLOR_KEY, LINE_COLOR_MODES, type LineColorLayer, type LineColorMode } from "@/lib/serviceState";
@@ -2107,6 +2108,17 @@ const LegendPanel = memo(function LegendPanel({
                 ))}
                 <span className="vt-legend-chip" data-vt-road-oneway><i style={{ width: 18, height: 4, borderRadius: 2, background: `repeating-linear-gradient(90deg, ${ROAD_ONEWAY_COLOR} 0 3px, ${ROAD_LINE_SPEC.classes.principal.color} 3px 6px)` }} /> One-way (direction not published)</span>
                 <span className="vt-legend-note">FHWA HPMS: each state DOT's own arterial inventory (public domain). Line width = class × through lanes as the state reports them; no lane count reported = class width. Interstates from far out, arterials as you zoom in. US only for now.</span>
+              </div>
+            </div>
+          )}
+          {(enabled.boundaries || enabled.boundaries_admin1) && (
+            <div className="vt-legend-sec" data-vt-borders-legend>
+              <div className="vt-legend-sec-head">Borders</div>
+              <div className="vt-legend-items">
+                {enabled.boundaries && <span className="vt-legend-chip"><i style={{ background: borderColor(), height: 2, alignSelf: "center" }} /> Country border and coastline</span>}
+                {enabled.boundaries && <span className="vt-legend-chip"><i style={{ borderTop: `2px dashed ${borderColor()}`, height: 0, alignSelf: "center" }} /> Disputed border</span>}
+                {enabled.boundaries_admin1 && <span className="vt-legend-chip"><i style={{ background: borderColor(0.6), height: 1, alignSelf: "center" }} /> State or province line</span>}
+                <span className="vt-legend-note">Reference lines, not survey-grade. Where two sides claim different lines, both are drawn. © OpenStreetMap contributors, via Overture Maps (ODbL)</span>
               </div>
             </div>
           )}
@@ -10558,43 +10570,27 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return () => { unregister(); map.off("click", onClick); focusSatByIndexRef.current = null; };
   }, [enabled["orbital_sats"], mapReady, setDetail]);
 
-  // ── country borders (RAW; Natural Earth 1:110m admin-0, PUBLIC DOMAIN —
-  // atlas-parity layer 3. Self-hosted datacore compile served by our own
-  // API: zero external dependency. Fetched ONLY on enable (zero-cost-
-  // when-off); generalized-resolution honesty in the status note.) ──
+  // ── country borders + coastlines (RAW; OpenStreetMap via Overture Maps, ODbL;
+  // scripts/borders_build.py -> zoomed vector tiles, lib/borders.ts). The map
+  // reads only the tiles on screen, so the line can follow the real coast.
+  // Zero cost when off. ──
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (!enabled.boundaries) {
-      try {
-        if (map.getLayer("ne-boundaries")) map.removeLayer("ne-boundaries");
-        if (map.getSource("ne-boundaries")) map.removeSource("ne-boundaries");
-      } catch {}
+      disposeBorders("country");
       setStatus("boundaries", "off");
       return;
     }
     setStatus("boundaries", "loading");
     return runResilientLoad(
       async (signal) => {
-        const r = await fetch("/api/data/boundaries", { signal });
+        const r = await fetch(tilePath(BORDERS_META), { signal });
         if (!r.ok) throw new Error(String(r.status));
-        const d = await r.json();
+        const meta = await r.json();
         if (signal.aborted) return;
-        if (!map.getSource("ne-boundaries")) {
-          map.addSource("ne-boundaries", { type: "geojson", data: d as any } as any);
-        }
-        if (!map.getLayer("ne-boundaries")) {
-          const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
-          map.addLayer({
-            id: "ne-boundaries", type: "line", source: "ne-boundaries",
-            paint: {
-              "line-color": "rgba(179,194,216,0.55)",
-              "line-width": ["interpolate", ["linear"], ["zoom"], 2, 0.7, 8, 1.6],
-            },
-          } as any, firstMarker?.id);
-        }
-        setStatus("boundaries", "active", d?.features?.length,
-          "1:110m generalized (Natural Earth, public domain) — reference, not survey-grade");
+        addBorders(map, "country", `${window.location.origin}${tilePath(BORDERS_COUNTRY_TILES)}`);
+        setStatus("boundaries", "active", meta?.border_lines, withDatasetAge(borderStatusNote("country", meta), "borders_world"));
       },
       (failures) => setStatus("boundaries", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -10662,46 +10658,27 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     );
   }, [enabled.timezones, mapReady, setStatus]);
 
-  // ── state/province borders (RAW; Natural Earth 1:50m admin-1 lines,
-  // PUBLIC DOMAIN — sprint W3 2026-07-17). Same self-hosted pattern as
-  // country borders, one level down: thinner, dimmer, and faded out below
-  // zoom ~3 where 581 sub-national lines are just noise on a globe view. ──
+  // ── state/province borders (RAW; same source and build as the country
+  // borders, in their own file so country borders alone never load them).
+  // Thinner and dimmer; each country's appear at the zoom where its states are
+  // large enough to read. ──
   useEffect(() => {
     const map = mapRef.current;
     if (!map || !mapReady) return;
     if (!enabled.boundaries_admin1) {
-      try {
-        if (map.getLayer("ne-admin1")) map.removeLayer("ne-admin1");
-        if (map.getSource("ne-admin1")) map.removeSource("ne-admin1");
-      } catch {}
+      disposeBorders("admin1");
       setStatus("boundaries_admin1", "off");
       return;
     }
     setStatus("boundaries_admin1", "loading");
     return runResilientLoad(
       async (signal) => {
-        const r = await fetch("/api/data/boundaries_admin1", { signal });
+        const r = await fetch(tilePath(BORDERS_META), { signal });
         if (!r.ok) throw new Error(String(r.status));
-        const d = await r.json();
+        const meta = await r.json();
         if (signal.aborted) return;
-        if (!map.getSource("ne-admin1")) {
-          map.addSource("ne-admin1", { type: "geojson", data: d as any } as any);
-        }
-        if (!map.getLayer("ne-admin1")) {
-          const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
-          map.addLayer({
-            id: "ne-admin1", type: "line", source: "ne-admin1", minzoom: 2,
-            paint: {
-              // dimmer + thinner than country borders (visual hierarchy:
-              // admin-0 reads first), fading in across zoom 2→4
-              "line-color": "rgba(179,194,216,0.38)",
-              "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.5, 8, 1.1],
-              "line-opacity": ["interpolate", ["linear"], ["zoom"], 2, 0, 3, 0.55, 4, 1],
-            },
-          } as any, firstMarker?.id);
-        }
-        setStatus("boundaries_admin1", "active", d?.features?.length,
-          "1:50m generalized (Natural Earth, public domain) — first-level subdivisions worldwide; reference, not survey-grade");
+        addBorders(map, "admin1", `${window.location.origin}${tilePath(BORDERS_ADMIN1_TILES)}`);
+        setStatus("boundaries_admin1", "active", meta?.state_lines, withDatasetAge(borderStatusNote("admin1", meta), "borders_world"));
       },
       (failures) => setStatus("boundaries_admin1", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),

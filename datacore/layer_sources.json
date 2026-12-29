@@ -1277,9 +1277,9 @@
    "note": "JRC GFC2020 static tiles"
   },
   "boundaries": {
-   "source": "static",
-   "file": "datacore/boundaries/ne_110m_admin0.json",
-   "note": "/api/data/boundaries"
+   "source": "row",
+   "row": "dataset:borders_world",
+   "note": "/tiles/borders_country.pmtiles (Overture Maps / OpenStreetMap, scripts/borders_build.py)"
   },
   "timezones": {
    "source": "row",
@@ -1287,9 +1287,9 @@
    "note": "/tz/timezone_lines.json"
   },
   "boundaries_admin1": {
-   "source": "static",
-   "file": "datacore/boundaries/ne_50m_admin1_lines.json",
-   "note": "/api/data/boundaries_admin1"
+   "source": "row",
+   "row": "dataset:borders_world",
+   "note": "/tiles/borders_admin1.pmtiles (Overture Maps / OpenStreetMap, scripts/borders_build.py)"
   },
   "celestial_paths": {
    "source": "base",

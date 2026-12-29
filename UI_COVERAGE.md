@@ -282,7 +282,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/boundaries` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/orbital/catalog` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/orbital/satcat` | `server/routes.ts` | a page calls it |
-| route | `GET /api/data/boundaries_admin1` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/boundaries_admin1` | `server/routes.ts` | The installed plane app (0.2 to 0.4) draws its state lines from it. The /data map reads the detailed tiles instead since the borders change (client/src/lib/borders.ts). |
 | route | `GET /api/data/trains` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/insider` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/insider/history` | `server/routes.ts` | a page calls it |

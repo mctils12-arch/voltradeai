@@ -2264,7 +2264,7 @@ const FIXTURES = {
       // submarine_cables, timezones) do NOT fit this pattern — see the
       // dedicated comment after this array for why each is excluded.
       { id: "ats_summary", name: "ATS / OTC venue volume (FINRA)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "FINRA Query API — weeklySummary/monthlySummary/blocksSummary (no API key required)", description: "FINRA-precomputed ATS-vs-OTC per-symbol volume leaderboards (weekly) and OTC per-symbol volume (monthly), plus per-venue block-trading ranks." },
-      { id: "boundaries_admin1", name: "State / province borders", kind: "raw", status: "live", group: "base", costTier: "light", source: "Natural Earth 1:50m admin-1 (public domain) — compiled into datacore", description: "State and province boundary lines (first-level subdivisions, worldwide) as a thin reference overlay." },
+      { id: "boundaries_admin1", name: "State / province borders", kind: "raw", status: "live", group: "base", costTier: "light", source: "OpenStreetMap via Overture Maps (ODbL 1.0), self-hosted tiles", description: "State and province lines (first-level subdivisions) worldwide as a thin reference overlay." },
       { id: "contracts", name: "Federal contract awards (USAspending)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "USAspending.gov, U.S. Department of the Treasury (US government work, public domain, keyless, no API key required)", description: "Contracts A-D with |transaction amount| >= $25K, ticker-matched where a recipient resolves via exact-name or FPDS parent lookup." },
       { id: "grid_generation", name: "Electric grid generation by fuel type (EIA-930)", kind: "raw", status: "live", group: "facilities", costTier: "light", source: "EIA-930 Hourly Electric Grid Monitor (public domain, EIA_API_KEY-gated)", description: "Hourly net generation (MWh) by fuel source per balancing authority, ~1-2h publication lag." },
       { id: "meteors", name: "Large meteors (NASA)", kind: "raw", status: "live", group: "environmental", costTier: "light", source: "NASA/JPL CNEOS fireball API (US Government sensors) — public domain, self-archived", description: "Big meteors that exploded in the atmosphere (bolides), detected by US Government sensors and published by NASA/JPL CNEOS after the fact." },
@@ -2312,7 +2312,7 @@ const FIXTURES = {
       { id: "buoys", name: "Ocean buoys (NDBC)", kind: "raw", status: "live", group: "environmental", costTier: "light", source: "NOAA National Data Buoy Center (public domain)", description: "Latest wave/wind/pressure readings, ~889 stations worldwide." },
       { id: "surfacewater", name: "Surface water (1984–2021)", kind: "raw", status: "live", field: true, group: "environmental", costTier: "moderate", source: "EC JRC/Google GSW v2021", description: "Static water occurrence, off by default." },
       { id: "forest", name: "Forest cover (2020)", kind: "raw", status: "live", field: true, group: "environmental", costTier: "moderate", source: "EC JRC GFC2020 via GFW", description: "Static forest extent, off by default." },
-      { id: "boundaries", name: "Country borders", kind: "raw", status: "live", group: "base", costTier: "light", source: "Natural Earth 1:110m (public domain)", description: "Reference borders, off by default." },
+      { id: "boundaries", name: "Country borders", kind: "raw", status: "live", group: "base", costTier: "light", source: "OpenStreetMap via Overture Maps (ODbL 1.0), self-hosted tiles", description: "Country borders and coastlines as a reference overlay." },
       { id: "tank_fill", name: "Tank-fill % (Sentinel-2)", kind: "signal", status: "planned", group: "signals", costTier: "light", source: "Copernicus", description: "Gate-2 locked." },
     ],
   },
@@ -2513,21 +2513,6 @@ const FIXTURES = {
     features: [
       { type: "Feature", properties: { name: "United States of America", iso3: "USA" },
         geometry: { type: "LineString", coordinates: [[-125, 49], [-66, 49], [-66, 25], [-125, 25], [-125, 49]] } },
-    ],
-  },
-  // [REPAIR 2026-09-27] boundaries_admin1 fixture — see the note above the
-  // fixture-coverage sweep's 12 new `layers` rows. Response shape is
-  // `{kind, source, ...(the compiled FeatureCollection)}` per server/
-  // routes.ts's `/api/data/boundaries_admin1` handler, same
-  // spread-a-static-GeoJSON pattern as /api/data/boundaries just above.
-  "/api/data/boundaries_admin1": {
-    kind: "raw", source: "Natural Earth 1:50m admin-1 (public domain, fixture)",
-    type: "FeatureCollection",
-    features: [
-      { type: "Feature", properties: { adm0: "United States of America", iso3: "USA", min_zoom: 3 },
-        geometry: { type: "LineString", coordinates: [[-104, 49], [-104, 41], [-96, 41]] } },
-      { type: "Feature", properties: { adm0: "Canada", iso3: "CAN", min_zoom: 3 },
-        geometry: { type: "LineString", coordinates: [[-110, 60], [-110, 49], [-102, 49]] } },
     ],
   },
   "/api/data/weather/global/status": { status: "ok", note: "fixture: key active" },

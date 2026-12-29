@@ -54,6 +54,107 @@
     "reason": "no earlier manifest: the first recorded version is the baseline"
    }
   },
+  "borders_world": {
+   "schema": "voltrade.dataset_manifest/1",
+   "dataset_id": "borders_world",
+   "version": "20261229T190149Z-8c29fd9a",
+   "status": "published",
+   "built_at": "2026-12-29T19:01:49Z",
+   "builder": {
+    "script": "scripts/borders_build.py",
+    "git_sha": "2069b8ef63700e135cdcb04bd93bfdc37e50a1e3",
+    "git_dirty": false
+   },
+   "sources": [
+    {
+     "name": "Overture Maps 2026-12-16.0: divisions and base/land (OpenStreetMap)",
+     "as_of": "2026-12-16",
+     "licence": "ODbL 1.0",
+     "id": "overture",
+     "url": "https://overturemaps.org",
+     "commercial_use": true,
+     "share_alike": true,
+     "feature_count": 9208
+    }
+   ],
+   "source_date": "2026-12-16",
+   "licence": "ODbL 1.0",
+   "attribution": "© OpenStreetMap contributors, geoBoundaries, Overture Maps Foundation",
+   "feature_count": 9208,
+   "coverage": {
+    "border_lines": 374,
+    "countries": 272,
+    "state_countries": 204,
+    "state_lines": 8834
+   },
+   "artifacts": [
+    {
+     "path": "client/public/tiles/borders.meta.json",
+     "bytes": 2821,
+     "sha256": "e2159fbe11a85f7948f47e3eda9f43bdeaa84637584b5bafa747d609d6c6b1a9"
+    },
+    {
+     "path": "client/public/tiles/borders_admin1.pmtiles",
+     "bytes": 11538804,
+     "sha256": "4db8043ec27d3fadc5d7185c044d8605b9da906799c403f799aec35f12be13e1"
+    },
+    {
+     "path": "client/public/tiles/borders_country.pmtiles",
+     "bytes": 49964138,
+     "sha256": "4c3b20dc8e02913d2a28a992fcfc7b258cc3efb16d812daa2cc0c76964b72a7e"
+    }
+   ],
+   "bytes": 61505763,
+   "content_hash": "sha256:8c29fd9ab42aeeb76f72a1f59dce7717624e54e62801c58568d2d1a175e80077",
+   "previous_version": "20261227T205102Z-87266577",
+   "guard": {
+    "verdict": "passed",
+    "checks": [
+     {
+      "metric": "feature_count",
+      "previous": 9208,
+      "new": 9208,
+      "drop": 0.0,
+      "limit": 0.05,
+      "ok": true
+     },
+     {
+      "metric": "border_lines",
+      "previous": 374,
+      "new": 374,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "countries",
+      "previous": 272,
+      "new": 272,
+      "drop": 0.0,
+      "limit": 0.02,
+      "ok": true
+     },
+     {
+      "metric": "state_countries",
+      "previous": 204,
+      "new": 204,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     },
+     {
+      "metric": "state_lines",
+      "previous": 8834,
+      "new": 8834,
+      "drop": 0.0,
+      "limit": null,
+      "ok": true
+     }
+    ],
+    "override_reason": null,
+    "reason": null
+   }
+  },
   "boundaries": {
    "schema": "voltrade.dataset_manifest/1",
    "dataset_id": "boundaries",

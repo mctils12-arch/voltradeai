@@ -4252,8 +4252,8 @@
    "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "reference lines draped on the surface"},
    "group": "base",
    "costTier": "light",
-   "source": "Natural Earth 1:110m admin-0 (public domain) — compiled into datacore",
-   "description": "Country boundary lines as a reference overlay. Generalized 1:110m coastlines/borders (not survey-grade); de-facto boundaries per Natural Earth policy. Self-hosted — zero external dependency.",
+   "source": "OpenStreetMap via Overture Maps (ODbL 1.0), self-hosted tiles",
+   "description": "Country borders and coastlines as a reference overlay, drawn from the full-detail OpenStreetMap coastline and land borders: thinned to half a screen pixel at each zoom, within about 20 m up close, never smoothed. Dashed = a border the source marks disputed; where two sides claim different lines, both are drawn. Sea boundaries are not drawn. Not survey-grade. Self-hosted, loads only the part on screen.",
    "field": false
   },
   {
@@ -4276,8 +4276,8 @@
    "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured", "note": "reference lines draped on the surface"},
    "group": "base",
    "costTier": "light",
-   "source": "Natural Earth 1:50m admin-1 (public domain) — compiled into datacore",
-   "description": "State and province boundary lines (first-level subdivisions, worldwide) as a thin reference overlay. Generalized 1:50m (not survey-grade); de-facto boundaries per Natural Earth policy. Fades in around zoom 3. Self-hosted — zero external dependency.",
+   "source": "OpenStreetMap via Overture Maps (ODbL 1.0), self-hosted tiles",
+   "description": "State and province lines (first-level subdivisions) worldwide as a thin reference overlay, from the same source as the country borders and just as detailed (within about 20 m up close). A country's lines appear at the zoom where its states are large enough to read. Not survey-grade. Self-hosted, loads only the part on screen.",
    "field": false
   },
   {

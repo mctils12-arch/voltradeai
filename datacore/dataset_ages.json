@@ -8,6 +8,13 @@
    "source_date": "2026-02-27",
    "feature_count": 7846
   },
+  "borders_world": {
+   "dataset_id": "borders_world",
+   "version": "20261229T190149Z-8c29fd9a",
+   "built_at": "2026-12-29T19:01:49Z",
+   "source_date": "2026-12-16",
+   "feature_count": 9208
+  },
   "boundaries": {
    "dataset_id": "boundaries",
    "version": "20260704T213214Z-95828f37",

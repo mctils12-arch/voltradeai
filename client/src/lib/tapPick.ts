@@ -94,7 +94,7 @@ export const reach = (coarse: boolean) => coarse
 
 const NOT_THINGS = /^(vt-trace|vt-picked|trail-)|-veclines$/; // a trail, and the line from a plane or ship to where it is heading
 /** lines that cross everything: the line picker still names them where nothing else is near */
-const BACKDROP = /^(ne-|tz-|daynight)/;
+const BACKDROP = /^(borders-|tz-|daynight)/;
 const MOVING = /^(aircraft|vessels|trains)-sym/;
 const OPACITY: Record<string, string> = { symbol: "icon-opacity", circle: "circle-opacity", line: "line-opacity", fill: "fill-opacity", "fill-extrusion": "fill-extrusion-opacity" };
 

@@ -29,7 +29,7 @@ const PROPS: Record<string, string[]> = {
   heatmap: ["heatmap-opacity"],
 };
 /** borders, day and night, and the lines and marks of the one thing the user picked */
-const STAYS = /^(ne-boundaries|daynight-|trail-|vt-trace|sat-)/;
+const STAYS = /^(borders-(country|disputed)|daynight-|trail-|vt-trace|sat-)/;
 
 /** the fade has some give, so a finger resting at that height doesn't blink it */
 export const farNow = (was: boolean, markerOpacity: number): boolean => markerOpacity <= (was ? 0.6 : 0.4);

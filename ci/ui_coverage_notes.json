@@ -5,6 +5,10 @@
    "surfaced",
    "The Plane Tracker phone app asks it once, to try the key typed into it (server/planeKey.ts). Keys are made on the API keys page (/apikeys)."
   ],
+  "GET /api/data/boundaries_admin1": [
+   "surfaced",
+   "The installed plane app (0.2 to 0.4) draws its state lines from it. The /data map reads the detailed tiles instead since the borders change (client/src/lib/borders.ts)."
+  ],
   "GET /api/data/rivergauges": [
    "surfaced",
    "The 14 barge-corridor gauges (legacy WaterServices poll + archive). Since 2026-12-16 the /data map reads /api/data/rivergauges/national (every USGS real-time gage) and shows this same set through the layer's 'barge corridor only' filter; this route stays for the archive-backed corridor snapshot."
