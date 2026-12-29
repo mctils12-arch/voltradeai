@@ -9,8 +9,8 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { spawn } from "node:child_process";
-import { BOT_JOBS, END_BELOW_MB, NEED_FREE_MB, SKY_NIGHT_JOB, bootSkyNight, DAYS_A_NIGHT, chooseNight, inSkyNightWindow, runChild, runNight, skyNightEnabled, type NightDeps } from "./skyNight";
-import { JOB_REGISTRY, type JobRun } from "./jobHeartbeat";
+import { BOT_JOBS, END_BELOW_MB, NEED_FREE_MB, RESUME_MS, SKY_NIGHT_JOB, SKY_TICK_MS, STOPPED_BY_US, bootSkyNight, DAYS_A_NIGHT, chooseNight, inSkyNightWindow, runChild, runNight, skyNightEnabled, type NightDeps } from "./skyNight";
+import { HEARTBEAT_FILENAME, JOB_REGISTRY, createHeartbeatStore, readHeartbeatFile, type JobRun } from "./jobHeartbeat";
 import { OTHER_BYTES, STOP_AT_BYTES, planNight, runDay, type DayResult } from "./skyNightJob";
 import { DAY_SLOTS, countSlots, fadedWindows, heldTrace, holdTrace, mergeCopies, mergeTraces } from "./skyFill";
 import { buildDay } from "./skyBuild";
@@ -60,6 +60,59 @@ test("once a night; a failed or cut-off run gets one more try, then the night is
   assert.equal(chooseNight(AT, J(run(AT - 1800_000, "skipped")), mem(9000), 500).do, "idle");
   assert.equal(chooseNight(AT, J(run(AT - 1800_000, "error")), mem(9000), 500).do, "run");
   assert.equal(chooseNight(AT, J(run(AT - 2400_000, "error"), run(AT - 1200_000, "error")), mem(9000), 500).do, "idle");
+});
+
+/** the job log as the next start reads it, after `ends`: how each run of the night ended */
+function log(...ends: Array<"release" | "crash" | "error" | "ok">): Record<string, JobRun[]> {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skyb-")), file = path.join(dir, HEARTBEAT_FILENAME);
+  ends.forEach((e, k) => {
+    const s = createHeartbeatStore(file, () => AT - (ends.length - k) * 600_000); // a server of its own
+    s.beat(SKY_NIGHT_JOB, "start");
+    if (e === "release") s.noteError(SKY_NIGHT_JOB, STOPPED_BY_US);
+    else if (e !== "crash") s.beat(SKY_NIGHT_JOB, "finish", e, e === "error" ? `the archive said: ${STOPPED_BY_US}` : "6 days");
+  });
+  const jobs = createHeartbeatStore(file, () => AT).snapshot().jobs;
+  fs.rmSync(dir, { recursive: true, force: true });
+  return jobs;
+}
+test("a run cut by our own release is not a try, however often; one that crashed or failed still is", () => {
+  const does = (...ends: Parameters<typeof log>) => chooseNight(AT, log(...ends), mem(9000), 500).do;
+  assert.equal(does("release"), "run");
+  assert.equal(does("release", "release", "release", "release"), "run");
+  assert.equal(does("release", "error", "release"), "run", "one failure");
+  assert.equal(does("error", "release", "error"), "idle", "two failures, whatever came between");
+  assert.equal(does("crash", "release", "crash"), "idle", "a run that takes the server down with it does not go round for ever");
+  assert.equal(does("release", "ok"), "idle", "the night was finished after it");
+  assert.equal(does("release", "ok", "release"), "idle");
+  assert.equal(chooseNight(Date.parse("2026-12-29T08:01:00Z"), log("release"), mem(9000), 500).do, "idle", "never past 03:00");
+  assert.equal(chooseNight(AT, { ...log("release"), tier2_scan: [run(AT - 60_000)] }, mem(9000), 500).do, "wait", "and it still waits for the bot");
+  assert.ok(RESUME_MS < SKY_TICK_MS);
+});
+test("for real: three releases in a row stop the server in the middle of a day, and each new start goes on", { skip: process.platform === "win32" }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "skyr-")), file = path.join(dir, HEARTBEAT_FILENAME);
+  fs.writeFileSync(path.join(dir, "nice"), "#!/bin/sh\nexec /bin/sleep 5\n", { mode: 0o755 }); // stands in for the day being made
+  const server = `
+    const real = Date.now, shift = ${AT} - real(), wait = globalThis.setTimeout;
+    Date.now = () => real() + shift;
+    globalThis.setTimeout = (f, ms, ...a) => wait(f, ms === ${RESUME_MS} ? 20 : ms, ...a);
+    process.on("SIGTERM", () => { wait(() => process.exit(0), 100); }); // bot.ts: ends after its own network call
+    const { bootSkyNight } = await import(${JSON.stringify(path.resolve("server/skyNight.ts"))});
+    bootSkyNight({ SKY_NIGHT: "1" }, () => (${JSON.stringify(mem(9000))}));
+    setInterval(() => {}, 1000);`;
+  const runs = () => readHeartbeatFile(file).jobs[SKY_NIGHT_JOB] ?? [];
+  try {
+    for (let n = 1; n <= 3; n++) {
+      const s = spawn(process.execPath, ["--import", "tsx", "--input-type=module", "-e", server], { env: { ...process.env, PATH: dir, DATA_DIR: dir }, stdio: "inherit" });
+      const gone = new Promise((ok) => s.on("exit", ok));
+      for (let k = 0; k < 300 && !(runs().length === n && runs().at(-1)?.finishedAt === undefined); k++) await new Promise((ok) => setTimeout(ok, 50));
+      assert.equal(runs().length, n, "a new run after each start");
+      s.kill("SIGTERM");
+      assert.equal(await gone, 0);
+      assert.equal(runs().at(-1)?.finishedAt, undefined, "left open, with its mark");
+      assert.equal(runs().at(-1)?.notedError, STOPPED_BY_US);
+    }
+    assert.deepEqual(runs().slice(0, 2).map((r) => r.status), ["error", "error"], "closed by the next start");
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
 });
 
 const DAY = 86_400_000, name = (k: number) => `sky/${new Date(AT - k * DAY).toISOString().slice(0, 10)}.sky`;

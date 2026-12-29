@@ -128820,3 +128820,19 @@ STARVED: no.
 **Rollback:** revert.
 
 STARVED: yes. Queued: the programs built at the first change from flat map to globe, and the look under the mouse with every layer on (both follow in #2294).
+
+## 2026-12-28 (owner-asked, 22:52 ET: "Can it not record in the background some how even with updates so we can keep improving") [REPAIR] — A release in the middle of the night no longer costs the recorded sky its night (server/skyNight.ts) (v1.0.1986)
+
+**Found.** The nightly step makes one day at a time and stores each as soon as it is made, so a restart cost only the day in hand (about five minutes). But a cut-off run counted as a failed one: after two restarts the night was over, and the first look came ten minutes after a start.
+
+**Built.** When a release stops the server (SIGTERM), the open run is marked as stopped by us. Such a run is not a try, however many there are, and the first look comes three minutes after a start. What is done is read from the bucket, so it goes on with the newest day still missing. All the guards hold: 00:10 to 03:00 ET, never beside the bot's own jobs, 3 GB of memory free.
+
+**Still ends after two:** a failed run, and a run whose server was killed or crashed. That one leaves no mark, so a run that brings the server down cannot go round for ever.
+
+**Tested.** On the job log's own file, every mix of release, crash, failure and finish. And for real: three servers one after the other, each stopped in the middle of a day, each going on from the last.
+
+**Not solved here:** a restart still throws away up to five minutes of work. Making the days outside the web server would end that.
+
+**Rollback:** revert.
+
+STARVED: no.

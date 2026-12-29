@@ -11,16 +11,26 @@
 // short under it, and gives the night up after 03:00 or two failures. Its
 // record is the server's own job log (jobHeartbeat.ts), read and never changed for
 // other jobs, so a restart does not start the night over. One line a night is logged.
+//
+// A release that stops the server in the middle costs the day being made and nothing
+// else: the run is marked as stopped by us, does not count as a try, and the night goes
+// on RESUME_MS after the new server's start with the newest day still missing (the
+// bucket itself says which are in). A server that was killed or crashed writes no such
+// mark, so a run that brings it down still ends after MAX_TRIES.
 import { spawn, type ChildProcess } from "child_process";
 import fs from "fs";
 import path from "path";
-import { beat, heartbeatStore, zonedParts, type HeartbeatFile } from "./jobHeartbeat";
+import { beat, heartbeatStore, noteJobError, zonedParts, type HeartbeatFile, type JobRun } from "./jobHeartbeat";
 import { memoryCeiling, memoryPressure, type MemoryCeiling } from "./memoryCeiling";
 import { HELPER_ENV } from "./skyHelper";
 import type { DayResult } from "./skyNightJob";
 
 export const SKY_NIGHT_JOB = "sky_day_nightly";
 export const SKY_TICK_MS = 10 * 60_000;
+/** the first look after a start: past the busy first minute of a boot, well before the first tick */
+export const RESUME_MS = 3 * 60_000;
+/** written into the open run when a release stops the server; jobHeartbeat.ts keeps it when the next start closes that run */
+export const STOPPED_BY_US = "a release stopped the server";
 /** minutes after midnight, New York */
 export const OPEN_MIN = 10;
 export const CLOSE_MIN = 3 * 60;
@@ -54,12 +64,14 @@ export function notNow(nowMs: number, jobs: HeartbeatFile["jobs"], mem: MemoryCe
   if (mem.cgroupHeadroomMB < NEED_FREE_MB || memoryPressure(heapUsedMB, mem) !== "ok") return `memory was short (${mem.cgroupHeadroomMB} MB free)`;
   return null;
 }
+/** Pure: a run that a release cut off, not one that failed or brought the server down */
+export const cutByRelease = (r: JobRun): boolean => r.status === "error" && !!r.detail?.startsWith("interrupted:") && r.detail.includes(STOPPED_BY_US);
 /** Pure: what this tick does */
 export function chooseNight(nowMs: number, jobs: HeartbeatFile["jobs"], mem: MemoryCeiling, heapUsedMB: number): NightChoice {
   if (!inSkyNightWindow(nowMs)) return { do: "idle" };
   const since = nowMs - (minuteAt(nowMs) + 1) * 60_000;
-  const tonight = (jobs[SKY_NIGHT_JOB] ?? []).filter((r) => r.startedAt >= since);
-  if (tonight.some((r) => r.status !== "error") || tonight.length >= MAX_TRIES) return { do: "idle" }; // a cut-off run is an error there
+  const tonight = (jobs[SKY_NIGHT_JOB] ?? []).filter((r) => r.startedAt >= since && !cutByRelease(r));
+  if (tonight.some((r) => r.status !== "error") || tonight.length >= MAX_TRIES) return { do: "idle" }; // a run that ended with the server is an error there
   const why = notNow(nowMs, jobs, mem, heapUsedMB);
   if (why) return { do: "wait", why };
   return { do: "run" };
@@ -111,21 +123,21 @@ export async function runNight(d: NightDeps): Promise<{ status: DayResult["statu
 }
 
 let booted = false;
-export function bootSkyNight(env: NodeJS.ProcessEnv = process.env): void {
+export function bootSkyNight(env: NodeJS.ProcessEnv = process.env, mem: () => MemoryCeiling = memoryCeiling): void {
   if (booted || !skyNightEnabled(env)) return;
   booted = true;
-  let running = false, waited = "";
+  let running = false, waited = "", inRun = false, stopping = false;
   const say = (r: { status: string; line: string }) => console.log(`[sky-night] ${r.status}: ${r.line}`);
   const heap = () => Math.round(process.memoryUsage().heapUsed / (1024 * 1024)), jobs = () => heartbeatStore().snapshot().jobs;
   const deps: NightDeps = {
-    run: (tried) => runChild({ tried }), notNow: () => notNow(Date.now(), jobs(), memoryCeiling(), heap()),
-    open: () => inSkyNightWindow(Date.now()), wait: (ms) => new Promise((ok) => { setTimeout(ok, ms).unref?.(); }),
+    run: (tried) => runChild({ tried, mem }), notNow: () => notNow(Date.now(), jobs(), mem(), heap()),
+    open: () => !stopping && inSkyNightWindow(Date.now()), wait: (ms) => new Promise((ok) => { setTimeout(ok, ms).unref?.(); }),
   };
   const tick = async () => {
-    if (running) return;
+    if (running || stopping) return;
     running = true;
     try {
-      const go = chooseNight(Date.now(), jobs(), memoryCeiling(), heap());
+      const go = chooseNight(Date.now(), jobs(), mem(), heap());
       if (go.do === "wait") { waited = go.why; return; }
       if (go.do === "idle") {
         if (waited) { // the window closed while it waited
@@ -137,12 +149,21 @@ export function bootSkyNight(env: NodeJS.ProcessEnv = process.env): void {
       }
       waited = "";
       beat("sky_day_nightly", "start");
+      inRun = true;
       const r = await runNight(deps);
+      if (stopping) return; // the run stays open with its mark; the next start closes it
       beat("sky_day_nightly", "finish", r.status, r.line);
       say(r);
     } catch (e) {
-      beat("sky_day_nightly", "finish", "error", e instanceof Error ? e.message : String(e));
-    } finally { running = false; }
+      if (!stopping) beat("sky_day_nightly", "finish", "error", e instanceof Error ? e.message : String(e));
+    } finally { running = false; inRun = false; }
   };
+  // bot.ts ends the server after its own network call, so this is written in time
+  process.on("SIGTERM", () => {
+    if (stopping) return;
+    stopping = true;
+    if (inRun) noteJobError("sky_day_nightly", STOPPED_BY_US);
+  });
+  setTimeout(() => { void tick(); }, RESUME_MS).unref?.();
   setInterval(() => { void tick(); }, SKY_TICK_MS).unref?.();
 }
