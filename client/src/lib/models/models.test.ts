@@ -371,3 +371,9 @@ test("satellites: no NASA model is turned into its mirror image (the station's J
     assert.equal((swaps % 2 ? -1 : 1) * Math.sign(a[0] * a[1] * a[2]), 1, `${id}: axes ${a} mirror the craft`);
   }
 });
+
+test("satellites: craft that keep their face to Earth fly with their solar wings across the flight, not along it", () => {
+  for (const id of ["aqua", "aura", "terra", "calipso", "cygnss", "eo1", "gpm", "icesat2", "jason1", "jason2", "landsat45", "landsat7", "landsat8", "npp", "oco2", "tdrs2"]) {
+    const [x, y, z] = byId.get(`nasa_${id}`)!.sizeM; assert.ok(x > y && x > z * 0.95, `${id}: ${x} across, ${y} along the flight, ${z} up`);
+  }
+});

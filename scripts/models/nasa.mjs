@@ -68,6 +68,24 @@ function cellGrid(T, { size = [0.2, 0.2], c = "#1d2a55", vary = 0.16, side = nul
   return out;
 }
 
+/** What the parts of NASA's preview files are made of, by the names NASA gave
+ *  their materials: gold and silver blankets, black kapton, solar cells. First
+ *  match wins; a craft's own "mats" come before these. Craft with a "pose" (the
+ *  deep space ones) name every material themselves. */
+const COMMON = [
+  [/black_krinkle|black-?foil/i, ["#202226", "FOIL"]],
+  [/foil_silver|silver.?foil|aluminum|^shiny$/i, ["#c3c8ce", "FOIL"]],
+  [/shiny_panel/i, ["#151d38", "CELL"]],
+  [/solar.?panel.?(faces?|front)$|PanelSolar$|^SolarPannls$|solarArray$|^Solar Panel \d$|Rsat-Solarpanels\d|^QS_solar$/i, ["#151d38", "CELL"]],
+  [/copper/i, ["#b8794a", "FOIL"]],
+  [/bronze|brown/i, ["#a98f5e", "FOIL"]],
+  [/gold|foil/i, ["#cf9843", "FOIL"]],
+  [/silver/i, ["#c3c8ce", "FOIL"]],
+];
+/** one tiny quad per solar cell, thousands of them, lost when the mesh is made lighter */
+const CELLQUAD = /NGTDRSS-SolarPanel\d\d|SolarFaces\d|cal_solar_\d|Calipso-solar-\d|Parasol-Solar\d|AIM-solar-\d|LRO-solarpanel-\d|ICESAT2-Solar\d|ICON-solar\d|^Solar-\d/i;
+const matName = (m) => (m?.getName() ?? "").replace(/\.\d+$/, "");
+
 async function convert(id, o) {
   const pos = [], col = [], mat = [], tri = [], cells = [];
   if (o.vtm1) { // an asset this repo already converted from a larger NASA original
@@ -77,6 +95,21 @@ async function convert(id, o) {
   } else await readGlb();
   async function readGlb() {
   const doc = await io.readBinary(inlineMissing(fs.readFileSync(path.join(SRC, `${o.file ?? id}.glb`)))), tex = new Map();
+  const quads = []; // where NASA drew the cells: the panel under them gets ours
+  if (!o.pose) for (const node of doc.getRoot().listNodes()) for (const pr of node.getMesh()?.listPrimitives() ?? []) {
+    if (pr.getMode() !== 4 || !CELLQUAD.test(matName(pr.getMaterial()))) continue;
+    const M = node.getWorldMatrix(), P = pr.getAttribute("POSITION"), I = pr.getIndices(), n = I ? I.getCount() : P.getCount();
+    for (let k = 0; k < n; k += 3) { const [a, b, c] = [0, 1, 2].map((j) => mul4(M, P.getElement(I ? I.getScalar(k + j) : k + j, []))), u = b.map((v, t) => v - a[t]), w = c.map((v, t) => v - a[t]), nn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...nn) || 1; quads.push({ p: a, n: nn.map((v) => v / l), a: l }); }
+  }
+  const cellMax = quads.length ? quads.map((q) => q.a).sort((a, b) => a - b)[quads.length >> 1] * 20 : 0; // a whole panel can carry a cell's material by mistake
+  const span = quads.length ? Math.hypot(...[0, 1, 2].map((k) => quads.reduce((m, q) => Math.max(m, q.p[k]), -1e9) - quads.reduce((m, q) => Math.min(m, q.p[k]), 1e9))) : 0;
+  const underCells = (W) => { // the same plane, the same side, and cells over this very triangle
+    const u = W[1].map((v, c) => v - W[0][c]), w = W[2].map((v, c) => v - W[0][c]), nn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]], l = Math.hypot(...nn); if (l < 1e-12) return false;
+    const n = nn.map((v) => v / l), lo = [0, 1, 2].map((k) => Math.min(W[0][k], W[1][k], W[2][k]) - span * 0.004), hi = [0, 1, 2].map((k) => Math.max(W[0][k], W[1][k], W[2][k]) + span * 0.004); let hits = 0;
+    if (l / 2 < span * span * 2e-4) return false;
+    for (const q of quads) { if (q.n[0] * n[0] + q.n[1] * n[1] + q.n[2] * n[2] < 0.97 || q.p.some((v, k) => v < lo[k] || v > hi[k]) || Math.abs(q.p.reduce((t, v, k) => t + (v - W[0][k]) * n[k], 0)) > span * 0.004) continue; if (++hits > 3) return true; }
+    return false;
+  };
   const texel = async (t) => { if (!t) return null; if (!tex.has(t)) { try { const { data, info } = await sharp(Buffer.from(t.getImage())).ensureAlpha().raw().toBuffer({ resolveWithObject: true }); tex.set(t, { data, w: info.width, h: info.height }); } catch { tex.set(t, null); } } return tex.get(t); };
   for (const node of doc.getRoot().listNodes()) {
     const mesh = node.getMesh(); if (!mesh) continue; const M = node.getWorldMatrix();
@@ -93,16 +126,19 @@ async function convert(id, o) {
       // [colour, surface, {tint, box, n}]: tint keeps the picture's light and
       // dark, box [x0,x1,y0,y1,z0,z1] and n [x,y,z] (source axes) pick a part
       const tag = `${node.getName()}|${m?.getName()}`, rules = Object.entries(o.mats ?? {}).filter(([re]) => new RegExp(re.split("#")[0], "i").test(tag)).map(([, r]) => r); if (rules[0] === null) continue;
-      const to = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055), a = [], fac = f.slice(0, 3).map(to);
+      if (!o.pose) { const mm = matName(m); if (node.getName() === "_root") continue; // "_root" is a stray white cube
+        const c = COMMON.find(([re]) => re.test(mm)); if (c && !(rules.at(-1) && !rules.at(-1)[2]?.box && !rules.at(-1)[2]?.n)) rules.push(c[1]); }
+      const cellMat = !o.pose && CELLQUAD.test(matName(m)), to = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055), a = [], fac = f.slice(0, 3).map(to);
       for (let k = 0; k < n; k += 3) {
         const q = [idx(k), idx(k + 1), idx(k + 2)]; if (det < 0) q.reverse();
         // one colour per face corner would shatter on simplify: sample at the
         // corner pulled a third toward the centre, so edges stay clean
         const U = uv && T ? q.map((i) => uv.getElement(i, [])) : null, uc = U && [0, 1].map((c) => (U[0][c] + U[1][c] + U[2][c]) / 3);
-        const base = pos.length / 3, W = rules.length ? q.map((i) => mul4(M, P.getElement(i, []))) : null;
-        const ov = W && rules.find((r) => { if (!r?.[2]) return true; const { box, n: d } = r[2], ce = [0, 1, 2].map((c) => (W[0][c] + W[1][c] + W[2][c]) / 3);
-          if (box && ce.some((v, c) => v < box[c * 2] || v > box[c * 2 + 1])) return false; if (!d) return true;
-          const u = W[1].map((v, c) => v - W[0][c]), w = W[2].map((v, c) => v - W[0][c]), nn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; return (nn[0] * d[0] + nn[1] * d[1] + nn[2] * d[2]) / (Math.hypot(...nn) || 1) > 0.7; });
+        const base = pos.length / 3, W = rules.length || quads.length ? q.map((i) => mul4(M, P.getElement(i, []))) : null;
+        if (cellMat) { const u = W[1].map((v, c) => v - W[0][c]), w = W[2].map((v, c) => v - W[0][c]); if (Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) <= cellMax) continue; }
+        const ov = quads.length && underCells(W) ? ["#151d38", "CELL"] : W && rules.find((r) => { if (!r?.[2]) return true; const { box, n: d } = r[2], ce = [0, 1, 2].map((c) => (W[0][c] + W[1][c] + W[2][c]) / 3);
+          if (box && ce.some((v, c) => v < box[c * 2] || v > box[c * 2 + 1])) return false; if (!d && !r[2].perp) return true;
+          const u = W[1].map((v, c) => v - W[0][c]), w = W[2].map((v, c) => v - W[0][c]), nn = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]; const dt = (e) => (nn[0] * e[0] + nn[1] * e[1] + nn[2] * e[2]) / (Math.hypot(...nn) || 1); return (!d || dt(d) > 0.7) && (!r[2].perp || Math.abs(dt(r[2].perp)) < 0.2); });
         if (ov?.[0] === null) continue;
         const surf = ov?.[1] ? MAT[ov[1]] : metal ? MAT.METAL : MAT.PAINT, tint = ov?.[2]?.tint;
         q.forEach((i, j) => {
@@ -118,14 +154,27 @@ async function convert(id, o) {
     }
   }
   }
+  // "fill": panels whose middle NASA's file leaves open under the cells,
+  // [x0, x1, y, z0, z1] in the file's axes: cells above, white behind
+  for (const [x0, x1, y, z0, z1] of o.fill ?? []) for (const up of [1, 0]) {
+    const b = pos.length / 3, c = up ? hex("#151d38") : hex("#dfe1e4"); if (up) cells.push(tri.length / 3, tri.length / 3 + 1);
+    for (const [x, z] of [[x0, z0], [x0, z1], [x1, z1], [x1, z0]]) { pos.push(x, y - (up ? 0 : 0.3), z); col.push(...c); mat.push(up ? MAT.CELL : MAT.PAINT); }
+    tri.push(...(up ? [b, b + 1, b + 2, b, b + 2, b + 3] : [b, b + 2, b + 1, b, b + 3, b + 2]));
+  }
   // axes + real size
   const ax = o.axes ?? [-1, 3, 2], mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
   for (let i = 0; i < pos.length; i += 3) { const p = [pos[i], pos[i + 1], pos[i + 2]], q = ax.map((a) => Math.sign(a) * p[Math.abs(a) - 1]); for (let k = 0; k < 3; k++) { pos[i + k] = q[k]; mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); } }
+  if (o.roll) { // some files hold the craft leaning over: turn it upright about the flight direction
+    const c = Math.cos(o.roll * Math.PI / 180), t = Math.sin(o.roll * Math.PI / 180); mn.fill(1e9); mx.fill(-1e9);
+    for (let i = 0; i < pos.length; i += 3) { const [x, y, z] = [pos[i], pos[i + 1], pos[i + 2]], q = [x * c + z * t, y, z * c - x * t]; for (let k = 0; k < 3; k++) { pos[i + k] = q[k]; mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); } }
+  }
   const body = ax.map((a, k) => { const c = (o.pose?.body ?? [0, 0, 0])[Math.abs(a) - 1]; return +((Math.sign(a) * c - (mn[k] + mx[k]) / 2) * (o.sizeM / Math.max(...mx.map((v, i) => v - mn[i])))).toFixed(2); });
   const flip = ((a) => { const s = a.map((v) => Math.sign(v)), p = a.map((v) => Math.abs(v)); const inv = (p[0] > p[1]) + (p[0] > p[2]) + (p[1] > p[2]); return (inv % 2 ? -1 : 1) * s[0] * s[1] * s[2]; })(ax) < 0;
   if (flip) for (let i = 0; i < tri.length; i += 3) [tri[i + 1], tri[i + 2]] = [tri[i + 2], tri[i + 1]];
   const ext = Math.max(...mx.map((v, k) => v - mn[k])), sc = o.sizeM / ext;
   for (let i = 0; i < pos.length; i++) pos[i] = (pos[i] - (mn[i % 3] + mx[i % 3]) / 2) * sc;
+  if (cells.length && !o.pose && !o.cell?.size) { let a = 0; for (const t of cells) { const [p, q, r] = [0, 1, 2].map((j) => tri[t * 3 + j] * 3), u = [0, 1, 2].map((k) => pos[q + k] - pos[p + k]), w = [0, 1, 2].map((k) => pos[r + k] - pos[p + k]); a += Math.hypot(u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]) / 2; }
+    const e = Math.sqrt(a / (o.cells ?? 1000)); o.cell = { c: "#1a2344", vary: 0.1, ...o.cell, size: [e, e], minArea: e * e * 3, lift: o.sizeM * 4e-4 }; }
   const grids = cells.length && !o.cell?.off ? cellGrid(cells.map((t) => [0, 1, 2].map((j) => { const i = tri[t * 3 + j]; return [pos[i * 3], pos[i * 3 + 1], pos[i * 3 + 2]]; })), o.cell ?? {}) : [];
   // weld by position + 5-bit colour so simplification keeps paint edges
   const key = new Map(), remap = new Uint32Array(pos.length / 3), wp = [], wc = [], wm = [];
@@ -142,7 +191,7 @@ async function convert(id, o) {
   const keep = (min) => { const r = []; for (let i = 0; i < I0.length; i += 3) if (comp(I0[i]) > min) r.push(I0[i], I0[i + 1], I0[i + 2]); return new Uint32Array(r); };
   const make = (target) => {
     let idx = I0;
-    for (const min of [0, 0.006, 0.012, 0.02, 0.035, 0.06, ...(target < 2000 && o.pose ? [0.1, 0.16, 0.25] : [])]) {
+    for (const min of [...(!o.pose && !o.vtm1 && I0.length > 180000 ? [] : [0]), 0.006, 0.012, 0.02, 0.035, 0.06, ...(target < 2000 && o.pose ? [0.1, 0.16, 0.25] : [])]) {
       const I = min ? keep(min) : I0; if (I.length <= target * 3) { idx = I; break; }
       for (const e of [0.004, 0.012, 0.03]) { idx = MeshoptSimplifier.simplifyWithAttributes(I, Pf, 3, Cf, 3, [0.5, 0.5, 0.5], null, target * 3, e, ["Prune"])[0]; if (idx.length <= target * 3.6) break; }
       if (idx.length <= target * 3.6) break;
@@ -158,7 +207,7 @@ async function convert(id, o) {
       const id = f.v.map((vi, j) => { const n = [0, 0, 0]; for (const g of nrm.get(pk(f.p[j]))) if (g.u[0] * f.u[0] + g.u[1] * f.u[1] + g.u[2] * f.u[2] > 0.82) for (let k = 0; k < 3; k++) n[k] += g.n[k]; const l = Math.hypot(...n) || 1; b.style = { c: [Cf[vi * 3], Cf[vi * 3 + 1], Cf[vi * 3 + 2]], mat: wm[vi], slot: 0, flags: o.vtm1 ? FLAG.ONESIDE : 0 }; return b.vert(f.p[j], n.map((c) => c / l)); });
       b.tri(...id);
     }
-    if (target > 2000) b.with({ mat: MAT.CELL, flags: FLAG.DECAL, slot: 0 }, () => { for (const q of grids) b.quad(...q.p, q.c); });
+    if (target > 2000) b.with({ mat: MAT.CELL, flags: o.pose ? FLAG.DECAL : FLAG.DECAL | FLAG.ONESIDE, slot: 0 }, () => { for (const q of grids) b.quad(...q.p, q.c); });
     return b;
   };
   let target = o.tris ?? 9000, hi, r;

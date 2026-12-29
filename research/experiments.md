@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, Dec 27: "better renders for the sats based on what they actually look like") [PRODUCT] — 43 satellites built from NASA's models get their real surfaces, and fly the right way round (v1.0.2015)
+FOUND: NASA's files are previews. Gold blankets were flat yellow or orange paint, solar panels white, lilac or plain blue, one of the Solar Dynamics Observatory's two solar panels was missing and its antennas floated free, GRACE carried a stray white cube from the file, and about 25 craft flew with their wings along the flight or their instruments away from Earth.
+CHANGED (scripts/models/nasa.mjs, nasa.json): the names NASA gave its materials now pick the surface: gold and silver foil, black kapton, separate solar cells laid on each panel's true outline and only on the side NASA drew them. Aqua and the relay satellites (TDRS) are rebuilt from the full NASA files. Each Earth-facing craft is turned so its instruments look down and its wings lie across the flight; Landsat 8 and Radarsat-1 stand at the lean they fly with. Hubble and the Space Station keep their models.
+HONEST LIMITS: which end leads is taken from how each craft's instruments are laid out, not from a published drawing for every one. Which half of a craft faces the Sun is not followed.
+SIZE: all NASA models together 6.08 MB, 5.93 before. Triangles 16 percent more, inside the same triangle budget per frame, and only for a craft you are close to; the light versions far away are the same size.
+CHECKED: every craft from above, behind, the side and below; a test holds the wings across the flight for sixteen of them.
+ROLLBACK: revert.
+
 ## 2026-12-29 [REPAIR] — 45 satellites built from NASA's models are no longer mirror images, the Space Station and Hubble among them (v1.0.2012)
 FOUND while building the deep space craft: scripts/models/nasa.mjs swapped two axes of every NASA model by default, which is a reflection, not a turn. On the live map the Space Station's Japanese laboratory was on the right looking forward; on the real one it is on the left. The same for every craft with unlike sides (Landsat's one wing, GOES, Terra, Aura).
 CHANGED: the default order is now a true turn, and the 45 models are rebuilt from the same NASA files with it. Same triangles, sizes and file weight within a few percent; which end flies forward and which side faces Earth stay as they were.
