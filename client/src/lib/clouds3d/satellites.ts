@@ -7,7 +7,8 @@
 
 import { NX, NY, TK0, TK_N, TK_STEP, sampleGrid, topTable, type Air } from "./air.ts";
 import { listStore, type FetchLike } from "./bytes.ts";
-import { BASE_FROM, M_STEP, TAU_MAX, cloudChance, columnOf, condensesAt, depthFromTemps, kelvinOf, topOf, type Column, type Seen } from "./column.ts";
+import { BASE_FROM, M_STEP, TAU_MAX, cloudChance, columnOf, condensesAt, depthFromTemps, hang, kelvinOf, topOf, type Column, type Seen } from "./column.ts";
+import type { RainField } from "./radar.ts";
 import { MOSAIC, cubeDir, frameDir, lonLatOf, mosaicAt, nearestSatellite, scanOf, seemsAt, type Frame } from "./geo.ts";
 import { chunksIn, openDataset, pagedReader, readChunks } from "./h5.ts";
 
@@ -38,9 +39,9 @@ export async function loadMosaic(atMs: number, get: FetchLike): Promise<Mosaic> 
 
 /** The whole numbers 0..255 the file keeps as 32-bit floats; 0 = no data. */
 export async function readMosaic(url: string, size: number, get: FetchLike): Promise<{ dots: Uint8Array; bytes: number }> {
-  const read = pagedReader(url, size, get), set = await openDataset(read, "data");
-  const [, h, w] = set.dims;
-  if (h !== MOSAIC.h || w !== MOSAIC.w || set.bytes !== 4 || !set.shuffle) throw new Error("world picture is not the kind expected");
+  const read = pagedReader(url, size, get), set = await openDataset(read, "data", undefined, size);
+  const { h, w } = MOSAIC, wide = set.dims[2]; // some months hold one column more, the first one again
+  if (set.dims[1] !== h || wide < w || wide > w + 2 || set.bytes !== 4 || !set.shuffle) throw new Error("world picture is not the kind expected");
   const dots = new Uint8Array(w * h), chunks = await chunksIn(read, set, [0, 0, 0], set.dims);
   const bytes = await readChunks(url, set, chunks, get, (c, b, n) => {
     // shuffled: all first bytes, all second ones... only the top two say anything about a whole number under 256
@@ -135,16 +136,32 @@ const put = (out: Uint8Array, o: number, topM: number, look: number, baseM: numb
 };
 
 /**
- * One face of the world's cube: top, density, base, low cloud underneath.
- * Clear dots carry the height low cloud would have, so an edge between clear
- * and cloud thins out instead of sloping down to the ground.
+ * The clear dots beside a cloud take on its top and base (never its density),
+ * a few dots deep: read between the two, the cloud thins out at its own height
+ * instead of hanging threads down to where low cloud would be.
  */
+export function mend(out: Uint8Array, n: number, deep = 4): void {
+  const seen = new Uint8Array(n * n);
+  let edge: number[] = [];
+  const beside = (i: number, f: (j: number) => void): void => { const x = i % n, y = (i / n) | 0; for (let b = Math.max(0, y - 1); b <= Math.min(n - 1, y + 1); b++) for (let a = Math.max(0, x - 1); a <= Math.min(n - 1, x + 1); a++) if (a !== x || b !== y) f(b * n + a); };
+  for (let i = 0; i < n * n; i++) if (out[i * 4 + 1]) seen[i] = 1;
+  for (let i = 0; i < n * n; i++) if (!seen[i]) { let near = false; beside(i, (j) => { if (seen[j]) near = true; }); if (near) edge.push(i); }
+  for (let k = 0; k < deep && edge.length; k++) {
+    const next: number[] = [], got = edge.map((i) => { let t = 0, b = 0, w = 0; beside(i, (j) => { if (seen[j] === 1) { t += out[j * 4]; b += out[j * 4 + 2]; w++; } }); return [t / w, b / w]; });
+    edge.forEach((i, q) => { out[i * 4] = Math.round(got[q][0]); out[i * 4 + 2] = Math.round(got[q][1]); seen[i] = 1; });
+    for (const i of edge) beside(i, (j) => { if (!seen[j]) { seen[j] = 2; next.push(j); } });
+    edge = next;
+  }
+}
+
+/** One face of the world's cube: top, density, base, low cloud underneath. Clear dots carry the height low cloud would have. */
 export function worldFace(sky: Sky, face: number, n: number): Uint8Array {
   const out = new Uint8Array(n * n * 4), at = (u: number, v: number): [number, number] => lonLatOf(cubeDir(face, u * 2 - 1, v * 2 - 1)), model = lattice(sky, n, at);
   for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o += 4) {
     const [lon, lat] = at((x + 0.5) / n, (y + 0.5) / n), u = model(x, y), w = sky.world(lon, lat, u), c = columnOf(w.topM, w.depth, w.chance, u.base, u.ground, u.low, false);
     if (c.look > 0) put(out, o, c.topM, c.look, c.baseM, c.under); else put(out, o, u.base + 500, 0, u.base, 0);
   }
+  mend(out, n, 2);
   return out;
 }
 /** One face of the small cube beside it: where low cloud starts, the ground, the height where it freezes. */
@@ -189,7 +206,7 @@ export async function newestGoes(sat: (typeof GOES)[number], atMs: number, get: 
 /** A window of a satellite's own grid: whole chunks, 65535 = nothing there. */
 interface Patch { x0: number; y0: number; w: number; h: number; v: Uint16Array; step: number; bytes: number }
 async function readPatch(f: GoesFile, name: string, step: number, box: [number, number, number, number], get: FetchLike): Promise<Patch> {
-  const url = `${f.host}/${f.key}`, read = pagedReader(url, f.size, get), set = await openDataset(read, name), [H, W] = set.dims, [ch, cw] = set.chunk;
+  const url = `${f.host}/${f.key}`, read = pagedReader(url, f.size, get), set = await openDataset(read, name, undefined, f.size), [H, W] = set.dims, [ch, cw] = set.chunk;
   if (set.bytes !== 2 || !set.shuffle || Math.round(0.303744 / step) !== W) throw new Error(`${name}: not the kind expected`);
   const col = (a: number): number => (a + 0.151872) / step, lo = [Math.max(0, Math.floor(col(-box[3]) / ch) * ch), Math.max(0, Math.floor(col(box[0]) / cw) * cw)];
   const hi = [Math.min(H, Math.ceil(col(-box[2]) / ch) * ch), Math.min(W, Math.ceil(col(box[1]) / cw) * cw)], w = hi[1] - lo[1], h = hi[0] - lo[0];
@@ -235,7 +252,7 @@ const depthAt = (p: Patch, a: readonly [number, number]): number => {
 
 export interface Spot extends Column { depth: number; trust: number; modelled: boolean }
 /** The cloud over one spot of a close-up; without a close-up, or where that satellite can't see, the world mosaic's. */
-export function closeColumn(sky: Sky, c: CloseUp | null, bases: BaseField | null, lon: number, lat: number, u: Under = sky.under(lon, lat)): Spot {
+export function closeColumn(sky: Sky, c: CloseUp | null, bases: BaseField | null, lon: number, lat: number, rain: RainField | null = null, u: Under = sky.under(lon, lat)): Spot {
   const m = bases?.(lon, lat) ?? null, low = m ? u.base + (m.base - u.base) * m.trust : u.base, w = sky.world(lon, lat, u);
   let { topM: top, depth, chance, modelled } = w;
   if (c) {
@@ -247,16 +264,17 @@ export function closeColumn(sky: Sky, c: CloseUp | null, bases: BaseField | null
       if (raw !== 65535) { const d = depthAt(c.depth, at); top = raw * HT_STEP; if (d > 0) depth = Math.max(0.3, d < depth && top > 7000 ? (d + depth) / 2 : d); }
     }
   }
-  return { ...columnOf(top, depth, chance, low, u.ground, u.low, !!m && m.trust > 0.35), depth, trust: m?.trust ?? 0, modelled };
+  return { ...hang(columnOf(top, depth, chance, low, u.ground, u.low, !!m && m.trust > 0.35), u.ground, rain?.(lon, lat) ?? null, u.low), depth, trust: m?.trust ?? 0, modelled };
 }
 
 /** The close-up as the picture the graphics chip reads (like worldFace), and beside it how sure each base is. */
-export function closePicture(sky: Sky, c: CloseUp | null, bases: BaseField | null, frame: Frame, n: number): { dots: Uint8Array; sure: Uint8Array } {
+export function closePicture(sky: Sky, c: CloseUp | null, bases: BaseField | null, frame: Frame, n: number, rain: RainField | null = null): { dots: Uint8Array; sure: Uint8Array } {
   const dots = new Uint8Array(n * n * 4), sure = new Uint8Array(n * n), at = (u: number, v: number): [number, number] => lonLatOf(frameDir(frame, u, v)), model = lattice(sky, n, at);
   for (let y = 0, i = 0; y < n; y++) for (let x = 0; x < n; x++, i++) {
-    const [lon, lat] = at((x + 0.5) / n, (y + 0.5) / n), u = model(x, y), k = closeColumn(sky, c, bases, lon, lat, u);
+    const [lon, lat] = at((x + 0.5) / n, (y + 0.5) / n), u = model(x, y), k = closeColumn(sky, c, bases, lon, lat, rain, u);
     if (k.look > 0) put(dots, i * 4, k.topM, k.look, k.baseM, k.under); else put(dots, i * 4, u.base + 500, 0, u.base, 0);
     sure[i] = k.from === BASE_FROM.airport ? 255 * k.trust : 0;
   }
+  mend(dots, n);
   return { dots, sure };
 }

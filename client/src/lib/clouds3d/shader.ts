@@ -85,6 +85,7 @@ ${RAY}
 uniform vec3 u_sun;       // geographic, unit
 uniform vec3 u_sunRay;    // the same in the rays' own axes
 uniform int u_steps;
+uniform float u_grain;    // how much of a step one sample answers for: a view at rest is walked many times, its samples lie closer
 uniform float u_pixel;    // how wide a small pixel is per km of distance
 uniform float u_nearKm;   // cloud nearer than this is thinned: no view is ever plain fog
 uniform float u_seed;
@@ -160,9 +161,9 @@ void main() {
     float lo = min(here.w, next.w), hi = max(here.w, next.w), pad = 0.03;
     lo -= pad; hi += pad;
     vec3 d = p.xyz;
-    float px = max(t * u_pixel, ds * 0.35); // what one sample stands for, km
+    float px = max(t * u_pixel, ds * u_grain); // what one sample stands for, km
     float dots = log2(max(1.0, px / 9.0));
-    vec4 c = column(d, dots);
+    vec4 c = column(d, dots + 1.0);
     vec3 e = textureLod(u_low, d, 0.0).rgb * TOP; // low cloud's start, ground, freezing height
     // rain first: it hangs under the cloud as well as in it
     float dbz = p.w < 17.0 ? echo(d, clamp(p.w, lo, hi)) : 0.0;
@@ -175,8 +176,12 @@ void main() {
       vec4 n1 = big > 0.0 ? textureLod(u_noise, q1 * 0.043 + (n0.gba - 0.5) * 0.9, 0.0) : vec4(0.5), n2 = small > 0.0 ? textureLod(u_noise, q2 * 0.171 + n1.gba * 0.35, 0.0) : vec4(0.5);
       vec4 n3 = tiny > 0.0 ? textureLod(u_noise, q1.zxy * 0.83 + n2.bga * 0.4, 0.0) : vec4(0.5);
       float puff = 0.5 + ((n1.r - 0.5) * 1.1 + (n0.r - 0.5) * 0.6) * big + (n2.r - 0.5) * 0.75 * small + (n3.r - 0.5) * 0.4 * tiny;
+      // the column is read a little to the side, by a different way at every height: the wall of a storm bulges, it isn't cut with a knife
+      float bulge = (0.35 + 2.4 * smoothstep(2.5, 8.0, c.x - c.z)) * max(big, 0.0);
+      vec3 away = ((n1.gba - 0.5) * 2.0 + (n2.gba - 0.5) * 0.8 * small) * bulge;
+      c = column(normalize(q + away - d * dot(away, d)), dots);
       float thick = max(c.x - c.z, 0.25), heap = smoothstep(2.0, 6.5, thick) * smoothstep(0.5, 2.0, c.y); // a tower, not a sheet
-      float ice = smoothstep(5.5, 8.5, c.z) * (1.0 - heap); // thin and high: streaks along the wind, not lumps
+      float ice = smoothstep(4.2, 7.5, c.z) * (1.0 - heap); // thin and high: streaks along the wind, not lumps
       if (ice > 0.0 && big > 0.0) { vec3 s = q * vec3(0.10, 0.10, 0.42) + n1.gbr * 0.25; puff = mix(puff, 0.5 + (textureLod(u_noise, s * 0.45, 0.0).g - 0.5) * 1.5 * big + (n2.g - 0.5) * 0.5 * small, ice * 0.8); }
       float lift = (puff - 0.5) * 2.0;
       float top = c.x + lift * mix(0.35, 1.5, heap) * (1.0 - 0.6 * ice);

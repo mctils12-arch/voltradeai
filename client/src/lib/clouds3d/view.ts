@@ -215,7 +215,10 @@ export class CloudView implements CustomLayerInterface {
       if (this.error) { console.warn("[VT] 3D clouds:", this.error); this.said(); return; }
     }
     if (this.inbox.length) this.unload(this.r!);
-    if (this.pose && this.r!.ready) this.work(this.r!);
+    if (!this.pose || !this.r!.ready) return;
+    if (this.r!.made(this.pose.flat)) this.work(this.r!);
+    else if (this.r!.error) { this.error = this.r!.error; console.warn("[VT] 3D clouds:", this.error); this.said(); }
+    else this.map.triggerRepaint();
   }
 
   private work(r: CloudRenderer): void {

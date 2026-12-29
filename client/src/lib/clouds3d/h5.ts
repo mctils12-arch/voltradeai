@@ -42,19 +42,27 @@ const u64 = (d: DataView, o: number): number => { const hi = d.getUint32(o + 4, 
 const tag = (b: Uint8Array, o: number): string => String.fromCharCode(b[o], b[o + 1], b[o + 2], b[o + 3]);
 
 /** Finds a dataset at the top of the file by name: its link holds the name's length, the name, then where it is described. */
-export async function openDataset(read: ReadAt, name: string, headBytes = 131072): Promise<H5Dataset> {
-  const head = await read(0, headBytes), d = view(head);
+export async function openDataset(read: ReadAt, name: string, headBytes = 131072, size = 0): Promise<H5Dataset> {
+  const head = await read(0, headBytes);
   if (head[0] !== 0x89 || head[1] !== 0x48 || head[2] !== 0x44 || head[3] !== 0x46) throw new Error("HDF5: not an HDF5 file");
   if (head[8] < 2 || head[9] !== 8) throw new Error(`HDF5: superblock ${head[8]} is not supported`);
-  const n = Array.from(name, (c) => c.charCodeAt(0));
+  // the list of names stands near the start, in files of some months at the very end
+  const at = (await named(read, head, name)) ?? (size > headBytes ? await named(read, await read(Math.max(0, size - headBytes), size), name) : null);
+  if (at == null) throw new Error(`HDF5: no "${name}" in the file`);
+  return describe(read, at);
+}
+
+/** Where the dataset of that name is described, read off the list of names in this part of the file. */
+async function named(read: ReadAt, head: Uint8Array, name: string): Promise<number | null> {
+  const d = view(head), n = Array.from(name, (c) => c.charCodeAt(0));
   for (let i = 1; i + n.length + 8 < head.length; i++) {
     if (head[i] !== n[0] || head[i - 1] !== n.length || !n.every((c, k) => head[i + k] === c)) continue;
     const at = u64(d, i + n.length);
     if (!(at > 0)) continue;
-    const h = at + 64 <= head.length ? head.subarray(at, at + 64) : await read(at, at + 64).catch(() => null);
-    if (h && tag(h, 0) === "OHDR") return describe(read, at);
+    const h = await read(at, at + 64).catch(() => null);
+    if (h && tag(h, 0) === "OHDR") return at;
   }
-  throw new Error(`HDF5: no "${name}" in the file`);
+  return null;
 }
 
 async function describe(read: ReadAt, at: number): Promise<H5Dataset> {

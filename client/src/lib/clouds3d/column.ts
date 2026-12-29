@@ -70,11 +70,35 @@ export function topOf(s: Seen, atIr: number, atWv: number): number {
 /** How dense a cloud of this optical depth is drawn: it hides the share of the ground that a real one throws back as white (a depth of 6 half, 30 nearly nine tenths). */
 export const lookOf = (depth: number): number => clamp(1.3 * Math.log(1 + Math.max(0, depth) / 7.7), 0, TAU_MAX);
 
-/** Metres from top to base for an optical depth: thin sheets are 300 m, a storm fills the whole height. */
-export const thicknessM = (depth: number, topM: number): number => clamp(280 + 95 * depth + 0.9 * depth * depth, 300, Math.max(300, topM));
+/**
+ * Metres from top to base for an optical depth. A sheet of water cloud low down
+ * is a few hundred metres, ice up high is spread over kilometres, a storm fills
+ * the whole height. The two curves are a fit to the bases of NOAA's VIIRS on
+ * 2026-12-29 (7,986 dots off the US west coast and in the tropics) and were
+ * checked on another pass; research/clouds_3d.md has the numbers.
+ */
+export const thicknessM = (depth: number, topM: number): number => {
+  const d = Math.max(0.1, depth), high = clamp((topM - 2500) / 5500, 0, 1);
+  return clamp(380 * d ** 0.42 * (1 - high) + 850 * d ** 0.64 * high, 250, Math.max(300, topM));
+};
 
 /** Height above the ground where air lifted from it starts to condense, m (125 m for every degree between it and its dew point). */
 export const condensesAt = (tK: number, dewK: number): number => clamp(125 * (tK - dewK), 60, 4000);
+
+/** the spread-out top of a storm, m thick where it is dry below */
+export const ANVIL_M = 4200;
+/**
+ * A storm's top spreads far past the storm itself. From above both look alike;
+ * the radar tells them apart: where nothing falls under a tall cloud, it hangs
+ * in the air and does not stand on the ground. Estimated; low cloud under it
+ * becomes a layer of its own.
+ */
+export function hang(c: Column, groundM: number, rain: number | null, lowCover: number): Column {
+  const tall = clamp((c.topM - groundM - 8500) / 2500, 0, 1);
+  if (rain == null || !c.look || !tall || c.topM - c.baseM <= ANVIL_M) return c;
+  const k = tall * (1 - clamp(rain * 1.5, 0, 1)), baseM = c.baseM + (c.topM - ANVIL_M - c.baseM) * k;
+  return k < 0.02 ? c : { ...c, baseM, from: k > 0.3 ? BASE_FROM.satellite : c.from, under: Math.max(c.under, k * Math.max(lowCover, c.from === BASE_FROM.airport ? 0.7 : 0)) };
+}
 
 export interface Column { topM: number; baseM: number; look: number; under: number; from: number }
 

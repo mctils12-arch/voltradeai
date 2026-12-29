@@ -13,7 +13,7 @@ import { EARTH_KM, dirOf, type Frame, type V3 } from "./geo.ts";
 import type { CloudPose } from "./camera.ts";
 
 type Gl = WebGL2RenderingContext;
-interface Pass { program: WebGLProgram; at: (name: string) => WebGLUniformLocation | null }
+interface Pass { program: WebGLProgram; at: (name: string) => WebGLUniformLocation | null; checked: boolean }
 
 export interface Budget { pixels: number; moving: number; steps: number; movingSteps: number; world: number; close: number; rain: [number, number]; rainNear: number }
 /** what a computer and a phone are given: pixels walked at rest and on the move, steps a pixel, and the pictures' sizes */
@@ -54,6 +54,7 @@ export class CloudRenderer {
   private seed = 0;
   /** pictures in half floats: a mean of eight in bytes would show bands */
   private fine = false;
+  private later: { COMPLETION_STATUS_KHR: number } | null = null;
 
   constructor(gl: Gl, budget: Budget) {
     this.gl = gl; this.budget = budget;
@@ -64,15 +65,13 @@ export class CloudRenderer {
     const gl = this.gl, one = (type: number, src: string): WebGLShader => {
       const s = gl.createShader(type)!;
       gl.shaderSource(s, src); gl.compileShader(s);
-      if (!gl.getShaderParameter(s, gl.COMPILE_STATUS)) { const why = gl.getShaderInfoLog(s); gl.deleteShader(s); throw new Error(`cloud shader: ${why}`); }
       return s;
     };
     const both = [one(gl.VERTEX_SHADER, vert), one(gl.FRAGMENT_SHADER, frag)], p = gl.createProgram()!;
     for (const s of both) { gl.attachShader(p, s); gl.deleteShader(s); }
-    gl.linkProgram(p);
-    if (!gl.getProgramParameter(p, gl.LINK_STATUS)) { const why = gl.getProgramInfoLog(p); gl.deleteProgram(p); throw new Error(`cloud program: ${why}`); }
+    gl.linkProgram(p); // asked how it went only when it is used: asking makes the page wait for it
     const known = new Map<string, WebGLUniformLocation | null>();
-    return { program: p, at: (n) => { let u = known.get(n); if (u === undefined) { u = gl.getUniformLocation(p, `u_${n}`); known.set(n, u); } return u; } };
+    return { program: p, checked: false, at: (n) => { let u = known.get(n); if (u === undefined) { u = gl.getUniformLocation(p, `u_${n}`); known.set(n, u); } return u; } };
   }
 
   private make(name: string, target: number, wrap: number, mips = false): void {
@@ -86,8 +85,10 @@ export class CloudRenderer {
   }
 
   private setup(gl: Gl): void {
-    // the flat map and the globe walk differently; each is compiled when it is first needed
+    // the flat map and the globe walk differently; both are made at once, beside the page's own work, so neither is waited for later
     this.smooth = this.pass(CLOUD_VERT, SMOOTH);
+    this.walk = [false, true].map((f) => this.pass(CLOUD_VERT, CLOUD_FRAG(f))); this.join = [false, true].map((f) => this.pass(CLOUD_VERT, JOIN(f)));
+    this.later = gl.getExtension("KHR_parallel_shader_compile");
     this.vao = gl.createVertexArray();
     this.fine = !!(gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float"));
     this.unpack();
@@ -145,6 +146,19 @@ export class CloudRenderer {
   drop(which: "close" | "rain" | "rainNear"): void { this.squares[which] = { frame: null, on: 0 }; }
   get ready(): boolean { return this.worldFaces === 63; }
 
+  /** Are the programs for this map made? Never waits for them where the browser can tell; sets `error` when one can't be. */
+  made(flat: boolean): boolean {
+    const gl = this.gl, i = flat ? 1 : 0;
+    for (const p of [this.smooth, this.walk[i], this.join[i]]) {
+      if (!p) return false;
+      if (p.checked) continue;
+      if (this.later && !gl.getProgramParameter(p.program, this.later.COMPLETION_STATUS_KHR)) return false;
+      if (!gl.getProgramParameter(p.program, gl.LINK_STATUS)) { this.error = `cloud program: ${gl.getProgramInfoLog(p.program)}`; return false; }
+      p.checked = true;
+    }
+    return true;
+  }
+
   // ── drawing ───────────────────────────────────────────────────────────────
   private use(unit: number, target: number, t: WebGLTexture | null): void { this.gl.activeTexture(this.gl.TEXTURE0 + unit); this.gl.bindTexture(target, t); }
   private begin(blend: boolean): void {
@@ -184,7 +198,7 @@ export class CloudRenderer {
    */
   work(pose: CloudPose, w: number, h: number, sun: V3, sharp: boolean, keepOld: boolean, pass = 0): void {
     const gl = this.gl, b = this.budget, k = Math.min(1, Math.sqrt(b.pixels / Math.max(1, w * h))), W = Math.max(8, Math.round(w * k)), H = Math.max(8, Math.round(h * k)), v = pose.flat ? 1 : 0;
-    const p = (this.walk[v] ??= this.pass(CLOUD_VERT, CLOUD_FRAG(pose.flat)));
+    const p = this.walk[v];
     this.begin(false); this.size(W, H);
     const side = sharp ? 1 : Math.min(1, Math.sqrt(b.moving / (W * H))), pw = Math.max(8, Math.round(W * side)), ph = Math.max(8, Math.round(H * side));
     const wide: CloudPose = { ...pose, right: pose.right.map((x) => x * MARGIN) as unknown as V3, up: pose.up.map((x) => x * MARGIN) as unknown as V3 }, jx = sharp ? (radical(pass + 1, 2) - 0.5) * 2 / W : 0, jy = sharp ? (radical(pass + 1, 3) - 0.5) * 2 / H : 0;
@@ -192,6 +206,7 @@ export class CloudRenderer {
     this.rays(p, { ...wide, fwd: wide.fwd.map((x, i) => x + wide.right[i] * jx + wide.up[i] * jy) as unknown as V3 });
     this.v3(p, "sun", sun); this.v3(p, "sunRay", pose.flat ? sunOnFlat(pose, sun) : sun);
     gl.uniform1i(p.at("steps"), sharp ? b.steps : b.movingSteps);
+    gl.uniform1f(p.at("grain"), sharp ? 0.09 : 0.35);
     gl.uniform1f(p.at("pixel"), (2 * Math.hypot(wide.up[0], wide.up[1], wide.up[2])) / ph);
     gl.uniform1f(p.at("nearKm"), Math.min(5, Math.max(0.8, pose.heightKm * 0.8)));
     const over = pose.heightKm; gl.uniform1f(p.at("dense"), 1 + 3.5 * Math.min(1, Math.max(0, (40 - over) / 34))); gl.uniform1f(p.at("rim"), pose.flat ? 0 : 0.42 * Math.min(1, Math.max(0, (over - 80) / 400))); gl.uniform1f(p.at("reach"), over > 400 ? 1e6 : Math.sqrt(12742 * over) + 480);
@@ -232,7 +247,7 @@ export class CloudRenderer {
   private one(s: Shot, pose: CloudPose, vw: number, vh: number, alpha: number, hills: number): void {
     const m = s.pose, gl = this.gl;
     if (!m || m.flat !== pose.flat || alpha < 0.004) return;
-    const p = (this.join[pose.flat ? 1 : 0] ??= this.pass(CLOUD_VERT, JOIN(pose.flat)));
+    const p = this.join[pose.flat ? 1 : 0];
     const sq = (v: V3): number => v[0] * v[0] + v[1] * v[1] + v[2] * v[2], r = m.right, u = m.up;
     const n: V3 = [r[1] * u[2] - r[2] * u[1], r[2] * u[0] - r[0] * u[2], r[0] * u[1] - r[1] * u[0]], deep = n[0] * m.fwd[0] + n[1] * m.fwd[1] + n[2] * m.fwd[2];
     this.begin(true);
@@ -259,7 +274,7 @@ export class CloudRenderer {
 }
 
 /** how often a resting view is walked, a frame each; after that nothing is worked out until something changes */
-export const PASSES = 8;
+export const PASSES = 24;
 const radical = (i: number, b: number): number => { let f = 1, r = 0; while (i > 0) { f /= b; r += f * (i % b); i = Math.floor(i / b); } return r; };
 
 /** camera now less camera then, km, in the rays' axes */

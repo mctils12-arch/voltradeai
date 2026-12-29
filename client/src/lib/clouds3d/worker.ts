@@ -9,7 +9,7 @@ import type { FetchLike } from "./bytes.ts";
 import { BASE_FROM } from "./column.ts";
 import { frameAt, type Frame } from "./geo.ts";
 import { noiseTexels } from "./noise.ts";
-import { HEIGHTS, buildVolume, echoAt, newestScan, readSlice, stampMs, type Slice } from "./radar.ts";
+import { HEIGHTS, buildVolume, echoAt, newestScan, rainField, readSlices, stampMs, type RainField, type Slice } from "./radar.ts";
 import { Sky, closeColumn, closePicture, goesFor, loadCloseUp, loadMosaic, lowFace, newestGoes, worldFace, type CloseUp } from "./satellites.ts";
 
 export type Ask =
@@ -51,6 +51,7 @@ export class CloudDesk {
   private stations: Station[] = [];
   private slices = new Map<number, Slice>();
   private stamp = "";
+  private falls: RainField | null = null;
   private turn = { world: 0, close: 0, rain: 0 };
   private lastClose: Extract<Ask, { type: "close" }> | null = null;
   private prefix = "";
@@ -109,10 +110,14 @@ export class CloudDesk {
     } catch (e) { why = e instanceof Error ? e.message : String(e); } // the world's own picture still serves, with airports' bases
     if (turn !== this.turn.close || !this.sky) return;
     if (!up && !this.stations.length && !why) { this.closeUp = null; this.tell({ type: "noClose", frame: m.frame }); return; }
-    const { dots, sure } = closePicture(this.sky, up, this.stations.length ? baseField(this.stations) : null, m.frame, m.n);
     this.closeUp = up;
-    this.tell({ type: "close", frame: m.frame, dots, sure, name: up?.name ?? null, atMs: up?.atMs ?? null }, [dots.buffer, sure.buffer]);
+    this.picture(m, up);
     if (why) this.tell({ type: "failed", what: "close", why });
+  }
+
+  private picture(m: { frame: Frame; n: number }, up: CloseUp | null): void {
+    const { dots, sure } = closePicture(this.sky!, up, this.stations.length ? baseField(this.stations) : null, m.frame, m.n, this.falls);
+    this.tell({ type: "close", frame: m.frame, dots, sure, name: up?.name ?? null, atMs: up?.atMs ?? null }, [dots.buffer, sure.buffer]);
   }
 
   private async rain(m: Extract<Ask, { type: "rain" }>): Promise<void> {
@@ -126,23 +131,25 @@ export class CloudDesk {
       const b = buildVolume(all, m.wide.frame, m.wide.w, m.wide.h);
       this.tell({ type: "rain", which: "rain", frame: m.wide.frame, block: b, atMs, levels: all.length, done }, [b.buffer]);
     };
-    const keep = (): void => { this.slices = have; this.stamp = stamp; };
+    const keep = (): void => { this.slices = have; this.stamp = stamp; if (fresh) this.falls = rainField([...have.values()]); };
     const first = want.filter((k) => (HEIGHTS.first as readonly number[]).includes(k)), rest = want.filter((k) => !first.includes(k));
     for (const part of [first, rest]) {
       if (!part.length) continue;
-      await Promise.all(part.map(async (km) => { const r = await readSlice(km, stamp, this.get); have.set(km, r.slice); }));
+      try { for (const s of await readSlices(part, stamp, this.get)) have.set(s.km, s); } catch (e) { if (part === first || !have.size) throw e; } // the finer heights missing leaves the coarse ones
       if (turn !== this.turn.rain) return;
       // an update with fewer heights than what is on screen waits for all of them
       if (part === rest || !rest.length || !this.slices.size) { keep(); await show(part === rest || !rest.length); }
       if (turn !== this.turn.rain) return;
     }
     if (!want.length) await show(true);
+    // a new scan says where a storm's top hangs over dry air: the close-up is drawn again with it, nothing is fetched
+    if (fresh && this.closeUp && this.sky && turn === this.turn.rain) this.picture(this.closeUp, this.closeUp);
   }
 
   private spot(lon: number, lat: number): SpotReading | null {
     const sky = this.sky;
     if (!sky) return null;
-    const c = closeColumn(sky, this.closeUp, this.stations.length ? baseField(this.stations) : null, lon, lat), e = echoAt([...this.slices.values()], lon, lat), a = nearestStation(this.stations, lon, lat);
+    const c = closeColumn(sky, this.closeUp, this.stations.length ? baseField(this.stations) : null, lon, lat, this.falls), e = echoAt([...this.slices.values()], lon, lat), a = nearestStation(this.stations, lon, lat);
     const by = c.modelled ? "model" : this.closeUp && goesFor(lon, lat)?.name === this.closeUp.name ? "goes" : "mosaic";
     return {
       cloud: c.look > 0.02, topM: c.topM, baseM: c.baseM, depth: c.depth, from: c.look > 0.02 ? c.from : BASE_FROM.none, under: c.under > 0.15,

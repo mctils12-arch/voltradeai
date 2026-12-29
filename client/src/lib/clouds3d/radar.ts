@@ -104,6 +104,13 @@ export async function eachRow(idat: readonly Uint8Array[], w: number, h: number,
   if (y !== h) throw new Error("radar: picture ends early");
 }
 
+/** Reads heights of one scan side by side; one that NOAA left out is left out here too. None at all is an error. */
+export async function readSlices(kms: readonly number[], stamp: string, get: FetchLike): Promise<Slice[]> {
+  const got = await Promise.allSettled(kms.map((km) => readSlice(km, stamp, get))), out = got.flatMap((r) => (r.status === "fulfilled" ? [r.value.slice] : []));
+  if (!out.length && got[0]?.status === "rejected") throw got[0].reason;
+  return out;
+}
+
 export async function readSlice(km: number, stamp: string, get: FetchLike): Promise<{ slice: Slice; bytes: number }> {
   const r = await get(fileOf(km, stamp));
   if (!r.ok) throw new Error(`radar ${km} km: HTTP ${r.status}`);
@@ -166,6 +173,31 @@ export function buildVolume(slices: readonly Slice[], f: Frame, w: number, h: nu
     if (on) for (let k = 0; k < VOLUME.nz; k++) { const m = mix[k]; if (m.k) out[k * w * h + o] = cols[m.i] * (1 - m.t) + cols[m.j] * m.t; }
   }
   return out;
+}
+
+/** How much it rains around a spot, 0..1, a few km up; null where nothing says that a radar looks there. */
+export type RainField = (lon: number, lat: number) => number | null;
+
+/** The rain of one scan, softened over some 20 km. A radar is taken to look wherever there is an echo within a degree: "dry" is only said next to rain. */
+export function rainField(slices: readonly Slice[]): RainField | null {
+  const s = slices.find((x) => x.km === 3) ?? slices.find((x) => x.km === 1);
+  if (!s) return null;
+  const c = 5, w = GRID.w / c, h = GRID.h / c;
+  let wet = new Float32Array(w * h);
+  for (let y = 0; y < GRID.h; y++) for (let x = 0; x < GRID.w; x++) { const b = s.index[((y / BLOCK) | 0) * BX + ((x / BLOCK) | 0)]; if (b < 0) { x += BLOCK - 1 - (x % BLOCK); continue; } if (sliceAt(s, x, y) >= 15 * ECHO.scale) wet[((y / c) | 0) * w + ((x / c) | 0)] = 1; }
+  for (let k = 0; k < 2; k++) {
+    const n = new Float32Array(w * h);
+    for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) { let q = 0; for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) q += wet[(y + j) * w + x + i]; n[y * w + x] = q / 9; }
+    wet = n;
+  }
+  const looks = new Uint8Array(BX * BY);
+  for (let y = 0; y < BY; y++) for (let x = 0; x < BX; x++) for (let j = -1; j <= 1; j++) for (let i = -1; i <= 1; i++) { const a = x + i, b = y + j; if (a >= 0 && b >= 0 && a < BX && b < BY && slices.some((z) => z.index[b * BX + a] >= 0)) looks[y * BX + x] = 1; }
+  return (lon, lat) => {
+    const gx = (lon - GRID.west) / GRID.step, gy = (GRID.north - lat) / GRID.step;
+    if (gx < 0 || gy < 0 || gx >= GRID.w || gy >= GRID.h || !looks[((gy / BLOCK) | 0) * BX + ((gx / BLOCK) | 0)]) return null;
+    const x = Math.min(w - 1.001, Math.max(0, gx / c - 0.5)), y = Math.min(h - 1.001, Math.max(0, gy / c - 0.5)), x0 = Math.floor(x), y0 = Math.floor(y), o = y0 * w + x0, fx = x - x0, fy = y - y0;
+    return Math.min(1, 1.6 * ((wet[o] * (1 - fx) + wet[o + 1] * fx) * (1 - fy) + (wet[o + w] * (1 - fx) + wet[o + w + 1] * fx) * fy));
+  };
 }
 
 /** The strongest echo in a column, dBZ, and the height it reaches (18 dBZ, the usual echo top), km: for a tap. */

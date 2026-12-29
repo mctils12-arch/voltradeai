@@ -6,11 +6,11 @@ import zlib from "node:zlib";
 import { TK0, TK_N, TK_STEP, gfsRuns, gfsUrl, heights, idxRange, sampleGrid, topTable, AIR_LEVELS, NX, NY, type Air } from "./air";
 import { BASE_MAX_AGE_MS, baseField, nearestStation, stationsOf, trustAt, type BaseReport } from "./bases";
 import { inflate, listStore, pool, readRange, type FetchLike } from "./bytes";
-import { BASE_FROM, TAU_MAX, cloudChance, columnOf, depthFromTemps, kelvinOf, lookOf, thicknessM, topOf, type Seen } from "./column";
+import { BASE_FROM, TAU_MAX, cloudChance, columnOf, depthFromTemps, hang, ANVIL_M, kelvinOf, lookOf, thicknessM, topOf, type Seen } from "./column";
 import { EARTH_KM, MOSAIC, cubeDir, dirOf, frameAt, frameDir, frameUv, kmBetween, lonLatOf, mercY, mosaicAt, nearestSatellite, scanOf, seemsAt } from "./geo";
 import { chunksIn, openDataset, pagedReader, readChunks } from "./h5";
-import { ECHO, GRID, VOLUME, buildVolume, echoAt, fileOf, heightName, newestScan, packedPicture, sliceAt, stampMs, unpackSlice } from "./radar";
-import { goesFor, scanMs } from "./satellites";
+import { ECHO, GRID, VOLUME, buildVolume, echoAt, fileOf, heightName, newestScan, packedPicture, rainField, readSlices, sliceAt, stampMs, unpackSlice } from "./radar";
+import { goesFor, mend, scanMs } from "./satellites";
 
 const near = (a: number, b: number, tol: number, what = ""): void => assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} vs ${b}`);
 
@@ -55,6 +55,16 @@ test("a satellite file: only the parts under the view are read, and each number 
   await readChunks("f", world, all, get, (c, p, n) => { const v = new DataView(Uint8Array.of(p[7], p[n + 7], p[2 * n + 7], p[3 * n + 7]).buffer).getFloat32(0, true); assert.equal(v, c.offset[2] + 7 + c.offset[1] / 2); });
   await assert.rejects(openDataset(read, "nothing", 8192));
 });
+test("a file of the months that keep the list of names at the end is read as well", async () => {
+  // the first part of the file no longer names the dataset; a list at the very end does, as in NOAA's files of July 2026
+  let link = -1;
+  for (let i = 1; i < 8192; i++) if (H5[i - 1] === 2 && H5[i] === 72 && H5[i + 1] === 84) { link = i; break; }
+  assert.ok(link > 0);
+  const late = new Uint8Array(H5.length + 30_000); late.set(H5); late.set(H5.subarray(link - 1, link + 10), late.length - 500); late[link] = 0;
+  const read = pagedReader("f", late.length, store({ f: late }), 4096);
+  await assert.rejects(openDataset(read, "HT", 8192), "not looked for where no size is given");
+  assert.deepEqual((await openDataset(read, "HT", 8192, late.length)).dims, [90, 90]);
+});
 
 /** a radar file: GRIB2 with its numbers in a 16-bit grey PNG, as NOAA packs them */
 function radarFile(w: number, h: number, dots: Array<[number, number, number]>): Uint8Array {
@@ -79,8 +89,17 @@ test("radar: an echo is found where it was put, at its strength; the rest is emp
   const f = frameAt(-100.005, 41.005, 20), block = buildVolume([s1, s5], f, 21, 21), mid = (k: number): number => block[k * 441 + 10 * 21 + 10];
   assert.ok(mid(1) > 0 && mid(5) > 0, "between two heights that both have it");
   assert.equal(mid(VOLUME.nz - 1), 0, "nothing above the highest echo");
+  // rain around a spot: there, fading, dry beside it, and no word where no echo shows that a radar looks
+  const s3 = { ...s1, km: 3 }, rain = rainField([s1, s3])!;
+  assert.ok(rain(-100.005, 41.005)! > 0.1); assert.equal(rain(-100.6, 41.005), 0); assert.equal(rain(-85, 35), null); assert.equal(rain(10, 50), null);
+  assert.equal(rainField([s5]), null, "high echoes alone don't say what falls");
   assert.throws(() => packedPicture(new Uint8Array(40)));
   await assert.rejects(unpackSlice(1, radarFile(70, 35, [])), /grid/);
+});
+test("a height that NOAA left out is left out; none at all is an error", async () => {
+  const t = "20260704-222841", gz = new Uint8Array(zlib.gzipSync(radarFile(7000, 3500, [[2999, 1399, 45]]))), get = store({ [fileOf(3, t)]: gz });
+  assert.deepEqual((await readSlices([1, 3], t, get)).map((s) => s.km), [3]);
+  await assert.rejects(readSlices([1, 2], t, get), /404/);
 });
 test("radar: file names, times, and the newest scan of the store", async () => {
   assert.equal(heightName(0.5), "00.50"); assert.equal(heightName(12), "12.00");
@@ -159,7 +178,9 @@ test("how thick: storms more than haze, snow in a polar night not taken for a st
   assert.equal(topOf(seen({ wv: 250 }), 4000, 9000), 4000); assert.equal(topOf(seen({ wv: 225, high: 1 }), 4000, 9000), 9000);
   assert.equal(topOf(seen({ wv: 225, high: 1 }), 9000, 4000), 9000, "never pushed down");
   let last = -1; for (const d of [0, 1, 5, 20, 80, 500]) { const l = lookOf(d); assert.ok(l > last || l === TAU_MAX); assert.ok(l <= TAU_MAX); last = l; }
-  assert.ok(thicknessM(1, 12000) < 500); assert.equal(thicknessM(150, 9000), 9000); assert.equal(thicknessM(0.1, 100), 300);
+  assert.ok(thicknessM(1, 12000) < 1000); assert.equal(thicknessM(150, 9000), 9000, "a storm fills the height"); assert.ok(thicknessM(0.1, 100) <= 300);
+  // the middle of what VIIRS measured on 2026-12-29 (research/clouds_3d.md)
+  for (const [d, top, m] of [[2.2, 1500, 567], [8, 1500, 943], [8, 4500, 1890], [8.5, 10500, 3160], [18, 10500, 5622], [1.1, 14000, 1002], [2.2, 14000, 1647]] as const) near(thicknessM(d, top), m, m * 0.25, `${d} at ${top} m`);
 });
 test("a column always stands on or over the ground, base under top, and says where its base comes from", () => {
   assert.equal(columnOf(9000, 5, 0.2, 800, 0, 0, false).look, 0, "too unsure is no cloud");
@@ -170,6 +191,23 @@ test("a column always stands on or over the ground, base under top, and says whe
   }
   const storm = columnOf(12000, 80, 1, 900, 0, 1, true); assert.deepEqual([storm.baseM, storm.from], [900, BASE_FROM.airport], "a storm stands on the measured base");
   const veil = columnOf(11000, 0.5, 1, 900, 0, 0.9, true); assert.ok(veil.baseM > 10000 && veil.from === BASE_FROM.satellite, "an airport's low base says nothing of a high veil"); assert.ok(veil.under > 0.5, "what the forecast has below it is drawn too");
+});
+
+test("where the radar sees nothing fall, a storm's top hangs; where it rains the storm stands on its base", () => {
+  const storm = columnOf(14000, 60, 1, 900, 0, 0.3, true);
+  assert.deepEqual(hang(storm, 0, 1, 0.3), storm, "rain"); assert.deepEqual(hang(storm, 0, null, 0.3), storm, "no radar there");
+  const top = hang(storm, 0, 0, 0.3); near(top.baseM, 14000 - ANVIL_M, 1); assert.equal(top.from, BASE_FROM.satellite, "an estimate, not the airport's"); assert.ok(top.under >= 0.7, "what the airport measured is still there, below");
+  let last = 0; for (const r of [1, 0.6, 0.4, 0.2, 0]) { const b = hang(storm, 0, r, 0).baseM; assert.ok(b >= last); last = b; }
+  const low = columnOf(6000, 60, 1, 900, 0, 0, false); assert.deepEqual(hang(low, 0, 0, 0), low, "only tall ones");
+  const thin = columnOf(14000, 1, 1, 900, 0, 0, false); assert.deepEqual(hang(thin, 0, 0, 0), thin, "a thin veil keeps its own base");
+});
+test("clear dots beside a cloud take its height, never its density", () => {
+  const n = 12, d = new Uint8Array(n * n * 4);
+  for (let i = 0; i < n * n; i++) d.set([10, 0, 5, 0], i * 4);
+  d.set([200, 90, 150, 0], (5 * n + 5) * 4); mend(d, n, 2);
+  const at = (x: number, y: number): number[] => [...d.subarray((y * n + x) * 4, (y * n + x) * 4 + 4)];
+  assert.deepEqual(at(5, 5), [200, 90, 150, 0]); assert.deepEqual(at(4, 6), [200, 0, 150, 0]); assert.deepEqual(at(7, 5), [200, 0, 150, 0]); assert.deepEqual(at(8, 5), [10, 0, 5, 0]);
+  const none = new Uint8Array(64); mend(none, 4); assert.ok(none.every((v) => v === 0));
 });
 
 // ── bases ───────────────────────────────────────────────────────────────────
