@@ -129134,3 +129134,14 @@ FALSIFIED BY: budgets.adsbfi.refused.selected in /api/health still a large share
 NOT CHECKED: the live site.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 — [REPAIR] Planes on a still map ask for a frame when one has moved, not on every refresh (v1.0.2006)
+TERRITORY: T-CLIENT, the planes' own layer (client/src/lib/air/airLayer.ts, new planePace.ts). No position, speed or model changes; no server change.
+ASK (owner, verbatim): "and work on speed fixes for all the layers"; earlier: "if they're static and they don't move, then why redraw them?"
+FOUND timing every layer alone on the site's own page run in node: of 151, the planes are the only one that keeps a map standing still drawing on every refresh of the screen, from about zoom 10. That was for the fastest airliner there could be. The real ones move 2 to 6 pixels a second there, so most of those frames showed the same picture, and each one draws every layer of the map.
+CHANGED: a still map now draws when the fastest plane really in view has moved a quarter of a pixel, as it already does for satellites, and shares their one waiting frame. The labels no longer ask for frames of their own while nothing they depend on changes. A plane faster than 7.5 pixels a second is drawn on every frame, and nothing is put off while the camera moves. The followed plane has its own pace and is untouched.
+TIMED, page work only, Charlotte at zoom 10.5, tilted, 1280 x 551: planes alone, a frame on 100% of the screen's refreshes before and 21% after. All 302 layers on, two runs each in turn: the page is busy 67 and 69% of the time at rest before, 63 and 34% after (in the first run something else was still arriving).
+NOT CHECKED: a browser. While the map moves nothing changes.
+FALSIFIED BY: planes that move in visible steps on a still map.
+ROLLBACK: revert.
+STARVED: no.
