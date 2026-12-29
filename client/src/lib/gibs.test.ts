@@ -137,3 +137,14 @@ test("gibsLatestDate reads GIBS's own layer-time-actual on the default tile; nul
   }
 });
 
+test("every dated GIBS layer is held at the newest date GIBS has for it", () => {
+  // 2026-12-27: the flood product had stopped at 12-16; asking for yesterday
+  // drew nothing while the legend said the layer was on.
+  const dm = fs.readFileSync(path.join(path.dirname(new URL(import.meta.url).pathname), "..", "pages", "datamap.tsx"), "utf8");
+  const dated = Array.from(dm.matchAll(/gibsTileUrl\(\s*([^,{]+|\{[^}]*\}),\s*(\w+Date)\b/g), (m) => ({ spec: m[1].trim(), date: m[2] }));
+  assert.ok(dated.length >= 5, `found ${dated.length} dated layers`);
+  for (const { spec, date } of dated) {
+    if (dm.includes(`sstGibsLatestDate(${spec})`) && dm.includes("sstGibsServedDate(d, latest).date")) continue; // sea surface temperature holds its own date
+    assert.ok(dm.includes(`useGibsDateClamp(${spec}, `) && new RegExp(`useGibsDateClamp\\(${spec}, [^;]*\\b${date}, `).test(dm), `${spec} drawn at ${date} has no clamp`);
+  }
+});

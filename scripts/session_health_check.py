@@ -1013,7 +1013,7 @@ def check_edgar_archives(probe, now=None, filing_day=edgar_filing_day):
 # the repo, which research_state_check.py covers) that is stale and is not in
 # the list below is an ALARM: an archive gap never refills.
 QUIET_ARCHIVES_KNOWN = {
-    "airquality": "Google Air Quality API is not enabled on the project (the human's console step, wishlist.md)",
+    "airquality": "closed: Google lets a reading be kept one hour, so server/airQuality.ts saves nothing (2026-12-27)",
     "cropconditions": "USDA rates crops in the growing season only",
     "waitlist": "written per signup, not polled",
     "fdicfailures": "written per bank failure, not polled on a cadence",

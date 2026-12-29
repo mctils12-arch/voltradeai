@@ -98,3 +98,12 @@ test("parseHealthCanada: coded names come out readable", () => {
   });
   assert.match(s[0].name, /^Gamma monitor 52\.13/);
 });
+
+test("a station with no reading is left out, never shown as zero radiation", () => {
+  // Number(null) and Number("") are both 0: a silent sensor read as 0.000 µSv/h
+  const bfs = (value: unknown) => parseBfs({ features: [{ geometry: { coordinates: [13.4, 52.5] }, properties: { kenn: "DEZ1", name: "Berlin", value } }] });
+  const hc = (latest_value_nSvHr: unknown) => parseHealthCanada({ features: [{ geometry: { coordinates: [-75.7, 45.4] }, properties: { station_name: "OTTAWA", latest_value_nSvHr } }] });
+  for (const v of [null, undefined, ""]) { assert.deepEqual(bfs(v), []); assert.deepEqual(hc(v), []); }
+  assert.equal(bfs(0.08).length, 1);
+  assert.equal(hc(30).length, 1);
+});

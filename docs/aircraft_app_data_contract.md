@@ -174,7 +174,7 @@ no history. `coverage.archive` on endpoint 2 says so (`enabled: false`,
 - `tails`: comma-separated registrations. `hexes`: comma-separated ICAO hexes.
   Up to 20 aircraft per request in total. Anything malformed is HTTP 400.
 - Neither parameter: the server's tracked list (endpoint 6) is used.
-- `Cache-Control: public, max-age=30`. Each aircraft's flight list is
+- `Cache-Control: no-store` (since 2026-12-28: the owner's answer differs). Each aircraft's flight list is
   recomputed at most every 5 minutes (`history_as_of`).
 - The first request for an aircraft reads every local hour file once and can
   take from seconds to more than a minute on a full archive. Later requests are
@@ -242,6 +242,12 @@ Before that they were the archive's receive stamps, up to about a minute later.
 
 ## 6. The server's tracked tail list (existing)
 
+Since 2026-12-28 the list is the site owner's: only the signed-in owner's requests
+get it or change it (server/trackedAccess.ts). Anyone else gets `planes: []` with
+`owner_only: true`, a 403 on `POST` and `DELETE`, an empty fleet when
+`GET /api/data/aircraft/fleet` names no tails, and `tracked: null` from
+`GET /api/data/aircraft/find`.
+
 `GET /api/data/aircraft/tracked` returns `planes` (`reg`, `hex` once learned,
 `last_seen` ms, `last_pos`, and since 2026-11-17 `log`), `cap` (20), `poll_s`
 (30) and a top-level `log` (the total against the caps).
@@ -299,8 +305,39 @@ Returns `source` (`FILED_FAA` \| `HISTORY_PREDICTED` \| `ROUTE_DB_PREDICTED` \|
 `cruiseAltEstimated`, `pathEstimated`, `deviation`, `events`, `ageSec` and
 `honesty`. Everything except a `FILED_FAA` plan is a prediction and is labelled
 so; any altitude not filed or observed has `altEstimated: true`. For an
-aircraft on the FAA's LADD list the FAA-sourced plan is withheld and
+aircraft on the FAA's LADD list the filed plan is withheld and
 `privacy: "LADD"` is set.
+
+Until the FAA's monthly private-aircraft list is in place on the server, filed
+plans are shown for scheduled airline flight numbers only (2026-12-27,
+`server/filedPlanPrivacy.ts`). For any other flight sections 7, 7a and 9 answer
+as if no filed plan were held, `honesty` says why, and `/find` answers
+`filed: "held_private"`. Do not tell the user that the owner asked for privacy:
+that is not known. Show filed plans without calling them FAA data; `FILED_FAA`
+stays as the wire value only.
+The signed-in site owner gets every plan except a LADD aircraft's, so these answers
+can differ by session: they are sent `no-store` and must not be kept or shared.
+
+### 7a. Filed route of an aircraft with no signal (new, 2026-12-27)
+
+`GET /api/data/aircraft/filed/:ident[?hex=]`
+
+`:ident` is a tail number or a flight number. Use it when `/find` answers
+`heard`, `last_seen` or `unknown` with `filed: "found"`. Same shape as section
+7 with three differences: `source` is only ever `FILED_FAA` or `NONE` (never a
+prediction), `points` is the whole route from departure to destination and is
+never anchored on the aircraft, and `filed` carries `callsign`, `departureMs`,
+`arrivalMs`, `arrivalActual`, `status`, `phase` (`underway` \| `upcoming` \|
+`undated` \| `landed` \| `past`) and `updatedMs`. Draw it as a plan and say it is
+not live: it holds no position. LADD aircraft answer `NONE` with
+`privacy: "LADD"`. A flight filed under an operator's flight number is also
+found by its tail when the FAA's message names the tail.
+
+When to switch (the site's rule, `client/src/lib/air/signalGap.ts`): up to
+120 s after the last fix keep flying the plane on at its last speed and track
+(section 8), marked an estimate after 30 s. Past 120 s, and only if it was last
+seen airborne, ask for its filed route. Go back to live on the first fix under
+60 s old.
 
 ## 8. Estimated position when the last fix is old (new)
 

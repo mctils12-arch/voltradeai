@@ -52,15 +52,11 @@ import { gunzipStream } from "./gunzipStream";
 export type DtccIdsMode = "memory" | "dual" | "sqlite";
 
 /** Env flag. `memory` = the pre-A1 behavior exactly (Set only, no DB ever
- *  opened); `dual` = Set AND DB, every dedup decision computed by
+ *  opened); `dual` (DEFAULT) = Set AND DB, every dedup decision computed by
  *  both, disagreements logged as DTCC-IDS-MISMATCH, the MEMORY answer served;
- *  `sqlite` (DEFAULT) = DB only, the Set is never built (the heap win). */
+ *  `sqlite` = DB only, the Set is never built (the heap win). */
 export const DTCC_IDS_STORE_ENV = "VOLTRADE_DTCC_IDS_STORE";
-/** `sqlite` since 2026-12-27. The dual run met its bar: production health on
- *  2026-12-27 shows both stores at 12,688,703 IDs, 0 disagreements and the boot
- *  backfill done, while the in-memory copy costs 145 MB and doubles at its next
- *  growth step. Rollback without a deploy: set the env var to `memory`. */
-export const DTCC_IDS_DEFAULT_MODE: DtccIdsMode = "sqlite";
+export const DTCC_IDS_DEFAULT_MODE: DtccIdsMode = "dual";
 export const DTCC_IDS_DB_FILE = "_seen_ids.db";
 /** The archive subdirectory the DTCC stream lives in (dtccSwaps.dtccDir). */
 export const DTCC_IDS_DIRNAME = "dtccswaps";

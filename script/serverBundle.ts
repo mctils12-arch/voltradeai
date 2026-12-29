@@ -17,14 +17,17 @@ const allowlist = [
   "ws",
 ];
 
-export async function buildServer(extra: BuildOptions = {}) {
+/** packages left out of every server bundle and read from node_modules at run time */
+export async function serverExternals(): Promise<string[]> {
   const pkg = JSON.parse(await readFile("package.json", "utf-8"));
   const allDeps = [
     ...Object.keys(pkg.dependencies || {}),
     ...Object.keys(pkg.devDependencies || {}),
   ];
-  const externals = allDeps.filter((dep) => !allowlist.includes(dep));
+  return allDeps.filter((dep) => !allowlist.includes(dep));
+}
 
+export async function buildServer(extra: BuildOptions = {}) {
   return esbuild({
     entryPoints: ["server/index.ts"],
     platform: "node",
@@ -35,7 +38,7 @@ export async function buildServer(extra: BuildOptions = {}) {
       "process.env.NODE_ENV": '"production"',
     },
     minify: true,
-    external: externals,
+    external: await serverExternals(),
     logLevel: "info",
     // [A7 2026-11-03] server/lazyAssets.ts resolves its staged tables from
     // its own directory; under tsx/ESM that is import.meta.url, which the

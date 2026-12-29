@@ -101,6 +101,13 @@ export const CARD_PANEL_GAP_PX = 12;
  *  is lifted to keep it. */
 export const CARD_MIN_ROOM_PX = 200;
 
+/** Does the panel stand BESIDE the card (a short window, where the timeline
+ *  starts to the card's right) instead of under it? Then the card may use the
+ *  page's whole height. Lefts and widths in the page's CSS px, as drawn. */
+export function panelBesideCard(cardLeft: number, cardDrawnWidth: number, panelLeft: number): boolean {
+  return panelLeft >= cardLeft + cardDrawnWidth;
+}
+
 export interface CardRoomInput {
   /** the card's top edge inside the map page (offsetTop, CSS px) */
   cardTop: number;

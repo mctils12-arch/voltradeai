@@ -324,11 +324,11 @@ test("gzipLineBatches / bufferLines / count*Lines: split on \\n exactly like spl
   }
 });
 
-test("dtccIdsMode: default sqlite; memory/dual/sqlite parsed case-insensitively; an unknown value falls back to the default and warns ONCE", () => {
+test("dtccIdsMode: default dual; memory/dual/sqlite parsed case-insensitively; an unknown value falls back to the default and warns ONCE", () => {
   _resetDtccIdsModeWarningForTests();
-  assert.equal(DTCC_IDS_DEFAULT_MODE, "sqlite", "flipped 2026-12-27 after the mismatch-free dual run");
-  assert.equal(dtccIdsMode({}), "sqlite");
-  assert.equal(dtccIdsMode({ [DTCC_IDS_STORE_ENV]: "" }), "sqlite");
+  assert.equal(DTCC_IDS_DEFAULT_MODE, "dual", "dual is the DEFAULT for this PR (the parent flips to sqlite after a mismatch-free day)");
+  assert.equal(dtccIdsMode({}), "dual");
+  assert.equal(dtccIdsMode({ [DTCC_IDS_STORE_ENV]: "" }), "dual");
   assert.equal(dtccIdsMode({ [DTCC_IDS_STORE_ENV]: "memory" }), "memory");
   assert.equal(dtccIdsMode({ [DTCC_IDS_STORE_ENV]: " SQLite " }), "sqlite");
   assert.equal(dtccIdsMode({ [DTCC_IDS_STORE_ENV]: "DUAL" }), "dual");
@@ -336,8 +336,8 @@ test("dtccIdsMode: default sqlite; memory/dual/sqlite parsed case-insensitively;
   const orig = console.error;
   console.error = (...args: unknown[]) => { errors.push(args.map(String).join(" ")); };
   try {
-    assert.equal(dtccIdsMode({ [DTCC_IDS_STORE_ENV]: "sqlit" }), "sqlite", "typo → default, never a crash or a silent third behavior");
-    assert.equal(dtccIdsMode({ [DTCC_IDS_STORE_ENV]: "sqlit" }), "sqlite");
+    assert.equal(dtccIdsMode({ [DTCC_IDS_STORE_ENV]: "sqlit" }), "dual", "typo → default, never a crash or a silent third behavior");
+    assert.equal(dtccIdsMode({ [DTCC_IDS_STORE_ENV]: "sqlit" }), "dual");
     assert.equal(errors.length, 1, "warned once for the same bad value");
     assert.match(errors[0], /DTCC-IDS-MODE: unknown VOLTRADE_DTCC_IDS_STORE="sqlit"/);
   } finally {

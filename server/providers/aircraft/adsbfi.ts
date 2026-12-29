@@ -12,6 +12,10 @@
 // the answer does not say with which status) and the last five viewports
 // were answered "aircraft feed unavailable". All four now take their turns
 // from ONE budget built from the `public` tier below, at 90% of it.
+// 2026-12-27: turns were not enough. It still refused us (429) whenever the
+// zoomed-out map was open, at about half its limit, because two requests given
+// turns 1.1 s apart can arrive closer than 1 s. They now also leave through one
+// lane (lane.ts): one at a time, and one backoff for all four paths.
 
 import type { AircraftProviderSpec } from "./types";
 
@@ -77,6 +81,7 @@ export const ADSB_FI: AircraftProviderSpec = {
       "server/coverageGapFill.ts (zoomed-in gap-fill; second source of the selected-aircraft lane)",
       "server/sweepFailover.ts (world-sweep failover, first provider)",
       "server/trackedBackup.ts (tracked planes' second source)",
+      "server/cltGround.ts (Charlotte Douglas ground watch: one 10 nm area every 15 s, 6 AM to midnight there)",
     ],
     gatedByEnv: [],
   },

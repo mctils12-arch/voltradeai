@@ -36,6 +36,7 @@ import { openReplay } from "@/lib/replay/openReplay";
 import type { GpRecord } from "@/lib/orbital/tle";
 import type { FlyTarget } from "@/lib/air/fleetGroupNav";
 import { AirlineGroupNav } from "./AirlineGroupNav";
+import { MapBannerButton } from "./MapBanner";
 
 export const AIRPORT_ZOOM = 10;
 const DEBOUNCE_MS = 120;
@@ -48,6 +49,8 @@ export interface MapSearchProps {
   getSatCatalog: () => readonly GpRecord[] | null;
   airFilter: string | null;
   setAirFilter: (p: string | null) => void;
+  /** what the last search said has had its time: a past flight is on the map now, its bar stands where the note does */
+  noteOver?: boolean;
   /** the Legend's plane finder; returns a note, or null when it found and opened the plane */
   onFindPlane: (q: string, setNote: (note: string | null) => void) => string | null;
   onFindSat: (index: number) => void;
@@ -68,6 +71,7 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(-1);
   const [note, setNote] = useState<string | null>(null);
+  useEffect(() => { if (p.noteOver) setNote(null); }, [p.noteOver]);
   const inputRef = useRef<HTMLInputElement>(null);
   const rootRef = useRef<HTMLDivElement>(null);
   const pRef = useRef(p);
@@ -225,6 +229,7 @@ export const MapSearch = memo(function MapSearch(p: MapSearchProps) {
   return (
     <div className="vt-map-search" ref={rootRef} data-vt-map-search>
       <div className="vt-map-search-field" tabIndex={-1} data-vt-map-search-park>
+        <MapBannerButton />
         <Search size={15} aria-hidden className="vt-map-search-glass" />
         <input
           ref={inputRef}

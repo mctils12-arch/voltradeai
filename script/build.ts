@@ -1,15 +1,21 @@
-import { build as viteBuild } from "vite";
 import { build as esbuild } from "esbuild";
+import { build as viteBuild } from "vite";
 import { rm, cp, writeFile } from "fs/promises";
 import { computeFileVersions } from "./fileVersions";
 import { precompress } from "./precompress";
-import { buildServer } from "./serverBundle";
+import { buildServer, serverExternals } from "./serverBundle";
 
 async function buildAll() {
   await rm("dist", { recursive: true, force: true });
 
   console.log("building client...");
   await viteBuild();
+
+  // The plane app's own page (/planeapp/), built apart from the main site into
+  // dist/public/planeapp so neither one's file names change when the other does.
+  // After the client build, because that one empties dist/public.
+  console.log("building plane app...");
+  await viteBuild({ configFile: "vite.planeapp.config.ts" });
 
   // The on-device map store's worker (client/src/sw.ts): one small file at the
   // site's root, because a worker only covers addresses below its own.
@@ -20,6 +26,13 @@ async function buildAll() {
 
   console.log("building server...");
   await buildServer();
+  const externals = await serverExternals();
+
+  // the recorded-sky reader is a process of its own (server/skyHelper.ts says why)
+  // and so is the night step that makes a day file (server/skyNight.ts), with its reading thread
+  for (const [from, to] of [["skyReader", "sky-reader"], ["skyNightJob", "sky-night"], ["skyBuildWorker", "sky-worker"]]) {
+    await esbuild({ entryPoints: [`server/${from}.ts`], platform: "node", bundle: true, format: "cjs", outfile: `dist/${to}.cjs`, define: { "process.env.NODE_ENV": '"production"' }, minify: true, external: externals, logLevel: "info", logOverride: { "empty-import-meta": "silent" } });
+  }
 
   // [REPAIR 2026-07-07] Runtime datacore files → dist/datacore/. The
   // production image ships dist/ only (frozen Dockerfile — no repo

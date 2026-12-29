@@ -14,9 +14,12 @@ import { requestLog } from "./requestLog";
 import { startVisitHistory } from "./visitHistory";
 import { globalRateLimit, createStrictAuthLimiter } from "./rateLimit";
 import { antiScraping, registerHoneypots } from "./antiScraping";
+import { ownerAccess } from "./ownerAccess";
+import { requireOwner } from "./auth";
 import { registerRobots } from "./robots";
 import { registerAdminStats } from "./adminStats";
 import { registerTerms } from "./terms";
+import { countLimiter, emailOf, failedSignInLimiter, ipOf, mayLogAnswer, ownSiteLinks } from "./accountGuards";
 import { preloadLazyAssets, describePreload } from "./lazyAssets";
 import { markBootStage } from "./exitRecorder";
 import { reportRequestError, sentryRequestSpans, startSentryServer } from "./sentryServer";
@@ -35,6 +38,7 @@ app.set("trust proxy", true); // Bug 36: Railway runs behind a reverse proxy
 app.use(securityHeaders());
 startVisitHistory(); // persisted daily visit ledger fed by requestLog (server/visitHistory.ts)
 app.use(requestLog());
+app.use(ownerAccess(requireOwner)); // the signed-in owner is not limited by the next two
 app.use(globalRateLimit());
 app.use(antiScraping());
 const strictAuth = createStrictAuthLimiter();
@@ -74,6 +78,16 @@ app.use(
 
 app.use(express.urlencoded({ extended: false }));
 
+// Account guards (server/accountGuards.ts, 2026-12-27). After the body parsers, because
+// two of them count per e-mail address. auth.ts itself is untouched.
+const QUARTER_HOUR = 15 * 60_000;
+app.use("/api/auth/login", failedSignInLimiter({ max: 8, windowMs: QUARTER_HOUR }));
+app.use("/api/auth/reset", ownSiteLinks());
+app.use("/api/auth/reset", countLimiter({ max: 6, windowMs: QUARTER_HOUR }, ipOf));
+app.use("/api/auth/reset", countLimiter({ max: 3, windowMs: QUARTER_HOUR }, emailOf));
+app.use("/api/auth/reset-confirm", countLimiter({ max: 10, windowMs: QUARTER_HOUR }, ipOf));
+app.use("/api/waitlist", countLimiter({ max: 5, windowMs: QUARTER_HOUR }, ipOf));
+
 // Newsletter archive routes (markdown-backed)
 registerNewsletterRoutes(app);
 
@@ -95,8 +109,9 @@ app.use((req, res, next) => {
 
   const originalResJson = res.json;
   res.json = function (bodyJson, ...args) {
-    // OOM fix: truncate immediately instead of keeping full response object in closure
-    capturedJsonResponse = JSON.stringify(bodyJson).slice(0, 500);
+    // Only an error's text is logged, and never an account answer (accountGuards.ts
+    // mayLogAnswer). Before 2026-12-27 every answer was turned into text a second time here.
+    if (mayLogAnswer(path, res.statusCode)) capturedJsonResponse = (JSON.stringify(bodyJson) ?? "").slice(0, 500);
     return originalResJson.apply(res, [bodyJson, ...args]);
   };
 

@@ -101,3 +101,19 @@ export function profileChart(profiles: readonly ArgoProfile[], q: Quantity, w: n
     return { c: p.c, t: p.t, color: profileColor(i, have.length), d };
   }) };
 }
+
+export interface LatestReading { t: string; c: number; rows: Array<{ depthDbar: number; temp: number | null; sal: number | null }> }
+/** What the float measured on its newest dive: its reading nearest the surface, then the ones nearest 100, 300, 1,000
+ *  and 2,000 m. A depth it did not sample is left out, never filled in. */
+export function latestReading(profiles: readonly ArgoProfile[]): LatestReading | null {
+  for (let n = profiles.length - 1; n >= 0; n--) {
+    const f = profiles[n], got = f.p.map((d, i) => ({ depthDbar: d, temp: f.temp[i], sal: f.sal[i] })).filter((r) => r.temp != null || r.sal != null);
+    if (!got.length) continue;
+    // a level can hold one of the two only: prefer one with both
+    const near = (want: number, within: number) => got.filter((r) => Math.abs(r.depthDbar - want) <= within)
+      .sort((a, b) => (Number(b.temp != null && b.sal != null) - Number(a.temp != null && a.sal != null)) || Math.abs(a.depthDbar - want) - Math.abs(b.depthDbar - want))[0];
+    const rows = [near(0, 20), near(100, 15), near(300, 30), near(1000, 75), near(2000, 100)].filter((r, i, a) => r && a.indexOf(r) === i);
+    if (rows.length) return { t: f.t, c: f.c, rows };
+  }
+  return null;
+}

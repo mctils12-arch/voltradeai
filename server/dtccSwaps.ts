@@ -1034,10 +1034,10 @@ export function loadSeenIds(dir: string): CompactIdSet {
 // 0.4-0.5 GB of heap, +5-8 MB/day) was the remaining cost. server/
 // dtccIdsStore.ts keeps the same set in `<dir>/_seen_ids.db` (SQLite, WAL).
 // VOLTRADE_DTCC_IDS_STORE selects the mode: `memory` = the pre-A1 path
-// exactly (no DB ever opened); `dual` = Set AND DB, every dedup
+// exactly (no DB ever opened); `dual` (DEFAULT) = Set AND DB, every dedup
 // decision computed by both, disagreements logged as DTCC-IDS-MISMATCH, the
-// MEMORY answer served; `sqlite` (DEFAULT since 2026-12-27, after a
-// mismatch-free dual period) = DB only, the Set is never built (the heap win). The compact
+// MEMORY answer served; `sqlite` = DB only, the Set is never built (the
+// heap win — switched to after a mismatch-free dual period). The compact
 // index is appended in EVERY mode and never otherwise touched, so `memory`
 // is always a clean rollback. A store that cannot open/backfill/insert
 // degrades THAT call to the memory path and says so (DTCC-IDS-DB-ERROR):

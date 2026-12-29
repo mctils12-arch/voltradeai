@@ -131,7 +131,7 @@ export interface GovernorPolicy {
 }
 
 /** A code path that calls the provider today WITHOUT going through the
- *  registry (it predates it). Declared so that "not enabled in the registry"
+ *  registry's own consumers (most predate it). Declared so that "not enabled in the registry"
  *  can never be read as "not called". */
 export interface LegacyUse {
   /** the modules that send the requests */

@@ -580,7 +580,7 @@ test("refreshDtccSwaps: a normal completed poll resolves the crash marker so the
 });
 
 // ── On-disk ID store modes (memory fix A1, 2026-11-03) ───────────────────
-// VOLTRADE_DTCC_IDS_STORE = memory | dual | sqlite (default). The dedup
+// VOLTRADE_DTCC_IDS_STORE = memory | dual (default) | sqlite. The dedup
 // DECISION is the only thing computed differently: archived rows, the
 // compact index and the API-facing cache must be identical across modes;
 // dual logs every disagreement as DTCC-IDS-MISMATCH and serves the memory

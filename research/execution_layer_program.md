@@ -414,7 +414,7 @@ PRs have been opened, left unfinished and forgotten, even when the work was usef
 - One-time cleanup, right after the A8 rules PR: list every open PR with what it does, how far along it is, and whether it still applies to the current code. Save as `OPEN_PR_TRIAGE.md`.
 - For each open PR: if the work is still useful, rebase it, fix CI, complete it and merge it. If it duplicates later work, fold its useful parts into the current code, then close it with a note saying where the work went. Close only PRs that are fully superseded or no longer apply, always with a reason.
 - Nothing useful is thrown away: closing a PR without carrying its useful work forward is not allowed.
-- Ongoing: any PR open more than 48 hours gets picked up and finished first by the next session or routine. Keep total open PRs under 10 across the repo; when at the cap, no new PRs are opened until existing ones merge.
+- Ongoing: any PR open more than 48 hours gets picked up and finished first by the next session or routine. (The limit of 10 open PRs was removed by the human, 2026-12-27.)
 
 ## A11. Rule consolidation (keep the rulebook lean)
 

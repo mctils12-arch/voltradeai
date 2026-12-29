@@ -42,7 +42,7 @@ import { satellitesResponse, GROUPS } from "./satellites";
 import { latestAlerts } from "./nwsAlerts";
 import { latestGridStress, gridStressEnabled } from "./gridStress";
 import { latestLoad, euLoadEnabled } from "./euLoad";
-import { latestAirQuality, airQualityEnabled } from "./airQuality";
+import { currentAirQuality, airQualityEnabled, AQ_ATTRIBUTION } from "./airQuality";
 import { siteTimelineCached, type SiteRef } from "./siteTimeline";
 import datacoreLayers from "../datacore/layers.json";
 import datacoreSites from "../datacore/sites/strategic_sites.json";
@@ -182,9 +182,9 @@ export const ANALYST_TOOLS: Array<{ name: string; description: string; input_sch
   {
     name: "air_quality",
     description:
-      "Latest air-quality reading per tracked strategic site (Google Air Quality cache, 3h poll): " +
+      "Latest air-quality reading per tracked strategic site (Google Air Quality, current conditions): " +
       "universal AQI + US EPA AQI (value, category, dominant pollutant) and PM2.5/NO2 concentrations. " +
-      "Archived over time as an industrial-activity proxy. No input.",
+      "Current readings only, no history. No input.",
     input_schema: { type: "object", properties: {}, required: [] },
   },
   {
@@ -380,16 +380,16 @@ export const defaultExecutors: Record<DataToolName, Executor> = {
       zones: hit.stats, issues: hit.issues,
     };
   },
-  air_quality: () => {
+  air_quality: async () => {
     if (!airQualityEnabled()) return { enabled: false, awaiting_key: true, reason: "GOOGLE_MAPS_API_KEY not set" };
-    const hit = latestAirQuality();
-    if (!hit) return { warming_up: true, note: "air-quality cache not populated yet" };
+    const hit = await currentAirQuality();
+    if (!hit) return { warming_up: true, note: "no air-quality answer yet" };
     return {
-      source: "Google Air Quality API (current conditions), 3h poll",
-      attribution: "Air quality data © Google",
+      source: "Google Air Quality API (current conditions)",
+      attribution: AQ_ATTRIBUTION,
       fetched_at: iso(hit.at),
       awaiting_enable: hit.awaiting_enable,
-      note: "universal + US EPA AQI, PM2.5/NO2 per strategic site; archived as an industrial-activity proxy (Google exposes only 30d history)",
+      note: "universal + US EPA AQI, PM2.5/NO2 per strategic site; current readings only, held one hour and never saved",
       sites: hit.readings, issues: hit.issues,
     };
   },

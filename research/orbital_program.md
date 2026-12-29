@@ -253,6 +253,11 @@ KNOWN STATE; woven into every future build's assessment.)
   result (session ran this after the RESUME STATE note was written).
   NEXT: O5 glTF models, O3's own GPU/browser click-visual-check
   remainder, O4/GPS-DOP behind the SDP4 upgrade.
+- 2026-12-27 (v1.0.1805, owner-asked): SPACE JUNK LAYER. `space_junk`, off by
+  default: CelesTrak NAME=DEB + NAME=R/B, 12,505 pieces, own SatLayer + worker +
+  arc instances, wired by hooks/useSpaceJunk.ts. propagate.ts keeps each
+  record's SGP4 setup (2.4x faster, same bits; satellites gain too). NEXT:
+  mirror the two lists (frozen workflow, wishlist 2026-12-27).
 
 - 2026-07-13 — FAR-SIDE CULL SHIPPED (own PR): satellites behind the
   earth no longer draw on top of the globe (human report: wanted only

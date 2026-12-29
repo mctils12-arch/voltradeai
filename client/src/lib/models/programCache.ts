@@ -1,0 +1,100 @@
+// The drawing programs of the 3D craft, built in the background and shared.
+//
+// Measured on the owner's laptop (Intel Iris Xe, 2026-12-28): the craft program
+// takes 3 to 5 seconds to build the first time, and asking whether it is done
+// stops the whole map for that long. So:
+//  · it is submitted and then only polled with COMPLETION_STATUS_KHR
+//    (KHR_parallel_shader_compile), which never waits. Until it is ready the
+//    layers keep drawing the plain shapes, as they do while a model downloads;
+//  · planes, the selected plane and ships use one copy per map and projection
+//    instead of building it once each.
+// A browser without the extension builds it on the spot, as before.
+
+interface Entry { program: WebGLProgram; shaders: WebGLShader[]; ready: boolean; failed: boolean }
+interface ParallelCompile { COMPLETION_STATUS_KHR: number }
+
+const byGl = new WeakMap<WebGL2RenderingContext, Map<string, Entry>>();
+const POLL_MS = 100;
+const polls = new WeakMap<WebGL2RenderingContext, { wakes: Set<() => void>; timer: ReturnType<typeof setTimeout> }>();
+
+function cacheOf(gl: WebGL2RenderingContext): Map<string, Entry> {
+  let m = byGl.get(gl);
+  if (!m) {
+    byGl.set(gl, (m = new Map()));
+    // the handles die with the context: a restored one starts over
+    (gl.canvas as Partial<HTMLCanvasElement> | undefined)?.addEventListener?.("webglcontextlost", () => byGl.delete(gl), { once: true });
+  }
+  return m;
+}
+
+/** one timer per map, however many layers wait */
+function wakeLater(gl: WebGL2RenderingContext, wake: () => void): void {
+  const p = polls.get(gl);
+  if (p) { p.wakes.add(wake); return; }
+  const wakes = new Set([wake]);
+  polls.set(gl, { wakes, timer: setTimeout(() => { polls.delete(gl); wakes.forEach((w) => w()); }, POLL_MS) });
+}
+
+/**
+ * The program for `key`, or null while the driver is still building it (`wake`
+ * is called a moment later to look again). One that does not build is reported
+ * once and stays null: the layer keeps its plain shapes and nothing else on it
+ * stops working.
+ */
+export function sharedProgram(gl: WebGL2RenderingContext, key: string, source: () => { vert: string; frag: string }, wake: () => void): WebGLProgram | null {
+  const cache = cacheOf(gl);
+  let e = cache.get(key);
+  if (e?.ready) return e.program;
+  if (e?.failed || gl.isContextLost()) return null; // a lost context starts over once it is restored
+  const parallel = gl.getExtension("KHR_parallel_shader_compile") as ParallelCompile | null;
+  if (!e) {
+    const program = gl.createProgram() as WebGLProgram;
+    const { vert, frag } = source();
+    const shaders = ([[gl.VERTEX_SHADER, vert], [gl.FRAGMENT_SHADER, frag]] as const).map(([type, src]) => {
+      const s = gl.createShader(type) as WebGLShader;
+      gl.shaderSource(s, src); gl.compileShader(s); gl.attachShader(program, s);
+      return s;
+    });
+    gl.linkProgram(program);
+    cache.set(key, (e = { program, shaders, ready: false, failed: false }));
+    if (parallel) { wakeLater(gl, wake); return null; }
+  }
+  if (parallel && !gl.getProgramParameter(e.program, parallel.COMPLETION_STATUS_KHR)) { wakeLater(gl, wake); return null; }
+  if (!gl.getProgramParameter(e.program, gl.LINK_STATUS)) {
+    if (gl.isContextLost()) { cache.delete(key); return null; }
+    const log = [gl.getProgramInfoLog(e.program), ...e.shaders.map((s) => gl.getShaderInfoLog(s))].filter(Boolean).join("\n");
+    console.error(`3D models: ${key} did not build, the plain shapes stay: ${log}`);
+    e.shaders.forEach((s) => gl.deleteShader(s)); gl.deleteProgram(e.program);
+    e.failed = true;
+    return null;
+  }
+  e.shaders.forEach((s) => gl.deleteShader(s)); e.shaders = [];
+  e.ready = true;
+  return e.program;
+}
+
+export interface ShaderKind { variantName: string; vertexShaderPrelude: string; define: string }
+interface GlobeInside { style?: { projection?: { _verticalPerspectiveProjection?: { shaderVariantName?: unknown; shaderDefine?: unknown; shaderPreludeCode?: { vertexSource?: unknown } } } } }
+const globeKind = new WeakMap<WebGL2RenderingContext, ShaderKind>();
+
+/**
+ * Which of MapLibre's two shader kinds the 3D craft are built with: always the
+ * globe's. Drawn with transition 0 and the fallback matrix, which on a flat
+ * frame IS the flat matrix, it gives the flat map's own positions, so one
+ * program does both. With one per kind the second was first asked for when the
+ * map crossed from globe to flat (about zoom 12), and the craft being looked at
+ * was gone for the 10 seconds it took to build (live, 2026-12-28).
+ * A flat-only map, or a MapLibre that hides its globe, keeps the kind it asks for.
+ */
+export function craftShaderKind(gl: WebGL2RenderingContext, map: unknown, sd: ShaderKind): ShaderKind {
+  if (/^#define GLOBE\b/m.test(sd.define)) { if (!globeKind.has(gl)) globeKind.set(gl, sd); return sd; }
+  let k = globeKind.get(gl);
+  if (!k) {
+    const v = (map as GlobeInside | null)?.style?.projection?._verticalPerspectiveProjection, src = v?.shaderPreludeCode?.vertexSource;
+    if (typeof v?.shaderVariantName !== "string" || typeof v.shaderDefine !== "string" || typeof src !== "string") return sd;
+    // the same two lines MapLibre itself puts in front (webgl/draw/draw_custom.ts)
+    k = { variantName: v.shaderVariantName, define: v.shaderDefine, vertexShaderPrelude: `const float PI = 3.141592653589793;\nuniform mat4 u_projection_matrix;\n${src}` };
+    globeKind.set(gl, k);
+  }
+  return k;
+}
