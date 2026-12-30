@@ -142,7 +142,7 @@ def test_the_bundled_readings_still_hold_against_eia_on_the_years_never_used():
     ex, ey = [o(a) for a, _ in d["eia"]], [b for _, b in d["eia"]]
     P = np.array([(h["mbbl"], np.interp(o(h["date"]), ex, ey)) for h in d["hub"] if "2023-01-01" <= h["date"] <= "2026-10-16"])
     assert len(P) == 129
-    assert np.abs(P[:, 0] - P[:, 1]).mean() == pytest.approx(2.1, abs=.05)
+    assert np.abs(P[:, 0] - P[:, 1]).mean() == pytest.approx(2.0, abs=.05)
     assert np.corrcoef(P.T)[0, 1] > .85
     ids = {t["id"]: t for t in json.load(open(os.path.join(ROOT, "tanks.json")))["tanks"]}
     assert set(d["tanks"]) == {k for k, t in ids.items() if t["roof"] == "floating" and t["r"] >= C.MIN_R_M}
@@ -184,3 +184,9 @@ def test_no_import_the_image_lacks():
     src = open(C.__file__).read()
     assert not any(f"import {m}" in src for m in ("rasterio", "pyproj", "tifffile", "requests", "pandas"))
     assert math.isclose(C.BBL_PER_M3, 6.28981)
+
+
+def test_the_steady_offset_is_put_back_and_a_roof_never_lies_below_its_legs():
+    assert C.fill_of(15., 7.) == pytest.approx((15 - 7 + C.ROOF_LOW_M - C.FLOOR_M) / 15)
+    assert C.fill_of(15., 15.) == C.fill_of(15., 16.) == pytest.approx((C.LEGS_M - C.FLOOR_M) / 15)
+    assert C.fill_of(15., -1.) == 1.

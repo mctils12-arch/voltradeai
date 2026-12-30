@@ -42,11 +42,17 @@ const REL = "datacore/cushing_tanks";
 /** the parsed file is dropped this long after its last use */
 export const CUSHING_TANKS_KEEP_MS = 10 * 60_000;
 
-/** What the test of 2026-12-29 found (research/cushing_tank_levels_2026-12-29.md). Shown with the layer. */
+/** What the tests found (research/cushing_tank_levels_2026-12-29.md, cushing_tank_accuracy_2026-12-30.md). Shown with the layer. */
 export const CUSHING_TANKS_ACCURACY = {
-  tank: { typicalPoints: 5, within10Share: 0.8, over20Share: 0.1, tanks: 105, against: "the laser survey of Dec 31, 2022, a day after the picture" },
-  hub: { averageMbbl: 2.1, readings: 129, from: "2023-01", to: "2026-10" },
+  tank: { typicalPoints: 2, within10Share: 0.87, over20Share: 0.09, tanks: 105, against: "the laser survey of Dec 31, 2022, a day after the picture" },
+  hub: { averageMbbl: 2.0, readings: 129, from: "2023-01", to: "2026-10" },
+  /** the combined total, and the government's last count left as it is, against the count that came later */
+  combined: { averageMbbl: 0.8, countAloneMbbl: 1.0 },
 } as const;
+
+/** The combined total: the government's last count plus this share of the change in our own total since that week.
+ *  Fitted on 2017 to 2022 only (research/cushing_tank_accuracy_2026-12-30.md). */
+export const COUNT_CHANGE_SHARE = 0.38;
 
 export interface TankRow { id: string; lon: number; lat: number; r: number; wall: number; roof: "floating" | "fixed" | "none"; survey?: number }
 export interface Picture { date: string; name: string; sun: number; mbbl: number }
@@ -120,9 +126,23 @@ export const LEVEL_MAX_AGE_DAYS = 45;
 
 export interface TankOut { id: string; lon: number; lat: number; r: number; wall: number; /** r: read, n: no clear reading lately, f: closed roof, s: too small to show */ k: "r" | "n" | "f" | "s"; pct?: number; date?: string }
 
+export interface CombinedTotal { mbbl: number; date: string; /** the government's week it starts from */ week: string; count: number }
+/** Pure: the government's last weekly count carried forward to the newest picture by the change in our own total.
+ *  null when no picture is newer than that week: then the count itself is the best there is. */
+export function combinedTotal(r: TankReadings): CombinedTotal | null {
+  const last = r.hub[r.hub.length - 1], e = r.eia[r.eia.length - 1];
+  if (!last || !e || last.date <= e[0]) return null;
+  const at = Date.parse(e[0]);
+  const after = r.hub.findIndex((h) => Date.parse(h.date) >= at);
+  if (after < 1) return null;
+  const a = r.hub[after - 1], b = r.hub[after], ta = Date.parse(a.date), tb = Date.parse(b.date);
+  const ours = a.mbbl + ((b.mbbl - a.mbbl) * (at - ta)) / (tb - ta);
+  return { mbbl: Math.round((e[1] + COUNT_CHANGE_SHARE * (last.mbbl - ours)) * 10) / 10, date: last.date, week: e[0], count: e[1] };
+}
+
 /** Pure: the answer the map draws. */
 export function cushingTanksPayload(r: TankReadings, tanks: readonly TankRow[]): {
-  checked: string; picture: string; tanks: TankOut[]; hub: HubPoint[]; eia: Array<[string, number]>; accuracy: typeof CUSHING_TANKS_ACCURACY; counts: Record<string, number>;
+  checked: string; picture: string; tanks: TankOut[]; hub: HubPoint[]; eia: Array<[string, number]>; accuracy: typeof CUSHING_TANKS_ACCURACY; combined: CombinedTotal | null; counts: Record<string, number>;
 } {
   const n = r.pictures.length;
   const newest = Date.parse(r.pictures[n - 1].date);
@@ -143,7 +163,7 @@ export function cushingTanksPayload(r: TankReadings, tanks: readonly TankRow[]):
     counts[o.k]++;
     out.push(o);
   }
-  return { checked: r.checked, picture: r.pictures[n - 1].date, tanks: out, hub: r.hub, eia: r.eia, accuracy: CUSHING_TANKS_ACCURACY, counts };
+  return { checked: r.checked, picture: r.pictures[n - 1].date, tanks: out, hub: r.hub, eia: r.eia, accuracy: CUSHING_TANKS_ACCURACY, combined: combinedTotal(r), counts };
 }
 
 /** Pure: one tank's levels, oldest first. null = no such tank among those shown with a number. */
@@ -193,7 +213,7 @@ export function cushingTanksFreshRow(f: FreshFacts | null, enabled: boolean, now
   const age = Math.round((nowMs - Date.parse(f.picture)) / 360_000) / 10;
   const row = { ...base, newest, cadence_h: f.usualDays * 24, age_h: age };
   const looked = `Last looked ${dayWords(f.checked)}, ${new Date(f.checked).toISOString().slice(11, 16)} UTC.`;
-  const often = `Over the past year a clear picture came every ${nDays(f.usualDays)} on average, and the longest wait was ${f.longestDays}.`;
+  const often = `Over the past year a clear picture came every ${nDays(f.usualDays)} on average, and the longest wait was ${nDays(f.longestDays)}.`;
   if (!enabled) return { ...row, status: "off", status_text: "switched off", note: `The daily look is switched off. ${looked}` };
   const lookAge = (nowMs - Date.parse(f.checked)) / DAY_MS;
   if (lookAge > 2) return { ...row, status: lookAge > 5 ? "stale" : "late", status_text: "not looking", note: `The daily look has not finished for ${nDays(Math.floor(lookAge))}, so a new picture may be waiting. ${looked}` };
@@ -202,7 +222,7 @@ export function cushingTanksFreshRow(f: FreshFacts | null, enabled: boolean, now
   if (passAge > PASS_LATE_DAYS) return { ...row, status: passAge > 2 * PASS_LATE_DAYS ? "stale" : "late", status_text: "no pictures arriving", note: `No picture of any kind, clear or cloudy, has arrived for ${nDays(passAge)}, though the satellites pass at least every 5 days. ${looked}` };
   const cloudy = f.after.length;
   const since = !cloudy ? "No newer pass has arrived yet." : cloudy === 1 ? `The one pass since the newest clear picture, on ${dayWords(pass)}, was too cloudy or unclear.`
-    : `All ${cloudy} passes since the newest clear picture were too cloudy or unclear, the last on ${dayWords(pass)}.`;
+    : `${cloudy === 2 ? "Both" : `All ${cloudy}`} passes since the newest clear picture were too cloudy or unclear, the last on ${dayWords(pass)}.`;
   const note = `${looked} ${since} ${often}`;
   return age > f.usualDays * 24 && cloudy ? { ...row, status: "event", status_text: "waiting on clouds", note } : { ...row, status: "fresh", note };
 }

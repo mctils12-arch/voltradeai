@@ -18,7 +18,9 @@ export interface TankDoc {
   hub: { date: string; mbbl: number; pictures: number }[];
   /** [week ending, million barrels] */
   eia: [string, number][];
-  accuracy: { tank: { typicalPoints: number; within10Share: number; over20Share: number; tanks: number }; hub: { averageMbbl: number; readings: number; from: string; to: string } };
+  accuracy: { tank: { typicalPoints: number; within10Share: number; over20Share: number; tanks: number }; hub: { averageMbbl: number; readings: number; from: string; to: string }; combined: { averageMbbl: number; countAloneMbbl: number } };
+  /** the government's last count carried to the newest picture by the change our own total shows; null when no picture is newer than the count */
+  combined: { mbbl: number; date: string; week: string; count: number } | null;
   counts: Record<TankKind, number>;
 }
 
@@ -153,9 +155,11 @@ export const NOT_A_SIGNAL = "This is a reading of what is in the tanks, not a tr
 
 /** How sure one tank's reading is, in plain words. */
 export const tankSureness = (d: TankDoc): string =>
-  `Checked against a laser survey, half of such tanks read within ${d.accuracy.tank.typicalPoints} points of the true level and ${Math.round(d.accuracy.tank.within10Share * 10)} in 10 within 10 points. About ${Math.round(d.accuracy.tank.over20Share * 10)} in 10 was more than 20 points off.`;
+  `Checked against a laser survey, half of such tanks read within about ${d.accuracy.tank.typicalPoints} points of the true level and ${Math.round(d.accuracy.tank.within10Share * 100)}% within 10 points. ${Math.round(d.accuracy.tank.over20Share * 100)}% were more than 20 points off, some of them because the oil moved in the day between.`;
 export const hubSureness = (d: TankDoc): string =>
   `Over ${d.accuracy.hub.readings} pictures from ${d.accuracy.hub.from.slice(0, 4)} to ${d.accuracy.hub.to.slice(0, 4)}, the total was on average ${d.accuracy.hub.averageMbbl} million barrels off the government's count.`;
+export const combinedSureness = (d: TankDoc): string =>
+  `The combined total starts from the government's last weekly count and adds the change our pictures show since. It was on average ${d.accuracy.combined.averageMbbl} million barrels off, against ${d.accuracy.combined.countAloneMbbl.toFixed(1)} for that last count alone, so it leans on the count and is no check on it.`;
 
 export interface TankCard {
   title: string; subtitle: string; body: string; peek: string; tankPanel: string;
@@ -194,15 +198,16 @@ export function hubDetail(d: TankDoc): TankCard {
   return {
     title: "Cushing oil tanks", subtitle: `Cushing, Oklahoma · ${day(h.date)}`,
     peek: `About ${Math.round(h.mbbl)} million barrels on ${day(h.date)}`,
-    stats: [{ label: "Million barrels", value: `~${Math.round(h.mbbl)}` }, { label: "Government count", value: e[1].toFixed(1) }],
+    stats: [{ label: "Pictures alone", value: `~${Math.round(h.mbbl)}M` }, ...(d.combined ? [{ label: "Combined", value: `~${Math.round(d.combined.mbbl)}M` }] : []), { label: "Government", value: `${e[1].toFixed(1)}M` }],
     facts: [
-      { label: "Read from pictures", value: `about ${Math.round(h.mbbl)} million barrels, ${day(h.date)}` },
+      { label: "From pictures alone", value: `about ${Math.round(h.mbbl)} million barrels, ${day(h.date)}` },
+      ...(d.combined ? [{ label: "Count and pictures combined", value: `about ${Math.round(d.combined.mbbl)} million barrels, ${day(d.combined.date)}` }] : []),
       { label: "Government's count", value: `${million(e[1])}, week ending ${day(e[0])}` },
       { label: "Tanks with a level", value: `${d.counts.r} of ${d.tanks.length}` },
       { label: "No level shown", value: `${d.counts.f} closed roofs, ${d.counts.s} small, ${d.counts.n} without a clear picture` },
       { label: "Last looked", value: day(d.checked) },
     ],
-    body: `${hubSureness(d)} The total is scaled up for tanks that can't be read, with a scale set on the government's counts of 2017 to 2022.\n\nA clear picture comes about once a week, and clouds can stretch that to several weeks.\n\n${NOT_A_SIGNAL}`,
+    body: `From pictures alone: ${hubSureness(d).replace(/^O/, "o")} That total is scaled up for tanks that can't be read, with a scale set on the government's counts of 2017 to 2022.${d.combined ? `\n\n${combinedSureness(d)}` : ""}\n\nA clear picture comes about once a week, and clouds can stretch that to several weeks.\n\n${NOT_A_SIGNAL}`,
     sourceTag: "Sentinel-2", sourceUrl: TANK_SOURCE_URL, tankPanel: "hub",
   };
 }

@@ -7,7 +7,7 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
-  CUSHING_TANKS_ROW, cushingTanksFreshRow, cushingTanksRowNow, type FreshFacts,
+  COUNT_CHANGE_SHARE, CUSHING_TANKS_ROW, combinedTotal, cushingTanksFreshRow, cushingTanksRowNow, type FreshFacts,
   CUSHING_TANKS_ACCURACY, CUSHING_TANKS_JOB, CUSHING_TANKS_TIMEOUT_MS, CUSHING_TANKS_WINDOW_END_MIN, CUSHING_TANKS_WINDOW_START_MIN, LEVEL_MAX_AGE_DAYS, READ_MIN_R_M,
   checkReadings, cushingTanksEnabled, cushingTanksPayload, cushingTanksRoot, decideCushingTanks, inCushingTanksWindow, loadCushingTanks,
   parseCushingTanksSummary, pickReadings, runCushingTanks, tankHistory, type TankReadings, type TankRow,
@@ -124,11 +124,11 @@ test("freshness: waiting on clouds reads apart from a feed that broke", () => {
   const now = cushingTanksFreshRow(f, true, at);
   assert.equal(now.status, "fresh");
   assert.equal(now.newest, "2026-12-24T00:00:00.000Z");
-  assert.equal(now.note, "Last looked Dec 30, 2026, 10:12 UTC. The one pass since the newest clear picture, on Dec 29, 2026, was too cloudy or unclear. Over the past year a clear picture came every 9 days on average, and the longest wait was 30.");
+  assert.equal(now.note, "Last looked Dec 30, 2026, 10:12 UTC. The one pass since the newest clear picture, on Dec 29, 2026, was too cloudy or unclear. Over the past year a clear picture came every 9 days on average, and the longest wait was 30 days.");
   const wait = cushingTanksFreshRow({ ...f, picture: "2026-12-12", after: [{ date: "2026-12-19", why: "cloud" }, { date: "2026-12-29", why: "cloud" }] }, true, at);
   assert.equal(wait.status, "event");
   assert.equal(wait.status_text, "waiting on clouds");
-  assert.match(wait.note!, /All 2 passes since the newest clear picture were too cloudy or unclear, the last on Dec 29, 2026/);
+  assert.match(wait.note!, /Both passes since the newest clear picture were too cloudy or unclear, the last on Dec 29, 2026/);
   const notLooking = cushingTanksFreshRow({ ...f, checked: "2026-12-27T10:12:00+00:00" }, true, at);
   assert.equal(notLooking.status, "late");
   assert.equal(notLooking.status_text, "not looking");
@@ -148,4 +148,13 @@ test("freshness: the dates come from the shipped file, and the table carries the
   assert.ok(row.cadence_h! >= 5 * 24 && row.cadence_h! <= 15 * 24, `usual gap ${row.cadence_h! / 24} days`);
   const t = buildFreshnessTable({ streams: null, faa: { cifp: null, dtpp: null, nasr: null, aero: null }, jobs: null, own: [row] }, Date.now());
   assert.ok(t.rows.some((r) => r.id === CUSHING_TANKS_ROW));
+});
+
+test("the combined total carries the government's last count forward by our own change, and is absent without a newer picture", () => {
+  const r = doc(["2026-12-14", "2026-12-24"], {});
+  r.hub = [{ date: "2026-12-14", mbbl: 26, pictures: 3 }, { date: "2026-12-24", mbbl: 31, pictures: 3 }];
+  r.eia = [["2026-12-18", 25]];
+  assert.deepEqual(combinedTotal(r), { mbbl: Math.round((25 + COUNT_CHANGE_SHARE * 3) * 10) / 10, date: "2026-12-24", week: "2026-12-18", count: 25 }); // ours stood at 28 that week
+  r.eia = [["2026-12-25", 25]];
+  assert.equal(combinedTotal(r), null);
 });

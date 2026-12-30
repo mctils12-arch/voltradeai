@@ -50,7 +50,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 S3 = "https://sentinel-cogs.s3.us-west-2.amazonaws.com/"
 TILE = "sentinel-s2-l2a-cogs/14/S/PE"
 EIA_XLS = "https://www.eia.gov/dnav/pet/hist_xls/W_EPC0_SAX_YCUOK_MBBLw.xls"
-METHOD = 1
+METHOD = 2
 
 # the window, UTM 14N metres (north-west corner) and its size in 10 m pixels
 E0, N1, NX, NY = 700900, 3982600, 570, 560
@@ -70,13 +70,17 @@ SCENE_READ_MIN = .70               # share of readable shell volume a picture mu
 HAZE_B02 = 1200                    # median blue above this is dust, haze or snow
 HUB_PICTURES, HUB_DAYS = 3, 16
 FLOOR_M = .4                       # tank floor and roof plate above the ground
+# read this much too low at every level, on the half of the laser survey's tanks used for tuning; on the
+# other half the typical error fell from 4.9 to 2.2 points (research/cushing_tank_accuracy_2026-12-30.md)
+ROOF_LOW_M = .66
+LEGS_M = 1.4                       # a floating roof stands on its legs no lower than this (the survey's lowest is about 1.6)
 MIN_R_M = 12.0                     # smallest tank used in the total
 READ_MIN_R_M = 20.0                # smallest tank shown with a number
 BBL_PER_M3 = 6.28981
 # scene position against the ground texture of the reference picture: model minus texture, by sun height
 SHIFT_POLY = (-0.0009951, 0.1393776, 1.3292078)
 SHIFT_X = 0.047
-CAL_A, CAL_B, CAL_THROUGH = 1.550, 1.369, "2022-12-30"
+CAL_A, CAL_B, CAL_THROUGH = -3.214, 1.387, "2022-12-30"
 
 
 # ── small HTTP and COG readers ─────────────────────────────────────────────────────────────────
@@ -353,6 +357,12 @@ def anchors_of(tanks: list[dict]) -> list[dict]:
     return big + [t for t in tanks if t["roof"] == "fixed" and t["r"] > 18 and t["wall"] < 20]
 
 
+def fill_of(wall: float, depth: float) -> float:
+    """How full, 0 to 1, from how far the roof lies below the wall's top."""
+    roof = max(wall - depth + ROOF_LOW_M, LEGS_M)
+    return float(np.clip((roof - FLOOR_M) / wall, 0, 1))
+
+
 def read_scene(T: Tanks, s: dict, ref: np.ndarray) -> dict:
     """{"date", "sun", "mbbl" (oil under the readable roofs), "fill": {tank: 0..1 or None}} or {"skip"}."""
     b, sz, sa = s["b"], s["sz"], s["sa"]
@@ -378,7 +388,7 @@ def read_scene(T: Tanks, s: dict, ref: np.ndarray) -> dict:
         if cloud >= TANK_CLOUD_MAX or err.min() >= FIT_MAX:
             fill[t["id"]] = None
             continue
-        f = float(np.clip((t["wall"] - lowest(err, d) - FLOOR_M) / t["wall"], 0, 1))
+        f = fill_of(t["wall"], lowest(err, d))
         fill[t["id"]] = f
         got += shell
         oil += shell * f

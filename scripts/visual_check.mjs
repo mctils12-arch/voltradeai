@@ -1148,8 +1148,12 @@ const PAGES = {
         r("archive:cropconditions", "archive", "cropconditions", 957.7, 168, "off", "USDA crop progress runs April-November"),
         r("archive:fdicfailures", "archive", "fdicfailures", 2445.8, null, "event", "bank failures as they occur"),
         // 2026-12-30: a satellite feed that waits for a clear sky says so, with its reason under its name
-        { ...r("imagery:cushing_tanks", "imagery", "Oil tank levels at Cushing", 267, 216, "event",
-          "Last looked Dec 30, 2026, 10:12 UTC. All 2 passes since the newest clear picture were too cloudy or unclear, the last on Dec 29, 2026. Over the past year a clear picture came every 9 days on average, and the longest wait was 30."), status_text: "waiting on clouds", explain: true },
+        // (TANK_ROW=today draws the row as it stood on 2026-12-30, from the shipped file)
+        process.env.TANK_ROW === "today"
+          ? { ...r("imagery:cushing_tanks", "imagery", "Oil tank levels at Cushing", 145, 192, "fresh",
+            "Last looked Dec 30, 2026, 00:01 UTC. The one pass since the newest clear picture, on Dec 29, 2026, was too cloudy or unclear. Over the past year a clear picture came every 8 days on average, and the longest wait was 35 days."), newest: "2026-12-24T00:00:00.000Z", explain: true }
+          : { ...r("imagery:cushing_tanks", "imagery", "Oil tank levels at Cushing", 267, 216, "event",
+            "Last looked Dec 30, 2026, 10:12 UTC. Both passes since the newest clear picture were too cloudy or unclear, the last on Dec 29, 2026. Over the past year a clear picture came every 9 days on average, and the longest wait was 30 days."), status_text: "waiting on clouds", explain: true },
         r("archive:sentinel2", "archive", "sentinel2", null, null, "session", "revisit- and cloud-dependent"),
         // built map datasets (Part 2 stale alarm, 2026-12-08): one past its declared age, one fresh
         r("dataset:offshore_platforms", "dataset", "Offshore oil and gas platforms", 2184, 720, "stale",
@@ -5656,7 +5660,7 @@ async function main() {
           if ((await row.count()) !== 1) tf("not among the rows shown first");
           else {
             const said = (await row.innerText()).replace(/\s+/g, " ");
-            for (const want of ["Oil tank levels at Cushing", "Last looked Dec 30, 2026", "satellite pictures", "waiting on clouds", "11.1 d", "every 9 d"]) if (!said.includes(want)) tf(`"${want}" missing from "${said}"`);
+            for (const want of ["Oil tank levels at Cushing", "Last looked Dec 30, 2026", "satellite pictures", ...(process.env.TANK_ROW === "today" ? ["fresh", "6 d", "every 8 d"] : ["waiting on clouds", "11.1 d", "every 9 d"])]) if (!said.includes(want)) tf(`"${want}" missing from "${said}"`);
             await row.scrollIntoViewIfNeeded();
             const b = await row.boundingBox();
             if (b && (b.x < 0 || b.x + b.width > vp.w + 0.5)) tf(`the row runs outside the window (${Math.round(b.x)}..${Math.round(b.x + b.width)} of ${vp.w})`);

@@ -12,7 +12,8 @@ const bare = (id: string, k: Tank["k"]): Tank => { const { pct: _p, date: _d, ..
 const doc: TankDoc = {
   checked: "2026-12-30T10:10:00+00:00", picture: "2026-12-24", tanks: [T("a"), T("low", { pct: 0 }), bare("shut", "f"), bare("tiny", "s"), bare("dark", "n")],
   hub: [{ date: "2026-12-19", mbbl: 27.7, pictures: 3 }, { date: "2026-12-24", mbbl: 28.3, pictures: 3 }], eia: [["2026-12-18", 25.452]],
-  accuracy: { tank: { typicalPoints: 5, within10Share: 0.8, over20Share: 0.1, tanks: 105 }, hub: { averageMbbl: 2.1, readings: 129, from: "2023-01", to: "2026-10" } },
+  accuracy: { tank: { typicalPoints: 2, within10Share: 0.88, over20Share: 0.09, tanks: 105 }, hub: { averageMbbl: 2.0, readings: 129, from: "2023-01", to: "2026-10" }, combined: { averageMbbl: 0.8, countAloneMbbl: 1.0 } },
+  combined: { mbbl: 25.7, date: "2026-12-24", week: "2026-12-18", count: 25.452 },
   counts: { r: 2, f: 1, s: 1, n: 1 },
 };
 
@@ -55,7 +56,7 @@ test("the card says the level, the picture's date, how sure it is, and that it i
   const c = tankDetail(doc.tanks[0], doc, "imperial");
   assert.equal(c.title, "Oil tank, about 62% full");
   assert.match(c.subtitle, /Dec 24, 2026/);
-  assert.match(c.body, /half of such tanks read within 5 points of the true level and 8 in 10 within 10 points\. About 1 in 10 was more than 20 points off/);
+  assert.match(c.body, /half of such tanks read within about 2 points of the true level and 88% within 10 points\. 9% were more than 20 points off/);
   assert.match(c.body, /not a trading signal/);
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
   assert.equal(f["Oil in it"], "about 290,000 barrels"); // pi 40² 15 m³ x 0.62
@@ -66,10 +67,15 @@ test("the card says the level, the picture's date, how sure it is, and that it i
 
 test("the hub's card puts the total beside the government's count, each with its date, and says how far off it runs", () => {
   const c = hubDetail(doc), f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
-  assert.equal(f["Read from pictures"], "about 28 million barrels, Dec 24, 2026");
+  assert.equal(f["From pictures alone"], "about 28 million barrels, Dec 24, 2026");
   assert.equal(f["Government's count"], "25.5 million barrels, week ending Dec 18, 2026");
   assert.equal(f["Tanks with a level"], "2 of 5");
-  assert.match(c.body, /Over 129 pictures from 2023 to 2026, the total was on average 2\.1 million barrels off/);
+  assert.equal(f["Count and pictures combined"], "about 26 million barrels, Dec 24, 2026");
+  assert.deepEqual(c.stats.map((s) => [s.label, s.value]), [["Pictures alone", "~28M"], ["Combined", "~26M"], ["Government", "25.5M"]], "each total under its own name");
+  assert.match(c.body, /From pictures alone: over 129 pictures from 2023 to 2026, the total was on average 2 million barrels off/);
+  assert.match(c.body, /on average 0\.8 million barrels off, against 1\.0 for that last count alone, so it leans on the count/);
+  const alone = hubDetail({ ...doc, combined: null });
+  assert.doesNotMatch(JSON.stringify([alone.stats, alone.facts, alone.body]), /ombined/);
   assert.match(c.body, /not a trading signal/);
   assert.match(tankStatusNote(doc), /2 tanks read, newest clear picture Dec 24, 2026\. About 28 million barrels/);
   for (const text of [c.body, tankStatusNote(doc), tankDetail(doc.tanks[0], doc).body]) assert.doesNotMatch(text, /[—–]|undefined|NaN/);
