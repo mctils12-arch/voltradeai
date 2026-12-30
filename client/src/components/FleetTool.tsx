@@ -60,7 +60,7 @@ export default function FleetTool(p: FleetToolProps) {
     if (!p.open || !tails) return;
     const ac = new AbortController();
     const more = async () => {
-      try { setPast(await httpGet(`/api/data/aircraft/fleet?tails=${encodeURIComponent(tails)}`, ac.signal)); } catch { /* the rows say what is known without it */ }
+      try { setPast(await httpGet(`/api/data/aircraft/fleet?tails=${encodeURIComponent(tails)}`, ac.signal)); } catch (e) { if (!ac.signal.aborted) console.warn("fleet: past flights didn't load", e); } // the rows say what is known without them
       for (const x of planesNow.current) {
         if (ac.signal.aborted) return;
         if (!x.hex) continue;
@@ -68,7 +68,7 @@ export default function FleetTool(p: FleetToolProps) {
           const air = x.state === "air", now = Date.now();
           const a = await httpGet(air ? `/api/data/aircraft/plan/${x.hex}${x.callsign ? `?callsign=${encodeURIComponent(x.callsign)}` : ""}` : `/api/data/aircraft/filed/${encodeURIComponent(x.reg)}?hex=${x.hex}`, ac.signal);
           setRoutes((r) => new Map(r).set(x.reg, { leg: air ? legOf(x, a, now) : null, filed: air ? null : filedAhead(x, a, now) }));
-        } catch { /* its row says the route isn't known */ }
+        } catch (e) { if (!ac.signal.aborted) console.warn("fleet: one plane's route didn't load", e); } // its row says that the route isn't known
       }
     };
     void more();
