@@ -41,7 +41,7 @@ export function craftBodies(a: DeepSpaceAnswer, homePos: (id: string, timeMs: nu
     if (!t || !f || t.rows.length < 2) continue;
     const p = [0, 0, 0];
     out.push({
-      id: o.id, name: f.name, radiusKm: (f.halfM ?? 5) / 1000, color: "#9fe3ff", mapAnchor: null,
+      id: o.id, name: f.name, radiusKm: 0.005, color: "#9fe3ff", mapAnchor: null,
       parentId: o.home === "sun" ? null : o.home,
       craft: { state: f.state, track: t, fromMs: trackFrom(t), toMs: trackTo(t) },
       ephemeris: (ms) => {

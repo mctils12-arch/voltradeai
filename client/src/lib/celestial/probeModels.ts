@@ -100,8 +100,8 @@ void main(){
   float a2=pow(rough,4.)+1e-4, d=nh*nh*(a2-1.)+1., k=(rough+1.)*(rough+1.)*.125;
   float spec=a2/(3.14159*d*d)/(4.*(nl*(1.-k)+k)*(nv*(1.-k)+k));
   vec3 F0=mix(vec3(f0),base,metal), F=F0+(1.-F0)*pow(1.-vh,5.), Fe=F0+(max(vec3(1.-rough),F0)-F0)*pow(1.-nv,5.), diff=base*(1.-metal);
-  vec3 col=(diff*.955+min(spec,7.)*F)*nl*2.7*vec3(1.,.97,.92)*sun*mix(.55,1.,ao);
-  float fill=.075+.05*dot(N,uL);                          // the long exposure: shape stays readable in its own dark
+  vec3 col=(diff*.955+min(spec,7.)*F)*nl*1.75*vec3(1.,.97,.92)*sun*mix(.55,1.,ao);
+  float fill=.12+.07*dot(N,uL);                          // the long exposure: shape stays readable in its own dark
   col+=(diff+F0*.35)*fill*ao;
   col+=diff*uNearC*uNear.y*uNear.x*uNear.x*(.5+.5*dot(N,uNearD))*ao;
   col+=env(reflect(-V,N),rough)*Fe*(1.-rough*.5)*(.25+.75*ao);

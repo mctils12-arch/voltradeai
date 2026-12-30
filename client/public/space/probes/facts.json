@@ -1,0 +1,459 @@
+{
+ "checked": "2026-12-29",
+ "sources": {
+  "voy": [
+   "Voyager fact sheet",
+   "NASA",
+   "https://science.nasa.gov/mission/voyager/fact-sheet/"
+  ],
+  "voynow": [
+   "Where are Voyager 1 and 2 now?",
+   "NASA",
+   "https://science.nasa.gov/mission/voyager/where-are-voyager-1-and-voyager-2-now/"
+  ],
+  "p10": [
+   "Pioneer 10",
+   "NASA",
+   "https://science.nasa.gov/mission/pioneer-10/"
+  ],
+  "p11": [
+   "Pioneer 11",
+   "NASA",
+   "https://science.nasa.gov/mission/pioneer-11/"
+  ],
+  "nh": [
+   "New Horizons",
+   "NASA",
+   "https://science.nasa.gov/mission/new-horizons/"
+  ],
+  "cas": [
+   "Cassini: about the mission",
+   "NASA",
+   "https://science.nasa.gov/mission/cassini/about-the-mission/"
+  ],
+  "casfaq": [
+   "Cassini questions",
+   "NASA",
+   "https://science.nasa.gov/mission/cassini/faq/"
+  ],
+  "gal": [
+   "Galileo",
+   "NASA",
+   "https://science.nasa.gov/mission/galileo/"
+  ],
+  "mes": [
+   "MESSENGER's impact on Mercury",
+   "NASA",
+   "https://www.nasa.gov/news-release/nasa-completes-messenger-mission-with-expected-impact-on-mercurys-surface/"
+  ],
+  "ros": [
+   "Rosetta factsheet",
+   "ESA",
+   "https://www.esa.int/Science_Exploration/Space_Science/Rosetta/Rosetta_factsheet"
+  ],
+  "dawn": [
+   "Dawn quick facts",
+   "NASA",
+   "https://science.nasa.gov/mission/dawn/toolkit/quick-facts/"
+  ],
+  "dawnend": [
+   "Dawn comes to an end",
+   "NASA",
+   "https://www.jpl.nasa.gov/news/nasas-dawn-mission-to-asteroid-belt-comes-to-end/"
+  ],
+  "juno": [
+   "Juno",
+   "NASA",
+   "https://science.nasa.gov/mission/juno/"
+  ],
+  "psp": [
+   "Parker's closest approach",
+   "NASA",
+   "https://science.nasa.gov/blogs/parker-solar-probe/2024/12/27/nasas-parker-solar-probe-reports-successful-closest-approach-to-sun/"
+  ],
+  "pspv": [
+   "Parker's last Venus flyby",
+   "NASA",
+   "https://science.nasa.gov/science-research/heliophysics/final-venus-flyby-for-nasas-parker-solar-probe-queues-closest-sun-pass/"
+  ],
+  "clip": [
+   "Europa Clipper timeline",
+   "NASA",
+   "https://science.nasa.gov/mission/europa-clipper/mission-timeline/"
+  ],
+  "clip2": [
+   "Europa Clipper",
+   "NASA",
+   "https://science.nasa.gov/mission/europa-clipper/"
+  ],
+  "juice": [
+   "Juice's third gravity assist",
+   "ESA",
+   "https://www.esa.int/Science_Exploration/Space_Science/Juice/Juice_to_fly_past_Earth_for_third_gravity_assist"
+  ],
+  "psy": [
+   "Psyche passes Mars",
+   "NASA",
+   "https://science.nasa.gov/blogs/psyche/2026/05/08/nasas-psyche-mission-to-fly-by-mars-for-gravity-assist/"
+  ],
+  "lucy": [
+   "Lucy questions",
+   "NASA",
+   "https://science.nasa.gov/mission/lucy/frequently-asked-questions/"
+  ],
+  "dj": [
+   "Asteroid Donaldjohanson",
+   "NASA",
+   "https://science.nasa.gov/solar-system/asteroids/donaldjohanson/"
+  ]
+ },
+ "probes": {
+  "voyager1": {
+   "src": [
+    "voy",
+    "voynow"
+   ],
+   "visits": [
+    [
+     "1979-03-05",
+     "Jupiter"
+    ],
+    [
+     "1980-11-12",
+     "Saturn"
+    ],
+    [
+     "2012-08-25",
+     "Left the Sun's bubble"
+    ]
+   ],
+   "found": "Volcanoes going off on Jupiter's moon Io, the first ever seen on another world, and a faint ring around Jupiter. Two of its ten instruments are still on."
+  },
+  "voyager2": {
+   "src": [
+    "voy",
+    "voynow"
+   ],
+   "visits": [
+    [
+     "1979-07-09",
+     "Jupiter"
+    ],
+    [
+     "1981-08-25",
+     "Saturn"
+    ],
+    [
+     "1986-01-24",
+     "Uranus"
+    ],
+    [
+     "1989-08-25",
+     "Neptune"
+    ]
+   ],
+   "found": "Ten new moons at Uranus, winds of 1,200 mph at Neptune, and geysers of nitrogen on its moon Triton. Three of its ten instruments are still on."
+  },
+  "pioneer10": {
+   "src": [
+    "p10"
+   ],
+   "visits": [
+    [
+     "1973-12-04",
+     "Jupiter"
+    ],
+    [
+     "2003-01-23",
+     "Last heard"
+    ]
+   ],
+   "found": "About 500 pictures of Jupiter, and the planet's magnetic tail, which reaches as far as Saturn. It is heading for the star Aldebaran, some two million years away."
+  },
+  "pioneer11": {
+   "src": [
+    "p11"
+   ],
+   "visits": [
+    [
+     "1974-12-03",
+     "Jupiter"
+    ],
+    [
+     "1979-09-01",
+     "Saturn"
+    ],
+    [
+     "1995-09-30",
+     "Lost contact"
+    ]
+   ],
+   "found": "Saturn's F ring, a new moon, and the first proof that Saturn has a magnetic field."
+  },
+  "new-horizons": {
+   "src": [
+    "nh"
+   ],
+   "visits": [
+    [
+     "2007-02-28",
+     "Jupiter"
+    ],
+    [
+     "2015-07-14",
+     "Pluto"
+    ],
+    [
+     "2019-01-01",
+     "Arrokoth"
+    ]
+   ],
+   "found": "A heart-shaped glacier of frozen nitrogen on Pluto, about 600 miles wide, and Arrokoth, two lumps stuck together, the farthest thing ever seen up close."
+  },
+  "cassini": {
+   "src": [
+    "cas",
+    "casfaq"
+   ],
+   "visits": [
+    [
+     "2004-07-01",
+     "Reached Saturn"
+    ]
+   ],
+   "found": "Jets of ice from an ocean under the moon Enceladus, and rain, rivers and seas on Titan, where its lander Huygens came down in January 2005.",
+   "name": "Cassini",
+   "who": "NASA, ESA and ASI, Italy",
+   "launched": "1997-10-15",
+   "what": "Circled Saturn for 13 years, the only craft that ever has.",
+   "end": [
+    "2017-09-15",
+    "It was steered into Saturn so that it could never hit a moon where life might live, and burned up like a meteor. It is shown at the last place NASA has for it."
+   ],
+   "home": "saturn"
+  },
+  "galileo": {
+   "src": [
+    "gal"
+   ],
+   "visits": [
+    [
+     "1991-10-29",
+     "Asteroid Gaspra"
+    ],
+    [
+     "1993-08-28",
+     "Asteroid Ida"
+    ],
+    [
+     "1995-12-07",
+     "Reached Jupiter"
+    ]
+   ],
+   "found": "Signs of an ocean under Europa's ice, a magnetic field of Ganymede's own, and the first moon of an asteroid. Its big dish never opened all the way; the model shows it stuck.",
+   "name": "Galileo",
+   "who": "NASA",
+   "launched": "1989-10-18",
+   "what": "The first craft to circle Jupiter, 34 times in nearly eight years.",
+   "end": [
+    "2003-09-21",
+    "Nearly out of fuel, it was sent into Jupiter so that it could never hit Europa. It is shown at the last place NASA has for it."
+   ],
+   "home": "jupiter"
+  },
+  "messenger": {
+   "src": [
+    "mes"
+   ],
+   "visits": [
+    [
+     "2011-03-17",
+     "Reached Mercury"
+    ]
+   ],
+   "found": "Ice in the dark craters at Mercury's poles, and a magnetic field that is off the planet's middle.",
+   "name": "MESSENGER",
+   "who": "NASA",
+   "launched": "2004-08-03",
+   "what": "The first craft to circle Mercury, 4,105 times.",
+   "end": [
+    "2015-04-30",
+    "Out of fuel, it hit Mercury at about 8,750 mph and left a crater up to 50 feet wide. It is shown at the last place NASA has for it."
+   ],
+   "home": "mercury"
+  },
+  "rosetta": {
+   "src": [
+    "ros"
+   ],
+   "visits": [
+    [
+     "2008-09-05",
+     "Asteroid Steins"
+    ],
+    [
+     "2010-07-10",
+     "Asteroid Lutetia"
+    ],
+    [
+     "2014-08-06",
+     "Reached the comet"
+    ]
+   ],
+   "found": "Glycine and phosphorus, things life is built from, and the first oxygen found at a comet. Its lander Philae touched down in November 2014.",
+   "name": "Rosetta",
+   "who": "ESA",
+   "launched": "2004-03-02",
+   "what": "The first craft to travel with a comet, 67P/Churyumov-Gerasimenko, and to put a lander on one.",
+   "end": [
+    "2016-09-30",
+    "It came down on the comet and was switched off. It rides on with the comet, so its place is the comet's."
+   ],
+   "home": "sun"
+  },
+  "dawn": {
+   "src": [
+    "dawn",
+    "dawnend"
+   ],
+   "visits": [
+    [
+     "2011-07-16",
+     "Reached Vesta"
+    ],
+    [
+     "2012-09-05",
+     "Left Vesta"
+    ],
+    [
+     "2015-03-06",
+     "Reached Ceres"
+    ]
+   ],
+   "found": "The only craft to have circled two other worlds. What it saw suggests that Ceres once had an ocean and may still have some of it. It will circle Ceres for decades yet."
+  },
+  "juno": {
+   "src": [
+    "juno"
+   ],
+   "visits": [
+    [
+     "2016-07-04",
+     "Reached Jupiter"
+    ]
+   ],
+   "found": "Jupiter's core is partly dissolved, its stripes reach 1,900 miles down, and fresh lava lies on Io. It passed Ganymede in 2021, Europa in 2022 and Io in 2023 and 2024."
+  },
+  "parker": {
+   "src": [
+    "psp",
+    "pspv"
+   ],
+   "visits": [
+    [
+     "2024-11-06",
+     "Last pass of Venus"
+    ],
+    [
+     "2024-12-24",
+     "Closest to the Sun"
+    ]
+   ],
+   "found": "On December 24, 2024 it came within 3.8 million miles of the Sun's surface at about 430,000 mph, closer and faster than anything people have made."
+  },
+  "clipper": {
+   "src": [
+    "clip",
+    "clip2"
+   ],
+   "visits": [
+    [
+     "2025-03-01",
+     "Mars"
+    ],
+    [
+     "2026-12-03",
+     "Earth"
+    ],
+    [
+     "2030-04-11",
+     "Reaches Jupiter, April 2030"
+    ]
+   ],
+   "found": "Nearly 50 close passes of Europa are planned. Its solar wings reach more than 100 feet from tip to tip."
+  },
+  "juice": {
+   "src": [
+    "juice"
+   ],
+   "visits": [
+    [
+     "2024-08-20",
+     "Moon and Earth"
+    ],
+    [
+     "2025-08-31",
+     "Venus"
+    ],
+    [
+     "2026-09-28",
+     "Earth"
+    ],
+    [
+     "2029-01-18",
+     "Earth"
+    ]
+   ],
+   "found": "It was the first craft to use the Moon and then the Earth to steer. In 2034 it is due to circle Ganymede, the first to circle a moon other than our own."
+  },
+  "psyche": {
+   "src": [
+    "psy"
+   ],
+   "visits": [
+    [
+     "2026-05-15",
+     "Mars"
+    ]
+   ],
+   "found": "It may show what the metal heart of a young planet looks like. Mars bent its path in May 2026, about 2,800 miles above the ground."
+  },
+  "lucy": {
+   "src": [
+    "lucy",
+    "dj"
+   ],
+   "visits": [
+    [
+     "2023-11-01",
+     "Dinkinesh"
+    ],
+    [
+     "2025-04-20",
+     "Donaldjohanson"
+    ],
+    [
+     "2027-08-11",
+     "Eurybates"
+    ],
+    [
+     "2027-09-14",
+     "Polymele"
+    ],
+    [
+     "2028-04-18",
+     "Leucus"
+    ],
+    [
+     "2028-11-11",
+     "Orus"
+    ],
+    [
+     "2033-03-03",
+     "Patroclus"
+    ]
+   ],
+   "found": "Dinkinesh has a small moon of its own, and Donaldjohanson is two lumps joined by a narrow neck, about 5 miles long."
+  }
+ }
+}

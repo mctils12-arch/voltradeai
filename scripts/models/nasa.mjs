@@ -124,6 +124,9 @@ async function convert(id, o) {
   // axes + real size
   const ax = o.axes ?? [1, 3, 2], mn = [1e9, 1e9, 1e9], mx = [-1e9, -1e9, -1e9];
   for (let i = 0; i < pos.length; i += 3) { const p = [pos[i], pos[i + 1], pos[i + 2]], q = ax.map((a) => Math.sign(a) * p[Math.abs(a) - 1]); for (let k = 0; k < 3; k++) { pos[i + k] = q[k]; mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); } }
+  // "rods": wire antennas the simplifier would thin to nothing, drawn again between the same two points ([from, to, radius], source axes)
+  const rods = (o.rods ?? []).map(([a, b, r]) => [a, b].map((p) => ax.map((e) => Math.sign(e) * p[Math.abs(e) - 1])).concat(r));
+  for (const [a, b] of rods) for (const q of [a, b]) for (let k = 0; k < 3; k++) { mn[k] = Math.min(mn[k], q[k]); mx[k] = Math.max(mx[k], q[k]); }
   const body = ax.map((a, k) => { const c = (o.pose?.body ?? [0, 0, 0])[Math.abs(a) - 1]; return +((Math.sign(a) * c - (mn[k] + mx[k]) / 2) * (o.sizeM / Math.max(...mx.map((v, i) => v - mn[i])))).toFixed(2); });
   const flip = ((a) => { const s = a.map((v) => Math.sign(v)), p = a.map((v) => Math.abs(v)); const inv = (p[0] > p[1]) + (p[0] > p[2]) + (p[1] > p[2]); return (inv % 2 ? -1 : 1) * s[0] * s[1] * s[2]; })(ax) < 0;
   if (flip) for (let i = 0; i < tri.length; i += 3) [tri[i + 1], tri[i + 2]] = [tri[i + 2], tri[i + 1]];
@@ -161,6 +164,7 @@ async function convert(id, o) {
       const id = f.v.map((vi, j) => { const n = [0, 0, 0]; for (const g of nrm.get(pk(f.p[j]))) if (g.u[0] * f.u[0] + g.u[1] * f.u[1] + g.u[2] * f.u[2] > 0.82) for (let k = 0; k < 3; k++) n[k] += g.n[k]; const l = Math.hypot(...n) || 1; b.style = { c: [Cf[vi * 3], Cf[vi * 3 + 1], Cf[vi * 3 + 2]], mat: wm[vi], slot: 0, flags: o.vtm1 ? FLAG.ONESIDE : 0 }; return b.vert(f.p[j], n.map((c) => c / l)); });
       b.tri(...id);
     }
+    for (const [p, q, rad] of rods) b.with({ mat: MAT.METAL, c: hex("#c4c8cd"), slot: 0, flags: 0 }, () => b.cyl(...[p, q].map((e) => e.map((v, k) => (v - (mn[k] + mx[k]) / 2) * sc)), rad, target > 2000 ? 6 : 3, false));
     if (target > 2000) b.with({ mat: MAT.CELL, flags: FLAG.DECAL, slot: 0 }, () => { for (const q of grids) b.quad(...q.p, q.c); });
     return b;
   };

@@ -16,11 +16,13 @@ export const CRAFT_HIT_R = 11;
 /** a loop smaller than this on the screen stays in its body's name, px from its middle. */
 export const CRAFT_FOLD_PX = 14;
 const CROWD_PX = 13;
+/** a shape reaching farther than this has no name beside it. */
+const NAME_OFF_PX = 90;
 const FONT = spaceFont(12);
 /** How hard each body pulls, km³/s² (JPL). */
 const GM: Record<CraftHome, number> = { sun: 1.327e11, mercury: 22_032, earth: 398_600, moon: 4_903, mars: 42_828, jupiter: 1.267e8 };
 
-export const CRAFT_COLOR: Record<CraftState, string> = { working: "#8fe0ff", unsure: "#8fe0ff", silent: "#a9b4c6", retired: "#a9b4c6" };
+export const CRAFT_COLOR: Record<CraftState, string> = { working: "#8fe0ff", unsure: "#8fe0ff", silent: "#a9b4c6", retired: "#a9b4c6", ended: "#a9b4c6" };
 
 /** A small craft with its two wings, filled while it works, an outline once it has stopped. */
 export function drawCraftGlyph(c: CanvasRenderingContext2D, x: number, y: number, state: CraftState, s = 1): void {
@@ -71,6 +73,10 @@ export interface CraftPaint {
   hidden: (id: string, x: number, y: number, distM: number) => boolean;
   /** a body's radius as drawn, metres. */
   radiusM: (id: string) => number;
+  /** true: its path is drawn elsewhere (probes.ts), the whole of it. */
+  flown?: (id: string) => boolean;
+  /** its 3D shape, where one is drawn: how far it reaches from its middle, px, and how much of it shows (0 to 1). */
+  shape?: (id: string) => { px: number; shows: number } | null;
   /** boxes already written on. */
   taken: { x: number; y: number; w: number; h: number }[];
 }
@@ -158,6 +164,7 @@ export class CraftLayer {
       const mine = d.id === p.picked;
       // a path for what you picked, and for the working ones around the body you are at
       if (!mine && !(p.paths && (d.id === p.atId || (d.home === p.atId && d.draw.state !== "retired")))) continue;
+      if (p.flown?.(d.id)) continue;
       const curve = this.curve(d, p), h = d.home === "sun" ? { x: 0, y: 0, z: 0 } : pos[d.home];
       curve.ready(p.timeMs);
       const half = curve.periodMs / 2, from = Math.max(d.draw.fromMs, p.timeMs - half), to = Math.min(d.draw.toMs, p.timeMs + half);
@@ -181,7 +188,7 @@ export class CraftLayer {
     for (const d of order) {
       const s = sees(d);
       if (!s || (d.id !== p.picked && p.hidden(d.id, s.x, s.y, s.dist))) continue;
-      const spot: NamedSpot = { id: d.id, x: s.x, y: s.y, r: CRAFT_HIT_R };
+      const spot: NamedSpot = { id: d.id, x: s.x, y: s.y, r: Math.max(CRAFT_HIT_R, p.shape?.(d.id)?.px ?? 0) };
       spots.push(spot);
       names.push({ d, x: s.x, y: s.y, spot });
       const [, , , , vx, vy, vz] = d.draw.track.rows[0];
@@ -193,15 +200,20 @@ export class CraftLayer {
       const n = names[i];
       // where several crowd together the first keeps its size and the others are small beside it
       const crowded = names.slice(0, i).some((m) => Math.hypot(m.x - n.x, m.y - n.y) < CROWD_PX);
+      const gone = p.shape?.(n.d.id)?.shows ?? 0;
+      if (gone >= 1) continue;                            // the craft itself is there to see
+      c.globalAlpha = 1 - gone;
       drawCraftGlyph(c, n.x, n.y, n.d.draw.state, crowded ? 0.6 : 1);
       if (n.d.id !== p.picked) continue;
       c.strokeStyle = "rgba(77,163,255,0.95)"; c.lineWidth = 2;
       c.beginPath(); c.arc(n.x, n.y, CRAFT_HIT_R + 2, 0, Math.PI * 2); c.stroke();
     }
+    c.globalAlpha = 1;
     const taken = p.taken.slice();
     for (const n of names) {
       if (!p.names && n.d.id !== p.picked) continue;
-      const put = placeName(n, CRAFT_HIT_R, c.measureText(n.d.name).width, taken, this.sides.get(n.d.id), v);
+      if (n.spot.r > NAME_OFF_PX) continue;               // it fills the picture and the line at the top names it
+      const put = placeName(n, n.spot.r, c.measureText(n.d.name).width, taken, this.sides.get(n.d.id), v);
       if (!put) continue;
       this.sides.set(n.d.id, put.side);
       taken.push(put.box);

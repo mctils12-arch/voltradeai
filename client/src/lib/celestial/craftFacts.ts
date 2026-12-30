@@ -2,8 +2,8 @@
 // launch days are the agencies' own; what a craft is doing was read up on CHECKED, from the pages named beside it, and
 // says so on the card: nobody tells us when one falls silent.
 
-/** working: heard from this year. unsure: we found no word of it from this year. The rest speak for themselves. */
-export type CraftState = "working" | "unsure" | "silent" | "retired";
+/** working: heard from this year. unsure: we found no word of it from this year. ended: it is no more (probes.ts). The rest speak for themselves. */
+export type CraftState = "working" | "unsure" | "silent" | "retired" | "ended";
 
 export interface CraftFacts {
   name: string;
@@ -17,10 +17,6 @@ export interface CraftFacts {
   since?: string;
   /** where it is, when "around its body" does not say it. */
   where?: string;
-  /** its own 3D model (client/public/models), once there is one; the symbol stands in until then. */
-  model?: string;
-  /** half its largest side, metres, for the model. */
-  halfM?: number;
 }
 
 export const CHECKED = "Dec 29, 2026";
@@ -77,4 +73,5 @@ export const CRAFT_FACTS: Readonly<Record<string, CraftFacts>> = Object.freeze({
   roadster: f("SpaceX Roadster", "SpaceX", "2018-02-06", "The red car, with a dummy at the wheel, that flew on the first Falcon Heavy.", "retired", "Never sent anything after its first hours"),
 });
 
-export const STATE_WORDS: Record<CraftState, string> = { working: "Working", unsure: "No word found this year", silent: "Silent", retired: "Switched off" };
+export const STATE_WORDS: Record<CraftState, string> = { working: "Working", unsure: "No word found this year", silent: "Silent", retired: "Switched off", ended: "Mission ended" };
+export const craftFactsOf = (id: string): CraftFacts | null => CRAFT_FACTS[id] ?? null;
