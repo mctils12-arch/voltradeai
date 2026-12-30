@@ -42,6 +42,8 @@ export interface XbrlConcept {
 export const XBRL_CONCEPTS: readonly XbrlConcept[] = [
   { taxonomy: "us-gaap", tag: "Revenues", unit: "USD", kind: "duration", label: "Revenue" },
   { taxonomy: "us-gaap", tag: "RevenueFromContractWithCustomerExcludingAssessedTax", unit: "USD", kind: "duration", label: "Revenue from customers" },
+  // added 2026-12-30: how regulated utilities tag their total (Duke Energy, NextEra, DTE); its first night is a backfill
+  { taxonomy: "us-gaap", tag: "RegulatedAndUnregulatedOperatingRevenue", unit: "USD", kind: "duration", label: "Revenue, regulated and not" },
   { taxonomy: "us-gaap", tag: "CostOfRevenue", unit: "USD", kind: "duration", label: "Cost of revenue" },
   { taxonomy: "us-gaap", tag: "GrossProfit", unit: "USD", kind: "duration", label: "Gross profit" },
   { taxonomy: "us-gaap", tag: "OperatingIncomeLoss", unit: "USD", kind: "duration", label: "Operating income" },
@@ -272,4 +274,65 @@ export function dueNow(at: Date, lastDay: string | null, startHourEt: number, en
 /** SEC's filing index page for an accession number. */
 export function filingUrl(cik: number, accn: string): string {
   return `https://www.sec.gov/Archives/edgar/data/${cik}/${accn.replace(/-/g, "")}/${accn}-index.htm`;
+}
+
+// ── joint reports ──────────────────────────────────────────────────────────
+/** A parent and its subsidiaries can file one joint report. SEC's frames may then list the parent's figures, under
+ *  the parent's name, at a subsidiary's number (found 2026-12-29: Duke Energy's second and third quarters of 2026 at
+ *  Duke Energy Carolinas' number, Constellation's third at its generation company's). Read by number alone, the parent
+ *  looks as if it had not reported, and the subsidiary as if it were the parent. */
+export const plainName = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]+/g, "");
+/** One fact as SEC lists it, with the name on that very row. */
+export interface ListedFact { name: string; cik: number; frame: string; accn: string; end: string; val: number }
+/** owners: whose name it is. rows: "number/report" -> that name, for each report listed at another company's number. */
+export interface JointListings { owners: Record<string, number>; rows: Record<string, string> }
+
+const newestAssets = (l: readonly ListedFact[]): number =>
+  l.filter((f) => f.frame.includes("/Assets/")).sort((a, b) => b.end.localeCompare(a.end))[0]?.val ?? 0;
+/** A comparative column can be restated by a rounding (AEP: 5,963 for 5,962), never by a different company's figure. */
+const SAME_FIGURE = 0.005;
+
+/** Which reports are listed at another company's number. The name's owner is the number that holds most facts under it, and once
+ *  known stays so (`known`), because the parent's own rows leave the record as they age. Each report is judged alone, since one number can hold
+ *  the subsidiary's own annual report beside a joint quarterly one (Jersey Central Power & Light): where it covers a period the owner has, the
+ *  figures are the same, and its total assets are the owner's within a factor of two. A number that has a report of the owner's size with other
+ *  figures is another company of the same name, and all of it is left alone. */
+export function jointListings(facts: readonly ListedFact[], known: Record<string, number> = {}): JointListings {
+  const byName = new Map<string, Map<number, ListedFact[]>>();
+  for (const f of facts) {
+    const m = byName.get(f.name) ?? new Map<number, ListedFact[]>();
+    const l = m.get(f.cik);
+    if (l) l.push(f); else m.set(f.cik, [f]);
+    byName.set(f.name, m);
+  }
+  const out: JointListings = { owners: { ...known }, rows: {} };
+  for (const [name, m] of byName) {
+    // most facts, then the oldest: the parent was listed at its own number before a joint report moved it. A figure
+    // beside a clearly larger one for the same period is a part's and not the whole's, so it doesn't count.
+    const largest = new Map<string, number>();
+    for (const l of m.values()) for (const f of l) largest.set(f.frame, Math.max(f.val, largest.get(f.frame) ?? -Infinity));
+    const whole = (f: ListedFact) => { const top = largest.get(f.frame)!; return f.val >= top - SAME_FIGURE * Math.abs(top); };
+    const oldest = (l: readonly ListedFact[]) => l.reduce((o, f) => (f.end < o ? f.end : o), "9999");
+    const [first, second] = [...m].map(([cik, l]) => ({ cik, n: l.filter(whole).length, from: oldest(l) })).sort((a, b) => b.n - a.n || a.from.localeCompare(b.from));
+    const owner = known[name] ?? (second && (first.n > second.n || first.from < second.from) ? first.cik : null);
+    if (owner === null) continue;
+    const own = m.get(owner) ?? [], held = new Map(own.map((f) => [f.frame, f.val])), size = newestAssets(own);
+    for (const [cik, rows] of m) {
+      if (cik === owner) continue;
+      const reports = [...new Set(rows.map((f) => f.accn))].map((accn) => {
+        const report = rows.filter((f) => f.accn === accn), both = report.filter((f) => held.has(f.frame)), assets = newestAssets(report);
+        return {
+          accn, both: both.length, near: size > 0 && assets > 0 ? assets > size / 2 && assets < size * 2 : null,
+          differs: both.some((f) => Math.abs(f.val - held.get(f.frame)!) > SAME_FIGURE * Math.abs(held.get(f.frame)!)),
+        };
+      });
+      if (reports.some((x) => x.differs && x.near)) continue; // its size and yet not its figures: another company
+      for (const x of reports) {
+        if (x.differs || !(x.near ?? (x.both > 0 || (known[name] === owner && !own.length)))) continue;
+        out.owners[name] = owner;
+        out.rows[`${cik}/${x.accn}`] = name;
+      }
+    }
+  }
+  return out;
 }

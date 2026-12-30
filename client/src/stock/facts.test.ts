@@ -97,6 +97,10 @@ test("the company's numbers: years then the newest quarter, balances at the peri
   assert.equal(s.rows[0].cells[2], 25.1e9);
   assert.ok(s.rows.find((r) => r.label === "Cash")!.cells.every((c) => c !== null));
   assert.equal(salesSentence(s), "Sales rose 6% in 2025, and it kept 11 cents of each dollar.");
+  // a regulated utility's own label for its total counts as sales, after the two common ones
+  const duke = (tag: string, val: number) => ({ tag, label: "", unit: "USD", period: "CY2025", end: "2025-12-31", val, filing: "" });
+  assert.equal(statementsOf([duke("RegulatedAndUnregulatedOperatingRevenue", 32e9), duke("NetIncomeLoss", 5e9)]).rows[0].label, "Sales");
+  assert.equal(statementsOf([duke("RegulatedAndUnregulatedOperatingRevenue", 30e9), duke("Revenues", 32e9)]).rows[0].cells[0], 32e9);
   assert.deepEqual(statementsOf([]), { columns: [], rows: [], filing: null });
   assert.equal(salesSentence(statementsOf([])), null);
 });
