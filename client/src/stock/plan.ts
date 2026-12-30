@@ -6,11 +6,11 @@ export type Field = "account" | "risk" | "entry" | "stop" | "strike" | "premium"
 export type Typed = Record<Field, string>;
 export const EMPTY: Typed = { account: "25000", risk: "1", entry: "", stop: "", strike: "", premium: "", short: "", collect: "", contracts: "1", taxShort: "24", taxLong: "15" };
 /** The prices a plan starts from when the price is known. The exit is 5% below, only so that there is something to change. */
-export function startAt(price: number | null): Pick<Typed, "entry" | "stop" | "strike" | "short"> {
-  if (!price || !(price > 0)) return { entry: "", stop: "", strike: "", short: "" };
+export function startAt(now: number | null): Pick<Typed, "entry" | "stop" | "strike" | "short"> {
+  if (!now || !(now > 0)) return { entry: "", stop: "", strike: "", short: "" };
   const to = (v: number, step: number) => String(Number((Math.round(v / step) * step).toFixed(2)));
-  const listed = price >= 200 ? 5 : price >= 25 ? 1 : 0.5, strike = Math.max(Number(to(price, listed)), listed); // options are listed at round prices
-  return { entry: price.toFixed(2), stop: to(price * 0.95, price >= 50 ? 1 : 0.01), strike: String(strike), short: String(Math.max(Number(to(price * 1.1, listed)), strike + listed)) };
+  const listed = now >= 200 ? 5 : now >= 25 ? 1 : 0.5, strike = Math.max(Number(to(now, listed)), listed); // options are listed at round prices
+  return { entry: now.toFixed(2), stop: to(now * 0.95, now >= 50 ? 1 : 0.01), strike: String(strike), short: String(Math.max(Number(to(now * 1.1, listed)), strike + listed)) };
 }
 
 /** "$1,250.50" and "1250.5" are the same number; anything else is no number. */
@@ -27,7 +27,7 @@ export interface Plan {
   cap: number;
   /** why the size is what it is, or that it is over the risk */
   note: { text: string; warn: boolean } | null;
-  pay: (price: number) => number;
+  pay: (at: number) => number;
   /** the prices where the line bends */
   bends: number[];
 }
