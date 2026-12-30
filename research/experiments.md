@@ -129480,3 +129480,13 @@ STARVED: no. Queued: who still reads the page's copies of cameras, sea cables an
 **Built on** the airspace draft (v1.0.2020), which it holds.
 **Rollback:** revert.
 STARVED: no. Queued: the cameras' view cones, then the first list MapLibre keeps for live layers.
+
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The cameras' view cones hold next to nothing (v1.0.2022)
+**MEASURED (the site's own page run without a screen, 18,400 stand-in cameras, garbage cleared, main memory only):** all camera sources on added 88 MB to a map of 166. The faint view cones, seen from zoom 13 on, were 39 of them: a list of outlines with eleven corners each, in the page and in MapLibre's helper.
+**After:** 49 MB. A cone follows from the camera's place and heading, so only those three numbers are kept (24 bytes a camera), in the shapes helper, and the cones of a map tile are made when the map asks for it (cameraCones.ts). With every layer on, this with airspace and cables: 740 -> 565 MB.
+**The same picture:** a test cuts tiles from the three numbers and from a list of all cones and compares them byte for byte, at tile edges, in the far north and across the date line. On the page itself, five cameras at zoom 13.4 to 18, flat, tilted and turned, in 1280x551, 384x824 and 824x384: the same dots are covered by a cone, the same icons answer. The ten-minute refresh and a lost graphics context bring them back the same.
+**Time a frame (bench, ms while the map moves, before and after):** cameras alone 2.7 and 2.6; all 302 layers 13.3 and 12.4 at 1280x551, 8.3 and 8.7 at 384x824 (two runs each); a fast zoom 39.8 and 37.7, 23.4 and 21.9. The same within what two runs of one build differ. Making the list of 45,000 cones took 150 ms of page time at each refresh; that is gone.
+**Left as they are:** the cameras' points (they are grouped into counts, which needs the whole list) and the camera list that the viewer reads.
+**Built on** the sea cables draft (v1.0.2021), which it holds.
+**Rollback:** revert.
+STARVED: no. Queued: the first list MapLibre keeps for live layers.
