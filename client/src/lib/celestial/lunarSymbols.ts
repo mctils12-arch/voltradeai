@@ -32,6 +32,7 @@ export const COUNTRY_COLOR: Record<string, string> = {
   India: "#66d9a6",
   Japan: "#c39bff",
   Israel: "#7ec8e3",
+  Europe: "#f7a8d8",
 };
 
 export const DEFAULT_SITE_COLOR = "#dfe8f5";
@@ -46,6 +47,7 @@ export const KIND_LABEL: Record<LunarKind, string> = {
   rover: "Rover",
   sample_return: "Sample return",
   impactor: "Impact (deliberate)",
+  helicopter: "Helicopter",
 };
 
 export const OUTCOME_LABEL: Record<LunarOutcome, string> = {
@@ -169,6 +171,23 @@ export function drawSiteGlyph(ctx: Ctx2D, x: number, y: number, spec: GlyphSpec,
       ctx.moveTo(x, y - 8 * s); ctx.lineTo(x, y - 15 * s);
       ctx.moveTo(x - 2.6 * s, y - 12.4 * s); ctx.lineTo(x, y - 15 * s);
       ctx.lineTo(x + 2.6 * s, y - 12.4 * s);
+      ctx.stroke();
+      break;
+    }
+    case "helicopter": {
+      // a box on two legs under its rotor
+      ctx.beginPath();
+      ctx.moveTo(x - 2.4 * s, y - 8 * s);
+      ctx.lineTo(x + 2.4 * s, y - 8 * s);
+      ctx.lineTo(x + 2.4 * s, y - 4 * s);
+      ctx.lineTo(x - 2.4 * s, y - 4 * s);
+      ctx.closePath();
+      if (solid) ctx.fill(); else ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(x - 2 * s, y - 4 * s); ctx.lineTo(x - 5 * s, y);
+      ctx.moveTo(x + 2 * s, y - 4 * s); ctx.lineTo(x + 5 * s, y);
+      ctx.moveTo(x, y - 8 * s); ctx.lineTo(x, y - 11.5 * s);
+      ctx.moveTo(x - 7.5 * s, y - 11.5 * s); ctx.lineTo(x + 7.5 * s, y - 11.5 * s);
       ctx.stroke();
       break;
     }

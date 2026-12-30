@@ -31,6 +31,6 @@ const TABLE: VersionTable = readFileVersions();
 /** `/cables/submarine_cables.json` -> `/cables/submarine_cables.json?v=1a2b3c4d` */
 export function versioned(path: string, table: VersionTable = TABLE): string {
   const bucket = /^\/tiles-r2\/([a-z0-9_]+)\.pmtiles$/.exec(path);
-  const v = bucket ? table.bucket?.[bucket[1]] : table.files?.[path.replace(/^\//, "")] ?? table.files?.[path.replace(/^\/([^/]+\/)[^/]+$/, "$1")]; // a set's files share its version
+  const v = bucket ? table.bucket?.[bucket[1]] : table.files?.[path.replace(/^\//, "")] ?? table.files?.[path.replace(/^\/(.+\/)[^/]+$/, "$1")]; // a set's files share its version
   return v && /^[0-9a-f]{8}$/.test(v) ? `${path}?v=${v}` : path;
 }
