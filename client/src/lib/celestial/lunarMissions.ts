@@ -34,7 +34,7 @@
 //     between two surveyed points would be a guess.
 
 export type LunarOutcome = "landed" | "partial" | "crashed" | "impact_intentional";
-export type LunarKind = "crewed" | "robotic_lander" | "rover" | "sample_return" | "impactor";
+export type LunarKind = "crewed" | "robotic_lander" | "rover" | "sample_return" | "impactor" | "helicopter";
 export type LunarCoordConfidence = "surveyed_lro" | "published_precise" | "catalogued" | "estimated";
 
 /** An additional surveyed point belonging to the same mission (a rover's final
