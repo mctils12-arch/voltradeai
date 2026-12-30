@@ -604,7 +604,8 @@ test("K: contract with MapLibre, and the page uses it for the Layers button; an 
   const map = ml("ui/map.ts");
   assert.match(map, /triggerRepaint\(\) \{\s*if \(this\.style && !this\._frameRequest\) \{\s*this\._frameRequest = new AbortController\(\);/);
   assert.equal([...map.matchAll(/this\._frameRequest\.abort\(\);\s*this\._frameRequest = null;/g)].length, 4);
-  assert.match(datamap, /aria-label="Open layers panel"\s*onClick=\{\(\) => \{ letPagePaintFirst\(mapRef\.current\); setPanelOpen\(true\);/);
+  assert.match(datamap, /aria-label="Open layers panel"\s*onClick=\{openLayers\}/);
+  assert.match(datamap, /const openLayers = \(\) => \{\s*letPagePaintFirst\(mapRef\.current\);/, "first of all");
   assert.match(datamap, /layers\.length === 0 && registryRetry === 0 && \(\s*<div className="[^"]*vt-registry-loading" role="status">/);
 });
 

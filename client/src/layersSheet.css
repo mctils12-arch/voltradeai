@@ -1,0 +1,64 @@
+/* THE LAYERS SHEET (components/LayersSheet.tsx; owner 2026-12-29: "it's like halfway", "slide it back to the side").
+   Upright on a phone the layers come up from the bottom over the lower half of the map, or the whole of it. */
+.vt-ls-handle { display: none; }
+.vt-layer-panel { touch-action: pan-y; }
+@media (max-width: 639px) {
+  .vt-map-controls:has(> .vt-layer-panel) { left: 0; }
+  .vt-map-page .vt-layer-panel {
+    position: absolute; left: 0; right: 0; bottom: 0; width: auto; height: 56%; padding: 0 0 20px;
+    border: 0; border-radius: 16px 16px 0 0; box-shadow: 0 -8px 28px rgba(0, 0, 0, 0.45);
+    animation: vt-ls-up 200ms ease-out; transition: height 180ms ease-out;
+    scroll-padding: 166px 0 20px; overflow-x: hidden;
+  }
+  .vt-map-page .vt-layer-panel.om-sb, .vt-map-page .vt-layer-panel :is(.vt-layer-panel-head, .vt-layer-find, .vt-layer-group-head) { background: var(--bg-secondary); }
+  .vt-map-page .vt-layer-panel[data-vt-at="page"] { height: 100%; border-radius: 0; box-shadow: none; }
+  .vt-map-page .vt-layer-panel[data-vt-sheet-held] { height: var(--vt-sheet-h); transition: none; }
+  .vt-ls-handle.vt-card-handle {
+    display: flex; position: sticky; top: 0; z-index: 5; width: 100%; height: 0; padding: 0; border: 0; background: none;
+    align-items: flex-start; justify-content: center; overflow: visible; touch-action: none; cursor: grab;
+  }
+  .vt-ls-handle.vt-card-handle::before { content: ""; position: absolute; top: 0; left: 50%; width: 120px; height: 24px; margin-left: -60px; }
+  .vt-ls-handle.vt-card-handle i { margin-top: 7px; background: var(--text-tertiary); }
+
+  /* its bar: a plain title, how many are on, and a whole X */
+  .vt-map-page .vt-layer-panel > .vt-layer-panel-head {
+    position: sticky; top: 0; z-index: 4; padding: 18px 6px 2px 16px; flex-wrap: nowrap; touch-action: none; user-select: none; -webkit-user-select: none;
+    font-family: var(--font-body); font-size: 20px; font-weight: 600; letter-spacing: 0; text-transform: none; color: var(--text-primary);
+  }
+  .vt-layer-panel-head > span:first-child > svg { display: none; }
+  .vt-layer-panel-head .vt-cost-note { font-size: 12px; text-transform: none; letter-spacing: 0; }
+  .vt-layer-panel .vt-layer-find { top: 66px; margin: 0 16px 6px; box-shadow: 0 0 0 8px var(--bg-secondary), 16px 0 0 var(--bg-secondary), -16px 0 0 var(--bg-secondary); }
+  .vt-layer-panel .vt-layer-group-head { top: 116px; }
+
+  /* the map above it stays the map: search, compass and the 2D switch are where they always are */
+  .vt-map-page[data-vt-layers-at="half"][data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-map-search:not(#x) { display: flex; width: auto; right: 12px; }
+  .vt-map-page[data-vt-layers-at="half"][data-vt-panel-open="true"]:not([data-vt-search-open="true"]) [data-vt-nav-fab] { top: auto; left: auto; right: 12px; bottom: calc(56% + 64px); }
+  .vt-map-page[data-vt-layers-at="half"][data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-nav-viewfab { top: auto; left: auto; right: 12px; bottom: calc(56% + 12px); }
+  .vt-map-page[data-vt-layers-at="page"] :is(.vt-nav-fab, .vt-map-search, .vt-map-statusbar) { display: none !important; }
+
+  /* A LAYER IS TWO LINES: its name, and one quiet line of what it is or what it has. Off says so by its switch. */
+  .vt-layer-panel .vt-layer-row { padding: 11px 16px 9px; gap: 12px; border: 0; box-shadow: inset 0 -1px 0 var(--border-subtle); contain-intrinsic-size: auto 60px; }
+  .vt-layer-panel .vt-layer-name { flex-flow: row wrap; align-items: center; font-size: 16px; gap: 1px 8px; }
+  .vt-layer-panel .vt-layer-namebtn { flex: 1 0 100%; font-size: 16px; line-height: 1.25; padding-right: 4px; }
+  .vt-layer-panel .vt-layer-namebtn > svg { display: none; }
+  .vt-layer-panel .vt-layer-row .vt-kind-badge { padding: 0; border: 0; background: none; font-size: 12.5px; font-weight: 400; letter-spacing: 0; }
+  .vt-layer-panel .vt-layer-row .vt-kind-badge.raw { color: var(--text-secondary); }
+  .vt-layer-panel .vt-layer-status { font-family: var(--font-body); font-size: 12.5px; }
+  .vt-layer-panel .vt-layer-status i { flex: none; }
+  .vt-layer-panel .vt-layer-row:has([role="switch"][aria-checked="false"]) .vt-layer-status.vt-is-off { display: none; }
+  .vt-layer-panel .vt-layer-group-head { min-height: 48px; padding: 0 16px; font-family: var(--font-body); font-size: 15px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .vt-layer-panel .vt-layer-group-head span, .vt-layer-panel .vt-layer-onnow-head { font-family: var(--font-body); font-size: 15px; letter-spacing: 0; text-transform: none; }
+  .vt-layer-panel .vt-layer-group-head .vt-layer-group-count { font-size: 13px; color: var(--text-secondary); }
+  .vt-layer-panel .vt-layer-countline { display: none; }
+  .vt-layer-panel .vt-layer-onnow-head { padding: 10px 16px 0; color: var(--text-primary); font-weight: 500; }
+  .vt-layer-panel .vt-layer-alloff { margin-left: 16px; padding-left: 0; }
+  .vt-layer-panel .vt-layer-row :is(.vt-layer-covnote, .vt-layer-contract), .vt-layer-panel .vt-layer-row .vt-layer-name > :is(.vt-legend-note, .vt-layer-note) {
+    flex-basis: 100%; padding: 0; font-family: var(--font-body); font-size: 12.5px; line-height: 1.4; }
+  .vt-layer-panel .vt-layer-row .vt-layer-note { color: var(--text-secondary); }
+  .vt-layer-panel .vt-layer-row .vt-layer-note:not(.vt-note-open) { -webkit-line-clamp: 2; }
+}
+@keyframes vt-ls-up { from { transform: translateY(40%); opacity: 0.4; } }
+@media (prefers-reduced-motion: reduce) { .vt-map-page .vt-layer-panel { animation: none; transition: none; } }
+/* the map's search field: what does not fit ends in dots, not in half a letter */
+.vt-map-search input { text-overflow: ellipsis; }
+.vt-map-search input::placeholder { text-overflow: ellipsis; }

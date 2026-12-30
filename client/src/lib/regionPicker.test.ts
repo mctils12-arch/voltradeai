@@ -162,3 +162,11 @@ test('the picker stays on-screen at 390 / 412 / 768 / 1440', () => {
     }
   }
 });
+
+test('the picker is placed again when the map\'s buttons have finished sliding, however late a busy page starts them', () => {
+  const box = readFileSync(join(here, '..', 'components', 'RegionPicker.tsx'), 'utf8'), css = readFileSync(join(here, '..', 'index.css'), 'utf8');
+  assert.match(css, /\.vt-nav-cluster \{[^}]*transition: right 0\.2s ease;/, 'the slide it waits for');
+  assert.match(box, /e\.propertyName === "right" && \(e\.target as Element\)\.matches\("\.vt-nav-cluster"\)\) again\(\);/);
+  assert.match(box, /const again = \(\) => \{ if \(!moved\.current\) place\(true\); \};/, 'never one the person has moved');
+  assert.match(box, /page\?\.addEventListener\("transitionend", onSlid\);[\s\S]*page\?\.removeEventListener\("transitionend", onSlid\);/);
+});

@@ -2327,13 +2327,20 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 @media (min-width: 640px) and (max-width: 1279px) {
   .vt-map-page[data-vt-search-open="true"][data-vt-panel-open="true"] .vt-layer-panel { padding-bottom: 152px; scroll-padding-bottom: 152px; }
 }
+/* the title gives way, never the buttons (2026-12-29; owner: "the X is almost like halfway off my screen"): the load note
+   and three 44 px buttons came to more than the sheet, so with many layers on the X hung over its edge and the whole
+   list slid sideways. The note takes a second line when there is no room beside the title. */
 .vt-layer-panel-head {
-  display: flex; align-items: center; justify-content: space-between;
+  display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
   padding: 8px 10px 8px 14px;
   font-size: 11.5px; font-weight: 700; letter-spacing: 0.07em; text-transform: uppercase;
   color: var(--text-secondary);
 }
-.vt-layer-panel-head > span:first-child { display: inline-flex; align-items: center; gap: 7px; }
+.vt-layer-panel-head > span:first-child { display: inline-flex; flex-wrap: wrap; flex: 1 1 0; min-width: 7em; align-items: center; gap: 3px 7px; }
+.vt-layer-panel-head > span:last-child { flex: none; margin-left: auto; }
+/* nothing in the sheet is wider than the sheet: an address or a file name breaks instead of pushing */
+.vt-layer-panel { overflow-wrap: break-word; }
+.vt-layer-panel :is(.vt-field-controls > *, .vt-filter-input) { min-width: 0; max-width: 100%; }
 /* active-cost-budget badge (BUILD ORDER 4 #2) — silent by default (today's
    default-on set weighs "light"); surfaces once enough heavy layers are on. */
 .vt-cost-note {
@@ -2363,6 +2370,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   display: flex; align-items: center; gap: 10px;
   min-height: 52px; padding: 4px 14px;
   transition: background 0.12s;
+  /* every layer is listed, always: a row scrolled out of sight is neither laid out nor painted */
+  content-visibility: auto; contain-intrinsic-size: auto 76px;
 }
 .vt-layer-row:hover { background: rgba(77, 159, 255, 0.05); }
 .vt-layer-row-disabled { opacity: 0.5; }
@@ -2475,7 +2484,8 @@ a, button, [role="button"], input { transition: all 150ms ease; }
    - items line up in two columns (an item wider than half takes its own row);
    - notes are 11 px, cut at two lines, and a cut note opens on tap
      (LegendPanel marks the notes that are actually cut);
-   - the airline filter is one sideways-scrolling row with 32 px chips;
+   - the airline filter wraps, every name whole, with 32 px chips (2026-12-29; it was one sideways-scrolling row, and
+     the owner saw "American, United, and then like half of Delta"); the card scrolls up and down when it gets tall;
    - with the layers panel up, the legend steps aside. */
 @media (max-width: 640px) {
   .vt-legend-float { left: 10px; bottom: 56px; width: auto; max-width: calc(100% - 20px); max-height: none; }
@@ -2496,9 +2506,13 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   .vt-legend-float .vt-legend-note.vt-note-long::before { content: "\25B8\00A0"; color: var(--accent, #4d9fff); }
   .vt-legend-float .vt-legend-note.vt-note-open { display: block; -webkit-line-clamp: unset; overflow: visible; }
   .vt-legend-float .vt-legend-note.vt-note-open::before { content: "\25BE\00A0"; }
-  .vt-legend-float .vt-legend-airlines { flex-wrap: nowrap; overflow-x: auto; gap: 6px; padding-bottom: 2px; scrollbar-width: none; }
-  .vt-legend-float .vt-legend-airlines::-webkit-scrollbar { display: none; }
-  .vt-legend-float .vt-satfinder-chip { min-height: 32px; padding: 5px 12px; font-size: 11.5px; flex: none; white-space: nowrap; }
+  .vt-legend-float .vt-legend-airlines { gap: 6px; padding-bottom: 2px; }
+  .vt-legend-float .vt-satfinder-chip { min-height: 32px; padding: 5px 10px; font-size: 11.5px; flex: none; max-width: 100%; white-space: nowrap; }
+  /* a watched plane's three buttons take a second line before they pass the card's edge */
+  .vt-legend-float .vt-satfinder-groups > span { flex-wrap: wrap; max-width: 100%; }
+  /* the overlay covering the map is named whole: on a second line while the Legend is closed, and in its own first section while it is open */
+  .vt-legend-float .vt-legend-fullcov-head { white-space: normal; text-align: left; line-height: 1.3; }
+  .vt-legend-float:has(.vt-legend-body) .vt-legend-fullcov-head { display: none; }
   /* the site-wide phone rule sets fields to 16 px (iPhone Safari zooms the page on a smaller one): the
      proportional face fits more of the placeholder in the card at that size */
   .vt-legend-float .vt-filter-input { min-height: 40px; font-family: var(--font-body); }
@@ -2547,6 +2561,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   display: inline-flex; align-items: center; gap: 5px;
   font-size: 11px; color: var(--text-secondary);
 }
+.vt-legend-item img, .vt-legend-chip i { flex: none; } /* the sample keeps its size beside a long label */
 .vt-legend-item img { display: inline-block; }
 .vt-legend-chip i { width: 9px; height: 9px; border-radius: 50%; display: inline-block; }
 .vt-legend-note { font-size: 9.5px; color: var(--text-tertiary); display: inline-flex; align-items: center; }
@@ -3234,14 +3249,12 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   padding: 4px 14px 10px 40px; font-size: 11.5px; color: var(--text-tertiary);
   line-height: 1.45;
 }
-/* GROUP_ROW_CAP progressive disclosure (BUILD ORDER 4 #2 panel-scale item):
-   only appears once a group exceeds the row cap — no-op on today's registry. */
-.vt-layer-showmore {
-  display: block; width: 100%; min-height: 44px; padding: 0 14px 0 40px;
+.vt-layer-openwall {
+  display: block; min-height: 44px; padding: 0;
   background: none; border: 0; text-align: left; cursor: pointer;
   color: var(--accent-bright); font-size: 11.5px; font-family: var(--font-mono);
 }
-.vt-layer-showmore:hover { color: var(--text-primary); }
+.vt-layer-openwall:hover { color: var(--text-primary); }
 .vt-layer-desc-src { display: block; margin-top: 3px; font-family: var(--font-mono); font-size: 10.5px; }
 
 /* REGION FAMILY row + REGION PICKER (2026-12-15, Mike: one row per
@@ -4662,7 +4675,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 .vt-field-note { flex-basis: 100%; font-size: 10px; line-height: 1.4; }
 
 /* what colours a line layer (submarine cables, pipelines): label and two pills on one row under the layer */
-.vt-line-colorby { display: flex; align-items: center; gap: 8px; padding: 2px 10px 8px 34px; }
+.vt-line-colorby { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 2px 10px 8px 34px; }
 .vt-line-colorby .vt-field-note { flex-basis: auto; font-size: 11px; color: var(--text-secondary); }
 .vt-line-colorby .vt-preset-pills { box-shadow: none; }
 .vt-line-colorby .vt-preset-pill { padding: 5px 10px; font-size: 0.72rem; }
@@ -4898,6 +4911,25 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   align-items: center; justify-content: center;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
 }
+/* the compass button is a stick for the thumb too: up and down tilts, sideways turns. Two small arrows say so;
+   held, the arrows stand clear of the thumb and the tilt is read beside it */
+[data-vt-nav-fab] { touch-action: none; -webkit-user-select: none; user-select: none; }
+.vt-nav-stick { position: absolute; inset: 0; pointer-events: none; }
+.vt-nav-stick::before, .vt-nav-stick::after {
+  content: ""; position: absolute; left: 50%; width: 5px; height: 5px; margin-left: -2.5px;
+  border: solid currentColor; border-width: 1.4px 0 0 1.4px; opacity: 0.6; transition: transform 140ms ease, opacity 140ms ease;
+}
+.vt-nav-stick::before { top: 5px; transform: rotate(45deg); }
+.vt-nav-stick::after { bottom: 5px; transform: rotate(225deg); }
+[data-vt-stick] { border-color: var(--flight-accent); }
+[data-vt-stick="tilt"] .vt-nav-stick::before { transform: translateY(-26px) rotate(45deg) scale(1.8); opacity: 1; }
+[data-vt-stick="tilt"] .vt-nav-stick::after { transform: translateY(26px) rotate(225deg) scale(1.8); opacity: 1; }
+.vt-nav-stick > span { display: none; position: absolute; right: 54px; top: 50%; transform: translateY(-50%); }
+[data-vt-stick="tilt"] .vt-nav-stick > span:not(:empty) {
+  display: block; padding: 5px 10px; border-radius: 8px; background: var(--flight-panel); border: 1px solid var(--flight-panel-border);
+  font: 500 14px/1.2 var(--font-body); font-variant-numeric: tabular-nums; color: var(--flight-ink);
+}
+@media (prefers-reduced-motion: reduce) { .vt-nav-stick::before, .vt-nav-stick::after { transition: none; } }
 /* the 2D / 3D view switch in its round form: the same button, in the same
    column, UNDER the north-lock button (bottom 44 = 96 - 44 - 8), so the two
    share the footprint the layers sheet already keeps clear for that button
@@ -5041,6 +5073,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   color: var(--flight-ink); font-family: var(--font-body);
 }
 .vt-map-page[data-vt-panel-open="true"] .vt-flight-profile { right: calc(var(--vt-layers-w, 320px) + 188px); }
+.vt-flight-profile[hidden] { display: none; }
 .vt-flight-profile-min { padding: 8px 12px; }
 .vt-flight-profile-top { display: flex; align-items: center; gap: 12px; min-width: 0; }
 .vt-flight-play {
@@ -5151,6 +5184,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 /* ── MOVABLE PANELS: grip / lock / mini chrome (layout memory, human
       2026-07-20 — every floating card & control drags, minimizes, locks,
       and remembers its spot; panelLayout lib owns persistence) ─────────── */
+.vt-icon-btn[data-vt-bar-tools].on { color: var(--accent); }
 .vt-lock-btn { opacity: 0.55; }
 .vt-lock-btn:hover { opacity: 0.95; }
 .vt-lock-btn.on { opacity: 1; color: var(--accent, #4d9fff); }
@@ -6514,6 +6548,8 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 /* the folded card is a ROW (its base rule comes before .vt-site-card's
    column, which used to win and stack the pill's buttons vertically) */
 .vt-site-card.vt-site-card-min { flex-direction: row; max-height: none; }
+/* the small box is as wide as what it says */
+.vt-site-card.vt-site-card-min:not(.vt-card-bar) { width: max-content; }
 /* the selection bar's text (desktop pill: the name alone) */
 .vt-site-card-restore .vt-bar-title { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
 .vt-card-showmap {

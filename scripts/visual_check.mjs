@@ -1549,7 +1549,7 @@ const readViewSwitch = (page) => page.evaluate(({ sel, rail }) => {
     proj, pref, vw: innerWidth, vh: innerHeight, coarse: matchMedia("(pointer: coarse)").matches, pageTop: pg ? r1(pg.top) : 0,
     pageLeft: pg ? r1(pg.left) : 0, yearBar: shown(document.querySelector(".vt-nuke-timebar")),
     analyst: root?.getAttribute("data-vt-analyst-open") === "true", tm: root?.getAttribute("data-vt-timescrub-open") === "true",
-    panel: root?.getAttribute("data-vt-panel-open") === "true", search: root?.getAttribute("data-vt-search-open") === "true" };
+    panelTop: document.querySelector(".vt-layer-panel")?.getBoundingClientRect().top ?? null, panel: root?.getAttribute("data-vt-panel-open") === "true", search: root?.getAttribute("data-vt-search-open") === "true" };
 }, { sel: VIEW_SWITCH, rail: RAIL_ANY });
 /** THE STRONGER PAIR for "the rail holds exactly the 2D/3D button": no rail button of any kind is on the page, and
  *  the switch is in the navigation cluster (in it where the cluster is drawn; in the north-lock button's column, right
@@ -1579,11 +1579,12 @@ async function viewSwitchChecks(page, { press = (loc) => loc.click({ timeout: 40
     const wantTop = s.tm ? 68 : 12;
     if (Math.abs(f.l - s.pageLeft - 12) > 0.5 || Math.abs(f.t - s.pageTop - wantTop) > 0.5) failures.push(`${s.tm ? "the Time Machine's" : "the analyst's"} sheet is up on a phone and the round switch sits at ${f.l - s.pageLeft},${f.t - s.pageTop} in the page, not in the top-left column at 12,${wantTop}`);
   }
-  // a phone's layers sheet (lead's review 2026-12-16): under the north-lock button the switch stood on the sheet's
-  // right column, where every row's on/off switch is. With the sheet open (and the search's own sheet shut) it takes
-  // the top-left column, on the strip of map the sheet leaves, under the search field
+  // a phone's layers sheet (lead's review 2026-12-16: the switch stood on the column where every row's on/off switch is;
+  // since 2026-12-30 the sheet comes up from the bottom over the lower half): the pair keeps its corner of the map that
+  // is left, one under the other, above the sheet and clear of it
   else if (s.vw < 640 && s.panel && !s.search) {
-    if (Math.abs(f.l - s.pageLeft - 12) > 0.5 || Math.abs(f.t - s.pageTop - 68) > 0.5) failures.push(`the layers sheet is open on a phone and the round switch sits at ${f.l - s.pageLeft},${f.t - s.pageTop} in the page, not in the top-left column at 12,68 (under the north-lock button it covers the sheet's switches)`);
+    const roof = s.panelTop;
+    if (Math.abs(f.r - s.fab.r) > 0.5 || f.t - s.fab.b < 0 || f.t - s.fab.b > 12 || !(f.b <= roof)) failures.push(`the layers sheet is open on a phone and the round switch (${f.l},${f.t} ${f.w}x${f.h}) is not right under the north-lock button and above the sheet (its top: ${roof})`);
   }
   // the year bar (nuclear tests, earthquake history) runs across a phone's page where the switch rests: it stands above the north-lock button
   else if (s.vw < 640 && s.yearBar) { if (Math.abs(f.r - s.fab.r) > 0.5 || s.fab.t - f.b < 0 || s.fab.t - f.b > 12) failures.push(`the year bar is up and the round switch (${f.l},${f.t} ${f.w}x${f.h}) is not right above the north-lock button (${JSON.stringify(s.fab)})`); }
@@ -8396,17 +8397,6 @@ async function main() {
           await btn.click().catch(() => {});
           await page.waitForTimeout(120);
         }
-        // GROUP_ROW_CAP progressive disclosure: rows past a group's cap sit
-        // behind a visible "+N more — show all" button by DESIGN — expand
-        // them all so "reachable" means what the UX means. (First crossed
-        // 2026-07-15: biomass made environmental 13 > cap 12, hiding the
-        // forest row from this check while the app was working correctly.)
-        for (let round = 0; round < 8; round++) {
-          const more = page.locator(".vt-layer-showmore").first();
-          if (!(await more.count())) break;
-          await more.click().catch(() => {});
-          await page.waitForTimeout(120);
-        }
         const layerIds = FIXTURES["/api/data/layers"].layers.map((l) => l.id);
         const selfSee = await page.evaluate((ids) => {
           const fails = [];
@@ -8417,6 +8407,11 @@ async function main() {
           if (panel.scrollHeight > panel.clientHeight + 4) {
             const oy = getComputedStyle(panel).overflowY;
             if (!/(auto|scroll)/.test(oy)) fails.push("self-see: panel overflows without internal scrolling");
+          }
+          // 2026-12-29 (owner): the X stood half off his phone and the list slid sideways
+          if (panel.scrollWidth > panel.clientWidth) {
+            const wide = [...panel.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > pr.right + 0.5).slice(0, 3).map((e) => `<${e.tagName.toLowerCase()} class='${String(e.className).slice(0, 30)}'>`);
+            fails.push(`self-see: the panel slides sideways by ${panel.scrollWidth - panel.clientWidth}px (${wide.join(", ")})`);
           }
           for (const id of ids) {
             const row = panel.querySelector(`[data-vt-layer="${id}"]`);
@@ -8671,7 +8666,7 @@ async function main() {
                 open: !!body, sideways: body ? body.scrollWidth - body.clientWidth : 0, minFont, smallText, notes,
                 grip: (() => { const g = f.querySelector(".vt-legend-float-bar"); return g ? getComputedStyle(g).display : "none"; })(),
                 field: fcs ? { bg: fcs.backgroundColor, font: parseFloat(fcs.fontSize), h: Math.round(field.getBoundingClientRect().height) } : null,
-                airH: air ? Math.round(air.getBoundingClientRect().height) : null, chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
+                airCut: air ? [...air.querySelectorAll("button")].filter((b) => { const q = b.getBoundingClientRect(), a = air.getBoundingClientRect(); return q.left < a.left - 0.5 || q.right > a.right + 0.5 || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.textContent) : [], chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
             });
             let lg = await read();
             if (!lg || !lg.open) fail("the legend is not open after the parity step");
@@ -8691,7 +8686,7 @@ async function main() {
                 if (lg.field.font < 16) fail(`the Find plane field is ${lg.field.font}px: iPhone Safari zooms the page on focus under 16px`);
               }
               if (lg.chipH != null && lg.chipH < 32) fail(`an airline chip is ${lg.chipH}px tall (32px tap floor)`);
-              if (lg.airH != null && lg.airH > 44) fail(`the airline filter wraps to ${lg.airH}px instead of one sideways-scrolling row`);
+              if (lg.airCut.length) fail(`airline names cut off or reached only by sliding sideways: ${lg.airCut.join(", ")}`); // 2026-12-29, owner: every name whole
               // a cut note opens on tap and closes on the next
               if (longNote) {
                 const note = page.locator("[data-vt-legend-float] .vt-legend-note.vt-note-long").first();
@@ -8743,21 +8738,8 @@ async function main() {
       const SWITCH_READ_MS = 1500;
       const clickSwitchVerified = async (id, wantChecked) => {
         const sw = page.locator(`[data-vt-layer="${id}"] [role="switch"]`).first();
-        // DRIVER (2026-12-16, no assertion changed): a layer that is ON is listed under "On now", which shows 12
-        // rows and a "+N more — show all" control (#2083). A row behind that control is not in the DOM; press the
-        // control, as a person would, instead of waiting 30 s on every read of a row that cannot appear (measured:
-        // about 14 minutes per layer in the cost-budget battery, which turns 20 layers on).
-        const reveal = async () => {
-          for (let r = 0; r < 8; r++) {
-            if (await page.locator(`[data-vt-layer="${id}"]`).count()) return;
-            const more = page.locator(".vt-layer-showmore").first();
-            if (!(await more.count())) return;
-            await more.click({ timeout: 2000 }).catch(() => {});
-            await page.waitForTimeout(80);
-          }
-        };
+        // every layer of an open group, and every layer that is on, has its row in the page (2026-12-29)
         for (let attempt = 0; attempt < 3; attempt++) {
-          await reveal();
           // every read of the row is BOUNDED (SWITCH_READ_MS): a row that is not in the page costs that long, never
           // Playwright's 30 s default, so a panel change that hides rows shows up as a failed toggle in seconds
           const cur = await sw.getAttribute("aria-checked", { timeout: SWITCH_READ_MS }).catch(() => null);
@@ -9321,8 +9303,8 @@ async function main() {
 
   // ── LAYER-SCALE SYNTHETIC HARNESS (BUILD ORDER 4 #2, GIP Part 4 UI
   // SCALABILITY): datamap.tsx now reads registry-native `group`/`costTier`
-  // and caps each open panel group at GROUP_ROW_CAP (12) rows behind a
-  // "show all" control, with any group not explicitly opened-by-default
+  // and lists every layer of an open group (owner, 2026-12-29: "just show
+  // all, all the time"), with any group not explicitly opened-by-default
   // starting collapsed. This battery generates 50/100/200-layer synthetic
   // registries (round-robin across a mix of real + brand-new group ids and
   // all three cost tiers) via a per-context route override — the shared
@@ -9382,19 +9364,14 @@ async function main() {
         return { rows: panel ? panel.querySelectorAll("[data-vt-layer]").length : -1,
                  totalNodes: panel ? panel.querySelectorAll("*").length : -1 };
       });
-      // expand every group (as the existing self-see battery does) and use
-      // "show all" on each capped group — the real worst case a user causes,
-      // not a hypothetical one — then re-measure.
+      // no control may hide rows: "+N more" is gone, at any registry size
+      const moreButtons = await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel button")].filter((b) => /\bmore\b.*show all/i.test(b.textContent || "")).length);
+      // expand every group (as the existing self-see battery does) — the real
+      // worst case a user causes, not a hypothetical one — then re-measure.
       for (let round = 0; round < SCALE_GROUPS.length + 2; round++) {
         const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
         if (!(await btn.count())) break;
         await btn.click().catch(() => {});
-        await page.waitForTimeout(80);
-      }
-      for (let round = 0; round < SCALE_GROUPS.length + 2; round++) {
-        const more = page.locator(".vt-layer-showmore").first();
-        if (!(await more.count())) break;
-        await more.click().catch(() => {});
         await page.waitForTimeout(80);
       }
       const expandedAllDom = await page.evaluate(() => {
@@ -9411,7 +9388,8 @@ async function main() {
       // scale, not the cost-badge (that's exercised below with the real
       // fixture's genuinely wired layers, where toggling isn't blocked).
       scaleResults.push({ n, tti, openMs, defaultRows: defaultDom.rows, defaultTotalNodes: defaultDom.totalNodes,
-                          expandedAllRows: expandedAllDom });
+                          expandedAllRows: expandedAllDom, moreButtons,
+                          openGroupRows: syntheticLayers(n).filter((l) => l.group === "base" || l.group === "live").length });
       if (n === 200) await page.screenshot({ path: path.join(OUT, "data-scale-200.png") });
       await ctx.close();
     }
@@ -9419,18 +9397,19 @@ async function main() {
     for (const r of scaleResults) {
       console.log(`  n=${r.n}: tti=${r.tti}ms panelOpen=${r.openMs}ms defaultRows=${r.defaultRows} defaultDomNodes=${r.defaultTotalNodes} expandedAllRows=${r.expandedAllRows}`);
     }
-    // BUDGET ASSERTIONS: the default-open view must stay bounded regardless
-    // of total registry size (proves collapse-by-default + GROUP_ROW_CAP
-    // actually hold the DOM down, not just today's small registry), "show
-    // all" must still reach every synthetic layer (self-see holds at scale,
+    // BUDGET ASSERTIONS: the default-open view must hold exactly the rows of
+    // the two groups that start open, every one of them (collapse-by-default
+    // holds the DOM down, and no row hides behind a control), opening every
+    // group must reach every synthetic layer (self-see holds at scale,
     // not just for the 21-layer fixture), and TTI must not regress past the
     // existing 3000ms map-page gate used elsewhere in this file.
     const scaleFailures = [];
     for (const r of scaleResults) {
       if (r.tti == null) scaleFailures.push(`scale n=${r.n}: TTI never settled`);
       else if (r.tti > 3000) scaleFailures.push(`scale n=${r.n}: TTI ${r.tti}ms > 3000ms map-page gate at synthetic scale`);
-      if (r.defaultRows > 30) scaleFailures.push(`scale n=${r.n}: default-open panel rendered ${r.defaultRows} rows > 30 budget — collapse-by-default/GROUP_ROW_CAP not holding`);
-      if (r.expandedAllRows !== r.n) scaleFailures.push(`scale n=${r.n}: "show all" only reached ${r.expandedAllRows}/${r.n} layers — self-see broken at scale`);
+      if (r.defaultRows !== r.openGroupRows) scaleFailures.push(`scale n=${r.n}: default-open panel rendered ${r.defaultRows} rows, expected the ${r.openGroupRows} of Live tracking and Base — collapse-by-default not holding, or rows hidden`);
+      if (r.moreButtons) scaleFailures.push(`scale n=${r.n}: ${r.moreButtons} "more, show all" button(s) hide rows`);
+      if (r.expandedAllRows !== r.n) scaleFailures.push(`scale n=${r.n}: every group open only reached ${r.expandedAllRows}/${r.n} layers — self-see broken at scale`);
     }
     results.push({ page: "data-scale", width: 1440, label: "layer-scale", screenshot: path.join(OUT, "data-scale-200.png"),
                    tti: null, perf: {}, failures: scaleFailures, warnings: [], info: { scaleResults } });
@@ -17499,9 +17478,9 @@ async function main() {
   //     anything else, and stay inside the card and the window at every width;
   //   - the flight log is a section of full-width rows: the newest 5, "Show all 9 flights" expands in place,
   //     a row replays that flight (a track read for its range) and, on a phone, folds the card to its bar;
-  //   - "Show on map" and ✕ fold the card to the selection bar (bottom of the map on a phone, with the live
-  //     numbers); the plane stays selected after a pan to the other side of the world; the bar reopens the
-  //     card; only "Clear selection" removes it.
+  //   - "Show on map" (or the half card's arrow down) folds the card to the selection bar (bottom of the map on a
+  //     phone, with the live numbers); the plane stays selected after a pan to the other side of the world; the bar
+  //     reopens the card; ✕, on the card or the bar, ends the selection in one press.
   // `--page detailcard` runs this battery alone.
   if (!only || only === "data" || only === "detailcard") {
     const dcFailures = [];
@@ -17981,17 +17960,24 @@ async function main() {
         await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {});
         await page.waitForTimeout(400);
         if (!(await page.locator('.vt-site-card[role="dialog"]:not(.vt-site-card-min) [data-vt-flight-log]').count())) fail(`@${tag}: tapping the bar did not reopen the card`);
-        // ✕ closes the card, never the selection
-        await page.click('.vt-site-card:not(.vt-site-card-min) [aria-label="Close details"]', { timeout: 3000 }).catch(() => {});
-        await page.waitForTimeout(400);
-        bar = await readBar();
-        if (!bar || !/N685GD/.test(bar.title)) fail(`@${tag}: ✕ dropped the selection (no bar for N685GD after closing the card)`);
-        const trackOn = await page.evaluate(() => !!window.__vtMap.getLayer("flight-track-3d"));
-        if (!trackOn) fail(`@${tag}: after ✕ the plane's track is no longer drawn`);
-        // only "Clear selection" ends it
-        await page.click("[data-vt-clear-selection]", { timeout: 3000 }).catch(() => {});
-        await page.waitForTimeout(400);
-        if (await page.locator('.vt-site-card[role="dialog"]').count()) fail(`@${tag}: "Clear selection" left a card or bar on screen`);
+        // SHRINK is its own button; then ✕ on the CARD ends it all in one press (owner 2026-12-29: "it still shows
+        // like a separate card afterwards"): no bar, no altitude chart, no track, and nothing comes back by itself
+        if (await page.locator("[data-vt-card-handle]").count()) {
+          await page.click("[data-vt-card-fold]", { timeout: 3000 }).catch(() => fail(`@${tag}: the half card has no way to shrink it`));
+          await page.waitForTimeout(400);
+          bar = await readBar();
+          if (!bar || !/N685GD/.test(bar.title)) fail(`@${tag}: shrinking the card dropped the selection`);
+          await page.click("[data-vt-bar-open]", { timeout: 3000 }).catch(() => {});
+          await page.waitForTimeout(400);
+        }
+        await page.click('.vt-site-card:not(.vt-site-card-min) [aria-label="Close details"]', { timeout: 3000 }).catch(() => fail(`@${tag}: no ✕ on the card`));
+        for (const ms of [400, 3000]) {
+          await page.waitForTimeout(ms);
+          const left = await page.evaluate(() => [...document.querySelectorAll('.vt-map-page .vt-site-card[role="dialog"], .vt-map-page [data-vt-flight-profile], .vt-map-page [data-vt-sel-arrow]')].map((e) => e.className));
+          if (left.length) fail(`@${tag}: ${ms} ms after ✕ still on screen: ${left.join(", ")}`);
+          if (await page.evaluate(() => !!window.__vtMap.getSource("trail"))) fail(`@${tag}: ${ms} ms after ✕ a trail is still drawn`);
+        }
+        await page.screenshot({ path: path.join(OUT, `data-detailcard-closed-${tag}.png`) }).catch(() => {});
         for (const e of errs) fail(`@${tag}: pageerror: ` + e);
       } catch (e) {
         fail(`@${tag}: ${e.message}`);
@@ -18911,6 +18897,388 @@ async function main() {
     }
     console.log("\n[TAP PICK] " + JSON.stringify(tkInfo) + (tkFailures.length ? "\n  ✗ " + tkFailures.join("\n  ✗ ") : ""));
     results.push({ page: "data-tappick", width: 412, label: "tap pick", screenshot: path.join(OUT, "data-tappick-412.png"), tti: null, perf: {}, failures: tkFailures, warnings: [], info: { tappick: tkInfo } });
+  }
+
+  // ── TILT BY HAND battery (2026-12-29) ── owner, on his phone: "it's sort of hard to move like up and down, as in like
+  // your tilt". Real touch points on phone sizes: two fingers tilt however they lie, a pinch, a twist and a one-finger
+  // pan stay what they were, and the compass button tilts under one thumb. `--page tilt` runs this battery alone.
+  if (!only || only === "data" || only === "tilt") {
+    const tlFailures = [], tlInfo = {};
+    PAGE_FIXTURES = {};
+    for (const [w, h] of process.env.VT_TILT_SIZE ? [process.env.VT_TILT_SIZE.split("x").map(Number)] : [[412, 915], [360, 780], [780, 360]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+      const page = await ctx.newPage();
+      const fail = (m) => tlFailures.push(`${w}x${h}: ${m}`);
+      const info = (tlInfo[`${w}x${h}`] = {});
+      page.on("pageerror", (e) => fail("pageerror: " + e.message));
+      try {
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+        await page.addInitScript(() => {
+          sessionStorage.setItem("vt-gov-off", "1"); localStorage.setItem("vt-map-globe", "1");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["borders", "aircraft"], camera: { lng: -90, lat: 35, zoom: 9, bearing: 0, pitch: 0 } }));
+        });
+        await page.route("**/api/data/aircraft/global**", async (route) => {
+          try { const res = await route.fetch(), body = await res.json(); body.rows = [["a1b2c3", -88, 30.2, 35000, 450, 90, "RPL123", "B738", body.at, "A3", 0, "N123RP", "adsblol"]]; body.count = 1; await route.fulfill({ response: res, json: body }); }
+          catch { await route.abort().catch(() => {}); }
+        });
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 60000 });
+        await page.waitForFunction(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton"), null, { timeout: 60000 });
+        await page.waitForTimeout(2500);
+        const cdp = await ctx.newCDPSession(page);
+        const send = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+        const cx = Math.round(w / 2), cy = Math.round(h / 2);
+        const view = () => page.evaluate(() => { const m = window.__vtMap, c = m.getCenter(); return { pitch: m.getPitch(), zoom: m.getZoom(), bearing: m.getBearing(), lng: c.lng, lat: c.lat }; });
+        // at rest = three frames drawn with the view unmoved, however slow the machine draws them
+        const settle = async () => { let was = "", same = 0; for (let i = 0; i < 40 && same < 3; i++) { const v = JSON.stringify(await view()); same = v === was ? same + 1 : 0; was = v; await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); await page.waitForTimeout(60); } };
+        const reset = async (pitch = 0) => { await page.evaluate((pitch) => { const m = window.__vtMap; m.stop(); m.jumpTo({ center: [-90, 35], zoom: 9, bearing: 0, pitch }); }, pitch); await page.waitForTimeout(350); };
+        /** fingers from their places by (dx, dy) each; `late` = the first goes this far alone before the second lands */
+        const hand = async (from, by, { late = 0, n = 12 } = {}) => {
+          let a = from[0];
+          await send("touchStart", [a]);
+          if (late) for (let i = 1; i <= 3; i++) { a = [from[0][0], from[0][1] + (late * i) / 3]; await send("touchMove", [a]); await page.waitForTimeout(16); }
+          const at0 = [a, ...from.slice(1)];
+          if (from.length > 1) await send("touchStart", at0);
+          for (let i = 1; i <= n; i++) { await send("touchMove", at0.map(([x, y], k) => [x + (by[k][0] * i) / n, y + (by[k][1] * i) / n])); await page.waitForTimeout(16); }
+          await send("touchEnd", []);
+          await settle();
+          return view();
+        };
+        const up = -Math.min(90, h / 5);
+        const TILTS = [
+          ["side by side", [[cx - 50, cy], [cx + 50, cy]], [[0, up], [0, up]]],
+          ["at a slant", [[cx - 40, cy + 60], [cx + 35, cy - 40]], [[0, up], [0, up]]],
+          ["one above the other", [[cx, cy + 60], [cx + 12, cy - 45]], [[0, up], [0, up]]],
+          ["a lazy thumb", [[cx - 40, cy + 60], [cx + 35, cy - 40]], [[4, up * 0.6], [10, up]]],
+          ["the first finger already moving", [[cx - 45, cy + 40], [cx + 40, cy]], [[0, up], [0, up]], { late: -14 }],
+        ];
+        for (const [name, from, by, o] of TILTS) {
+          await reset();
+          const v = await hand(from, by, o); info[name] = Math.round(v.pitch);
+          if (v.pitch < 20) fail(`two fingers ${name}: tilted ${v.pitch.toFixed(1)} degrees`);
+          if (Math.abs(v.zoom - 9) > 0.03) fail(`two fingers ${name}: zoomed by ${(v.zoom - 9).toFixed(2)}`);
+          if (Math.abs(v.bearing) > 0.5) fail(`two fingers ${name}: turned ${v.bearing.toFixed(1)} degrees`);
+        }
+        await reset(50);
+        { const v = await hand([[cx - 40, cy + 20], [cx + 35, cy - 60]], [[0, 70], [0, 70]]); info.down = Math.round(v.pitch); if (v.pitch > 25) fail(`two fingers down leave the view tilted ${v.pitch.toFixed(1)}`); }
+        // what must stay as it was
+        await reset(30);
+        { const v = await hand([[cx - 40, cy + 40], [cx + 40, cy - 40]], [[-40, 40], [40, -40]]); info.pinch = +(v.zoom - 9).toFixed(2); if (v.zoom < 9.6 || Math.abs(v.pitch - 30) > 0.5) fail(`a pinch: zoom ${v.zoom.toFixed(2)}, tilt ${v.pitch.toFixed(1)}`); }
+        await reset(30);
+        { const v = await hand([[cx - 70, cy], [cx + 70, cy]], [[0, 60], [0, -60]]); info.twist = Math.round(v.bearing); if (Math.abs(v.bearing) < 15 || Math.abs(v.pitch - 30) > 0.5) fail(`a twist: turned ${v.bearing.toFixed(1)}, tilt ${v.pitch.toFixed(1)}`); }
+        await reset(30);
+        { const v = await hand([[cx, cy]], [[-60, 40]]); info.pan = +(v.lng + 90).toFixed(3); if (Math.hypot(v.lng + 90, v.lat - 35) < 0.05 || Math.abs(v.pitch - 30) > 0.1 || Math.abs(v.zoom - 9) > 0.01) fail(`one finger: ${JSON.stringify(v)}`); }
+        await reset(30);
+        { const v = await hand([[cx - 30, cy + 60], [cx + 35, cy - 40]], [[-6, -14], [30, -60]]); info.sloppyPinch = [+(v.zoom - 9).toFixed(2), Math.round(v.pitch)]; if (v.zoom < 9.2 || Math.abs(v.pitch - 30) > 0.5) fail(`a pinch that drifts up: zoom ${v.zoom.toFixed(2)}, tilt ${v.pitch.toFixed(1)}`); }
+        // a followed plane: the same hands, and the plane stays where it is on the screen
+        {
+          await page.evaluate(() => { const m = window.__vtMap; m.stop(); m.jumpTo({ center: [-90, 29.8], zoom: 5, bearing: 0, pitch: 0 }); });
+          await page.waitForTimeout(2500);
+          const q = await page.evaluate(() => { const m = window.__vtMap, p = m.project([-88, 30.2]), r = m.getCanvas().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; });
+          await page.touchscreen.tap(q.x, q.y);
+          await page.waitForSelector(".vt-site-card", { timeout: 10000 }).catch(() => {});
+          await page.waitForTimeout(1500);
+          if (await page.locator(".vt-site-card-min").count()) await page.locator("[data-vt-bar-open]").first().click({ timeout: 2000 }).catch(() => {});
+          if (!(await page.waitForSelector("[data-vt-flight-follow]", { timeout: 8000 }).catch(() => null))) fail("the fixture plane opened no card");
+          else {
+            await page.waitForTimeout(1500);
+            await page.locator("[data-vt-flight-follow]").first().click({ timeout: 4000 }).catch(() => fail("Follow could not be pressed"));
+            await page.waitForTimeout(2500);
+            await page.locator("[data-vt-card-fold]").first().click({ timeout: 1500 }).catch(() => {});
+            await page.waitForTimeout(1500);
+            const v0 = await view(), midY = Math.round(h * 0.38);
+            let v = await hand([[cx - 40, midY + 50], [cx + 35, midY - 40]], [[0, v0.pitch > 40 ? 70 : -70], [0, v0.pitch > 40 ? 70 : -70]]); await page.waitForTimeout(500); v = await view();
+            info.follow = { from: Math.round(v0.pitch), to: Math.round(v.pitch) };
+            if (Math.abs(v.pitch - v0.pitch) < 15) fail(`following, two fingers at a slant: tilt ${v0.pitch.toFixed(1)} to ${v.pitch.toFixed(1)}`);
+            v = await hand([[cx - 40, midY + 40], [cx + 40, midY - 40]], [[-35, 35], [35, -35]]); await page.waitForTimeout(500); const v2 = await view();
+            info.follow.zoom = +(v2.zoom - v0.zoom).toFixed(2);
+            if (v2.zoom - v0.zoom < 0.3) fail(`following, a pinch: zoom by ${(v2.zoom - v0.zoom).toFixed(2)}`);
+            await page.screenshot({ path: path.join(OUT, `data-tilt-follow-${w}.png`) });
+            await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+          }
+        }
+        // the compass button under a thumb
+        const b = await page.locator("[data-vt-nav-fab]").boundingBox();
+        if (!b) fail("no compass button");
+        else {
+          const at = [b.x + b.width / 2, b.y + b.height / 2];
+          await reset();
+          await send("touchStart", [at]);
+          for (let i = 1; i <= 12; i++) { await send("touchMove", [[at[0] + i * 0.8, at[1] - (Math.min(100, at[1] - 10) * i) / 12]]); await page.waitForTimeout(16); }
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: path.join(OUT, `data-tilt-thumb-${w}.png`) });
+          await send("touchEnd", []); await settle();
+          let v = await view(); info.thumbUp = Math.round(v.pitch);
+          if (v.pitch < 35 || Math.abs(v.bearing) > 0.5) fail(`thumb up on the compass: tilt ${v.pitch.toFixed(1)}, turned ${v.bearing.toFixed(1)}`);
+          v = await hand([at], [[0, Math.min(80, h - at[1] - 4)]]); info.thumbDown = Math.round(v.pitch);
+          if (v.pitch > info.thumbUp - 15) fail(`thumb down on the compass: tilt ${v.pitch.toFixed(1)}`);
+          v = await hand([at], [[-80, 6]]); info.thumbSide = Math.round(v.bearing);
+          if (Math.abs(v.bearing) < 25) fail(`thumb sideways on the compass: turned ${v.bearing.toFixed(1)}`);
+          await page.touchscreen.tap(...at); await page.waitForTimeout(300); await settle(); v = await view();
+          if (Math.abs(v.bearing) > 1) fail(`a tap on the compass no longer faces north: ${v.bearing.toFixed(1)}`);
+          // in space the same stick goes over the body: the picture changes, and the view stays in space
+          if (w === 412) {
+            await page.evaluate(() => { const m = window.__vtMap; m.jumpTo({ zoom: m.getMinZoom() }); });
+            await page.mouse.move(cx, cy);
+            for (let i = 0; i < 40 && !(await page.evaluate(() => !!window.__vtSpace)); i++) { await page.mouse.wheel(0, 500); await page.waitForTimeout(150); }
+            await page.waitForTimeout(2500);
+            const sb = await page.locator("[data-vt-nav-fab]").boundingBox().catch(() => null);
+            if (!sb) info.space = "no compass here";
+            else {
+              const eye = () => page.evaluate(() => JSON.stringify(window.__vtSpace?.getStats?.() ?? null));
+              const clip = { x: 0, y: 70, width: w, height: h - 260 };
+              const a = await page.screenshot({ clip }); await page.waitForTimeout(300); const still = await page.screenshot({ clip });
+              await hand([[sb.x + 22, sb.y + 22]], [[2, -80]]); await page.waitForTimeout(700);
+              const c = await page.screenshot({ clip }); info.space = { still: a.equals(still), moved: !c.equals(still), stats: (await eye())?.slice(0, 200) };
+              await page.screenshot({ path: path.join(OUT, "data-tilt-space-412.png") });
+              if (c.equals(still)) fail("thumb up on the compass does nothing in space");
+              if (!(await page.evaluate(() => !!window.__vtSpace))) fail("the stick left space");
+            }
+          }
+        }
+      } catch (e) { fail("harness: " + String(e.message || e).split("\n")[0]); }
+      console.log("tilt", `${w}x${h}`, JSON.stringify(info));
+      await ctx.close();
+    }
+    // at a site on the Moon and on Mars: two fingers at a slant and the stick lean the view
+    for (const site of (process.env.VT_TILT_SITES ?? (process.env.VT_TILT_SIZE ? "" : "apollo11,curiosity")).split(",").filter(Boolean)) {
+      const w = 412, h = 915, ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }), page = await ctx.newPage();
+      const fail = (m) => tlFailures.push(`${site}: ${m}`);
+      page.on("pageerror", (e) => fail("pageerror: " + e.message));
+      try {
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+        await page.addInitScript(() => { sessionStorage.setItem("vt-gov-off", "1"); localStorage.setItem("vt-map-globe", "1"); localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: [], camera: { lng: -90, lat: 35, zoom: 2, bearing: 0, pitch: 0 } })); });
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 60000 });
+        await page.waitForFunction(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton"), null, { timeout: 60000 });
+        await page.waitForTimeout(1500);
+        await page.evaluate(() => { const m = window.__vtMap; m.jumpTo({ zoom: m.getMinZoom() }); });
+        await page.mouse.move(w / 2, h / 2);
+        for (let i = 0; i < 40 && !(await page.evaluate(() => !!window.__vtSpace)); i++) { await page.mouse.wheel(0, 500); await page.waitForTimeout(150); }
+        await page.evaluate((s) => window.__vtSpace.flyToSite(s), site); await page.waitForTimeout(14000);
+        await page.locator('[aria-label="Close details"]').first().click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(2500);
+        const cdp = await ctx.newCDPSession(page), send = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+        const hand = async (from, by, n = 12) => { await send("touchStart", [from[0]]); if (from[1]) await send("touchStart", from); for (let i = 1; i <= n; i++) { await send("touchMove", from.map(([x, y], k) => [x + (by[k][0] * i) / n, y + (by[k][1] * i) / n])); await page.waitForTimeout(16); } await send("touchEnd", []); await page.waitForTimeout(1500); };
+        const look = () => page.screenshot({ clip: { x: 0, y: 70, width: w, height: 560 } }), keep = (n) => page.screenshot({ path: path.join(OUT, `data-tilt-${site}-${n}-412.png`) });
+        const a = await look(); await keep("before");
+        await hand([[166, 500], [241, 410]], [[0, 90], [0, 90]]); const b1 = await look(); await keep("fingers");
+        const f = await page.locator("[data-vt-nav-fab]").boundingBox().catch(() => null);
+        if (f) await hand([[f.x + 22, f.y + 22]], [[2, -90]]);
+        const c = await look(); await keep("stick");
+        tlInfo[site] = { fingers: !a.equals(b1), stick: f ? !b1.equals(c) : "no compass button here" };
+        if (a.equals(b1)) fail("two fingers at a slant do nothing");
+        if (f && b1.equals(c)) fail("the stick does nothing");
+      } catch (e) { fail("harness: " + String(e.message || e).split("\n")[0]); }
+      await ctx.close();
+    }
+    console.log("\n[TILT] " + JSON.stringify(tlInfo) + (tlFailures.length ? "\n  ✗ " + tlFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-tilt", width: 412, label: "tilt by hand", screenshot: path.join(OUT, "data-tilt-thumb-412.png"),
+                   tti: null, perf: {}, failures: tlFailures, warnings: [], info: { tilt: tlInfo } });
+  }
+
+  // ── ANY CARD, ONE PRESS (owner 2026-12-29: "Or like the boats. Or like the sats. … it's any of the cards that when you
+  // click on anything and it gives you the details"). A plane, a ship, a satellite, a place on the ground and a landing
+  // site on the Moon, at a phone's and a computer's size: shrink leaves the one bar and nothing beside it (the altitude
+  // chart and the satellite's camera buttons come on their own button), and ✕ leaves nothing at all.
+  // `--page cardclose` runs this battery alone.
+  if (!only || only === "data" || only === "cardclose") {
+    const ccFailures = [], ccInfo = {};
+    const reg = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
+    if (!reg.layers.some((l) => l.id === "orbital_sats")) reg.layers.push({ id: "orbital_sats", name: "Satellites", kind: "raw", status: "live", group: "live", costTier: "heavy", source: "CelesTrak GP (fixture sample)", description: "Satellites." });
+    for (const l of reg.layers) if (l.id === "vessels") l.status = "live";
+    PAGE_FIXTURES = { "/api/data/layers": reg };
+    const num = (v) => (v == null || v === "" || !Number.isFinite(Number(v)) ? null : Number(v));
+    const gp = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "gp_sample.json"), "utf8")).records.filter((o) => num(o.NORAD_CAT_ID) != null)
+      .map((o) => ({ noradId: num(o.NORAD_CAT_ID), name: o.OBJECT_NAME ?? null, epoch: o.EPOCH ?? null, inclination: num(o.INCLINATION), raan: num(o.RA_OF_ASC_NODE), ecc: num(o.ECCENTRICITY),
+                     argp: num(o.ARG_OF_PERICENTER), meanAnomaly: num(o.MEAN_ANOMALY), meanMotion: num(o.MEAN_MOTION), bstar: num(o.BSTAR) }));
+    for (const [w, h] of [[412, 915], [360, 780], [780, 360], [820, 1180], [1280, 551], [1440, 900]]) {
+      const touch = w < 1000 && !(w === 820);
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch });
+      const page = await ctx.newPage();
+      const fail = (m) => ccFailures.push(`${w}x${h}: ${m}`);
+      const info = (ccInfo[`${w}x${h}`] = {});
+      page.on("pageerror", (e) => fail("pageerror: " + e.message));
+      try {
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+        const ok = (route, body) => route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify(body) }).catch(() => {});
+        await page.route("**/api/data/vessels**", (route) => (new URL(route.request().url()).pathname !== "/api/data/vessels" ? route.fallback() : ok(route, { enabled: true, time: String(Date.now()), count: 1,
+          vessels: [{ mmsi: 366123456, name: "GULF VOYAGER", lat: 28.5, lon: -90.2, cog: 56, sog: 11.2, shiptype: 70, destination: "HOUSTON" }] })));
+        await page.route("**/api/data/aircraft/global**", async (route) => {
+          try { const res = await route.fetch(), body = await res.json(); body.rows = [["a1b2c3", -88, 30.2, 35000, 450, 90, "RPL123", "B738", body.at, "A3", 0, "N123RP", "adsblol"]]; body.count = 1; await route.fulfill({ response: res, json: body }); }
+          catch { await route.abort().catch(() => {}); }
+        });
+        await page.route("**/api/data/track/**", (route) => {
+          const [, , , , kind, id] = new URL(route.request().url()).pathname.split("/"), now = Math.floor(Date.now() / 1000);
+          const pts = kind === "aircraft" ? Array.from({ length: 40 }, (_, i) => ({ t: now - 3600 + i * 90, la: 30.2, lo: -92 + i * 0.1, al: 10000 })) : Array.from({ length: 30 }, (_, i) => ({ t: now - 7200 + i * 240, la: 28.2 + i * 0.01, lo: -90.8 + i * 0.02 }));
+          return ok(route, { kind, id, points: pts, count: pts.length });
+        });
+        await page.route(/\/api\/data\/superfund/, async (route) => {
+          try { const res = await route.fetch(), d = await res.json(); d.sites = [{ ...d.sites[0], name: "Lone site", lon: -92, lat: 31, epa_id: "FXT0" }]; await route.fulfill({ response: res, json: d }); } catch { await route.abort().catch(() => {}); }
+        });
+        await page.addInitScript((recs) => {
+          sessionStorage.setItem("vt-gov-off", "1"); localStorage.setItem("vt-map-globe", "1"); window.__vtOrbitalGpFixture = recs;
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["aircraft", "orbital_sats", "vessels", "superfund"], camera: { lng: -90, lat: 29.8, zoom: 5, bearing: 0, pitch: 0 } }));
+        }, gp);
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 60000 });
+        await page.waitForFunction(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton") && !!window.__vtMap.getLayer("superfund-pts"), null, { timeout: 60000 });
+        await page.waitForTimeout(3500);
+        // every box that is about the picked thing, as the reader sees it
+        const boxes = () => page.evaluate(() => [...document.querySelectorAll('.vt-map-page .vt-site-card, .vt-map-page .vt-flight-profile, .vt-map-page .vt-sat-tools')]
+          .filter((e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 1 && r.height > 1 && c.display !== "none" && c.visibility !== "hidden"; })
+          .map((e) => (e.matches(".vt-site-card-min") ? "bar" : e.matches(".vt-site-card") ? "card" : e.matches(".vt-flight-profile") ? "chart" : "tools")).sort().join("+"));
+        const press = async (sel) => { await page.locator(sel).first().click({ timeout: 5000 }); await page.waitForTimeout(500); };
+        const home = async () => { await page.evaluate(() => { const m = window.__vtMap; m.stop(); m.setPadding({ top: 0, right: 0, bottom: 0, left: 0 }); m.jumpTo({ center: [-90, 29.8], zoom: 5, pitch: 0, bearing: 0 }); }); await page.waitForTimeout(1500); };
+        const tapAt = async (lng, lat) => {
+          await home();
+          const p = await page.evaluate(([lng, lat]) => { const m = window.__vtMap, q = m.project([lng, lat]), r = m.getCanvas().getBoundingClientRect(); return { x: r.left + q.x, y: r.top + q.y }; }, [lng, lat]);
+          if (touch) await page.touchscreen.tap(p.x, p.y); else await page.mouse.click(p.x, p.y);
+        };
+        const search = async (q) => {
+          const box = page.locator("[data-vt-map-search] input").first();
+          await box.click({ timeout: 5000 }); await box.fill(q); await page.waitForTimeout(1500); await box.press("Enter");
+        };
+        const KINDS = [
+          ["plane", () => tapAt(-88, 30.2)], ["ship", () => tapAt(-90.2, 28.5)], ["place", () => tapAt(-92, 31)], ["satellite", () => search("ISS")],
+          ["moon site", async () => {
+            await page.evaluate(() => { const m = window.__vtMap; m.jumpTo({ zoom: m.getMinZoom() }); });
+            const c = await page.evaluate(() => { const r = window.__vtMap.getCanvas().getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; });
+            await page.mouse.move(c.x, c.y);
+            for (let i = 0; i < 40 && !(await page.evaluate(() => !!window.__vtSpace)); i++) { await page.mouse.wheel(0, 500); await page.waitForTimeout(150); }
+            await page.evaluate(() => window.__vtSpace?.flyToSite("apollo11"));
+          }],
+        ];
+        for (const [name, open] of KINDS) {
+          try {
+            const seen = (info[name] = {});
+            const opened = async () => { await open(); await page.waitForSelector(".vt-site-card", { timeout: 15000 }); await page.waitForTimeout(1200); };
+            await opened();
+            seen.open = await boxes();
+            if (await page.locator(".vt-site-card-min").count()) await press("[data-vt-bar-open]");
+            await page.screenshot({ path: path.join(OUT, `data-cardclose-${name.replace(" ", "-")}-open-${w}.png`) });
+            await press('[data-vt-card-fold], [aria-label="Minimize details"]');
+            seen.shrunk = await boxes();
+            if (seen.shrunk !== "bar") fail(`${name}: shrunk, the page shows ${seen.shrunk || "nothing"}`);
+            await page.screenshot({ path: path.join(OUT, `data-cardclose-${name.replace(" ", "-")}-shrunk-${w}.png`) });
+            if (await page.locator("[data-vt-bar-tools]").count()) {
+              await press("[data-vt-bar-tools]"); seen.tools = await boxes();
+              if (!/bar\+(chart|tools)/.test(seen.tools)) fail(`${name}: its extra button shows ${seen.tools}`);
+              await page.screenshot({ path: path.join(OUT, `data-cardclose-${name.replace(" ", "-")}-tools-${w}.png`) });
+              await press("[data-vt-bar-tools]"); if ((await boxes()) !== "bar") fail(`${name}: a second press leaves ${await boxes()}`);
+            } else if (name === "plane" || name === "satellite") fail(`${name}: no button for its chart or camera on the bar`);
+            await press("[data-vt-bar-open]");
+            if (!/card/.test(await boxes())) fail(`${name}: the bar does not open the card again`);
+            // ✕ takes the card away and leaves the picture: what stood in the middle of the screen still does
+            const view = () => page.evaluate(() => {
+              const m = window.__vtMap, r = m.getContainer(), at = m.unproject([r.clientWidth / 2, r.clientHeight / 2]), sp = window.__vtSpace, c = m.transform.cameraPosition, R = Math.hypot(...c);
+              return { eye: [(Math.atan2(c[0], c[2]) * 180) / Math.PI, (Math.asin(c[1] / R) * 180) / Math.PI, (R - 1) * 6371], lng: at.lng, lat: at.lat, zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing(), space: sp ? JSON.stringify(sp.getStats?.()?.focus ?? sp.focusId ?? "in space") : null };
+            });
+            // the view first slides clear of the card; a slow machine takes a while over it
+            for (let i = 0, was = "", same = 0; i < 60 && same < 4; i++) { const now = await page.evaluate(() => JSON.stringify(window.__vtMap.getPadding()) + window.__vtMap.isEasing()); same = now === was ? same + 1 : 0; was = now; await page.waitForTimeout(250); }
+            const v0 = await view();
+            // a double tap on the X: the second half is not for the map, or the button, that has come under the finger
+            const x = await page.locator('.vt-site-card:not(.vt-site-card-min) [aria-label="Close details"]').boundingBox();
+            const at = [x.x + x.width / 2, x.y + x.height / 2];
+            if (touch) { await page.touchscreen.tap(...at); await page.touchscreen.tap(...at); } else { await page.mouse.click(...at); await page.mouse.click(...at); }
+            await page.waitForTimeout(700);
+            seen.closed = await boxes(); await page.waitForTimeout(2500); seen.later = await boxes();
+            const v1 = await view(), px = await page.evaluate((v) => { const m = window.__vtMap, r = m.getContainer(), p = m.project([v.lng, v.lat]); return Math.hypot(p.x - r.clientWidth / 2, p.y - r.clientHeight / 2); }, v0);
+            const eye = Math.hypot((v1.eye[0] - v0.eye[0]) * 111 * Math.cos((v0.eye[1] * Math.PI) / 180), (v1.eye[1] - v0.eye[1]) * 111, v1.eye[2] - v0.eye[2]) / v0.eye[2];
+            // a satellite is seen by a camera whose middle hangs at its height, so there the camera's own place is what may not change
+            seen.moved = name === "satellite" ? { eye_part: +eye.toFixed(3) } : { px: Math.round(px), zoom: +(v1.zoom - v0.zoom).toFixed(2), pitch: +(v1.pitch - v0.pitch).toFixed(1), bearing: +(v1.bearing - v0.bearing).toFixed(1) };
+            const mv = seen.moved;
+            if (!v0.space && (name === "satellite" ? eye > 0.15 : mv.px > 24 || Math.abs(mv.zoom) > 0.05 || Math.abs(mv.pitch) > 1 || Math.abs(mv.bearing) > 1)) fail(`${name}: ✕ moved the map: ${JSON.stringify(mv)}`);
+            if (v0.space !== v1.space) fail(`${name}: ✕ left ${v0.space} for ${v1.space}`);
+            if (seen.closed || seen.later) fail(`${name}: after one ✕ the page still shows ${seen.closed || seen.later}`);
+            // and from the bar, also one press; then Escape
+            await opened(); if (!(await page.locator(".vt-site-card-min").count())) await press('[data-vt-card-fold], [aria-label="Minimize details"]');
+            const bx = await page.locator("[data-vt-clear-selection]").boundingBox(), bat = [bx.x + bx.width / 2, bx.y + bx.height / 2];
+            if (touch) { await page.touchscreen.tap(...bat); await page.touchscreen.tap(...bat); } else { await page.mouse.click(...bat); await page.mouse.click(...bat); }
+            await page.waitForTimeout(700);
+            if (await boxes()) fail(`${name}: after ✕ on the bar the page still shows ${await boxes()}`);
+            await opened(); await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+            if (await boxes()) fail(`${name}: after Escape the page still shows ${await boxes()}`);
+          } catch (e) { fail(`${name}: ` + String(e?.message || e).split("\n")[0]); await page.screenshot({ path: path.join(OUT, `data-cardclose-${name.replace(" ", "-")}-stopped-${w}.png`) }).catch(() => {}); await page.keyboard.press("Escape").catch(() => {}); }
+        }
+      } catch (e) { fail("battery stopped: " + String(e?.message || e).split("\n")[0]); }
+      finally { await ctx.close(); }
+    }
+    PAGE_FIXTURES = {};
+    console.log("\n[CARD CLOSE] " + JSON.stringify(ccInfo) + (ccFailures.length ? "\n  ✗ " + ccFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-cardclose", width: 412, label: "card close", screenshot: path.join(OUT, "data-cardclose-plane-shrunk-412.png"), tti: null, perf: {}, failures: ccFailures, warnings: [], info: { cardclose: ccInfo } });
+  }
+
+  // ── LAYERS SHEET battery (2026-12-30; owner: "I just want to be able to see it all", "it's like halfway", "push it,
+  // slide it back to the side"). Real touch points at three phone sizes upright: opens over the lower half, pulls up to
+  // the whole screen and back to half, pushed to the right it is gone, a small push springs back, pulled down it is gone,
+  // the X is whole, nothing slides sideways, a row switched on and off again stays under the finger, and card and sheet
+  // take turns. Sideways the column at the right can be pushed away too. `--page layersheet` runs it alone; LS_SIZE one size.
+  if (only === "layersheet") {
+    const lsFailures = [], lsInfo = {};
+    const raw = JSON.parse(readFileSync(path.join(ROOT, "datacore", "layers.json"), "utf8"));
+    PAGE_FIXTURES = { "/api/data/layers": { layers: (raw.layers || raw).map((l) => ({ ...l, status: l.status === "awaiting_key" ? "live" : l.status })) } };
+    for (const [w, h] of process.env.LS_SIZE ? [process.env.LS_SIZE.split("x").map(Number)] : [[360, 780], [384, 832], [412, 915], [780, 360]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }), page = await ctx.newPage();
+      const out = (lsInfo[`${w}x${h}`] = {}), fail = (m) => lsFailures.push(`${w}x${h}: ${m}`), upright = w < 640;
+      page.on("pageerror", (e) => fail("pageerror: " + e.message));
+      try {
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+        await page.addInitScript(() => { sessionStorage.setItem("vt-gov-off", "1"); localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["imagery", "aircraft", "vessels", "boundaries"], camera: { lng: -95, lat: 38, zoom: 4, bearing: 0, pitch: 0 } })); });
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 60000 });
+        await page.waitForFunction(() => window.__vtMap && !document.querySelector(".vt-map-skeleton"), null, { timeout: 60000 }); await page.waitForTimeout(3000);
+        const shot = (n) => page.screenshot({ path: path.join(OUT, `data-layersheet-${n}-${w}.png`) });
+        const cdp = await ctx.newCDPSession(page), send = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+        const drag = async (a, b, n = 10, gap = 16) => { await send("touchStart", [a]); for (let i = 1; i <= n; i++) { await send("touchMove", [[a[0] + ((b[0] - a[0]) * i) / n, a[1] + ((b[1] - a[1]) * i) / n]]); await page.waitForTimeout(gap); } await send("touchEnd", []); };
+        /** where the sheet stands once it has stopped moving */
+        const st = async () => { let last = ""; for (let i = 0, same = 0; i < 40 && same < 3; i++) { await page.waitForTimeout(120); const now = await page.evaluate(() => { const p = document.querySelector(".vt-layer-panel"); if (!p) return "null"; const r = p.getBoundingClientRect(), x = p.querySelector('[aria-label="Collapse layers panel"]').getBoundingClientRect(), hit = document.elementFromPoint(x.left + x.width / 2, x.top + x.height / 2); return JSON.stringify({ at: p.dataset.vtAt, left: Math.round(r.left), top: Math.round(r.top), h: Math.round(r.height), map: p.offsetParent.clientHeight, side: p.scrollWidth - p.clientWidth, x: [Math.round(x.left), Math.round(x.right)], xFree: !!hit?.closest('[aria-label="Collapse layers panel"]') }); }); same = now === last ? same + 1 : 0; last = now; } return JSON.parse(last); };
+        const open = async () => { await page.locator('[aria-label="Open layers panel"]').first().tap({ timeout: 20000 }); return st(); };
+        const bar = async () => { const b = await page.locator(".vt-layer-panel-head").boundingBox(); return b.y + 30; };
+        const whole = (s, what) => { if (!s) { fail(`${what}: the sheet is gone`); return; } if (s.side > 0) fail(`${what}: the list slides sideways by ${s.side}px`); if (s.x[0] < 0 || s.x[1] > w || !s.xFree) fail(`${what}: the X is not whole or not free (${s.x})`); };
+        const stands = (s, at, what) => { whole(s, what); if (s && upright && (s.at !== at || Math.abs(s.h - (at === "page" ? 1 : 0.56) * s.map) > 3)) fail(`${what}: stands at ${s.at}, ${s.h} of ${s.map}px`); };
+        const gone = async (what) => { const s = await st(); if (s) fail(`${what}: the sheet is still there (${s.at}, left ${s.left}, top ${s.top})`); return !s; };
+        const leftSide = upright ? 60 : w - 260;
+
+        stands((out.open = await open()), "half", "opened"); await shot("half");
+        if (upright) {
+          await drag([60, await bar()], [60, 60]); stands((out.up = await st()), "page", "pulled up"); await shot("whole");
+          await page.evaluate(() => { const g = [...document.querySelectorAll(".vt-layer-group-head")].find((x) => /Facilities/i.test(x.textContent)); g.scrollIntoView({ block: "start" }); g.click(); }); await page.waitForTimeout(600);
+          await page.evaluate(() => { document.querySelector(".vt-layer-panel").scrollTop += 260; }); await page.waitForTimeout(200);
+          const top = await page.evaluate(() => { const at = (y) => document.elementFromPoint(40, y); return { bar: !!at(40)?.closest(".vt-layer-panel-head"), find: !!at(88)?.closest(".vt-layer-find"), group: !!at(138)?.closest(".vt-layer-group-head") }; });
+          if (!top.bar || !top.find || !top.group) fail(`scrolled: bar, search and group heading are not one under the other (${JSON.stringify(top)})`);
+          whole(await st(), "scrolled"); await shot("scrolled");
+          await drag([60, await bar()], [60, h * 0.45]); stands((out.back = await st()), "half", "pulled back");
+        }
+        // a row stays under the finger, on and off again
+        if (upright) {
+          const r = await page.evaluate((from) => { const s = [...document.querySelectorAll('.vt-layer-group [data-vt-layer] [role="switch"][aria-checked="false"]')].find((x) => x.getBoundingClientRect().top > from); const b = s.getBoundingClientRect(); return { x: b.left + b.width / 2, y: b.top + b.height / 2, id: s.closest("[data-vt-layer]").dataset.vtLayer }; }, h * 0.62);
+          const under = () => page.evaluate(([x, y]) => { const e = document.elementFromPoint(x, y)?.closest("[data-vt-layer]"); return `${e?.dataset.vtLayer} ${e?.querySelector('[role="switch"]')?.getAttribute("aria-checked")}`; }, [r.x, r.y]);
+          await page.touchscreen.tap(r.x, r.y); await page.waitForTimeout(900); const on = await under(); await shot("switched");
+          await page.touchscreen.tap(r.x, r.y); await page.waitForTimeout(900); const off = await under();
+          out.row = [r.id, on, off];
+          if (on !== `${r.id} true` || off !== `${r.id} false`) fail(`a row switched on and off is not under the finger any more: ${r.id}, then ${on}, then ${off}`);
+        }
+        await drag([leftSide, h * 0.75], [w - 6, h * 0.76]); out.pushed = await gone("pushed to the side"); await shot("away");
+        stands(await open(), "half", "opened again");
+        await drag([leftSide, h * 0.75], [leftSide + 45, h * 0.75], 10, 40); { const s = await st(); stands(s, "half", "a small push"); if (s && upright && s.left !== 0) fail(`a small push: left at ${s.left}`); }
+        await drag([w - 150, h * 0.85], [w - 146, h * 0.5]); await page.waitForTimeout(500); out.scrolled = await page.evaluate(() => document.querySelector(".vt-layer-panel")?.scrollTop ?? null); if (!out.scrolled) fail("a finger up the list does not scroll it");
+        if (upright) { await drag([60, await bar()], [60, h - 70]); out.down = await gone("pulled down"); await open(); }
+        await page.locator('[aria-label="Collapse layers panel"]').first().tap(); await gone("its X");
+        // the card and the sheet take turns
+        if (upright) {
+          await open();
+          const p = await page.evaluate(() => { const m = window.__vtMap, o = m.getCanvas().getBoundingClientRect(), roof = document.querySelector(".vt-map-search")?.getBoundingClientRect().bottom ?? 70, floor = document.querySelector(".vt-layer-panel").getBoundingClientRect().top; const f = m.queryRenderedFeatures().filter((x) => /aircraft/.test(x.layer.id) && x.geometry.type === "Point").map((x) => m.project(x.geometry.coordinates)).find((q) => q.x > 60 && q.x < innerWidth - 90 && q.y + o.top > roof + 40 && q.y + o.top < floor - 30); return f ? [f.x + o.left, f.y + o.top] : null; });
+          if (!p) out.card = "no plane to tap";
+          else {
+            await page.touchscreen.tap(p[0], p[1]); await page.waitForTimeout(1800);
+            const both = () => page.evaluate(() => { const c = document.querySelector(".vt-detail-panel, [data-vt-detail-card]"); return { card: c ? Math.round(c.getBoundingClientRect().height) : 0, sheet: !!document.querySelector(".vt-layer-panel") }; });
+            out.card = await both(); await shot("card");
+            if (out.card.card && out.card.sheet) fail("a card opened over the open sheet");
+            if (out.card.card) { await page.waitForTimeout(400); const s = await open(); stands(s, "half", "opened over a card"); out.turn = await both(); await shot("over-card"); if (out.turn.card > 120) fail(`the card stays open (${out.turn.card}px) behind the sheet`); }
+          }
+        }
+      } catch (e) { fail("harness: " + String(e.message || e).split("\n")[0]); }
+      await ctx.close();
+    }
+    PAGE_FIXTURES = {};
+    console.log("\n[LAYERS SHEET] " + JSON.stringify(lsInfo) + (lsFailures.length ? "\n  ✗ " + lsFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-layersheet", width: 412, label: "layers sheet", screenshot: path.join(OUT, "data-layersheet-half-412.png"), tti: null, perf: {}, failures: lsFailures, warnings: [], info: { layersheet: lsInfo } });
   }
 
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────

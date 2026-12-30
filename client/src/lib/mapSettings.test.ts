@@ -148,7 +148,7 @@ const slice = (from: string, to: string) => {
   return page.slice(a, b);
 };
 const rows = slice("const renderMapSettings = () => {", "const renderOnNow = () => {");
-const panelTop = slice('<div className="vt-layer-panel om-sb" role="region" aria-label="Map layers">', "{PANEL_GROUPS.flatMap((g) => {");
+const panelTop = slice("<LayersSheet onClose={closeLayers}>", "{PANEL_GROUPS.flatMap((g) => {");
 
 test("RATCHET: the fullscreen and style buttons do not return to the rail", () => {
   // 2026-12-16, later the same day: the rail itself is gone. Was: exactly one rail button, the 2D/3D switch. Now
@@ -227,7 +227,7 @@ test("RATCHET: the gear is a real button with a name and a popup state; the popo
   assert.doesNotMatch(shell, /\.on\(\s*["'](?:move|moveend|zoom|zoomend|rotate|pitch|idle|render)["']/);
   assert.match(shell, /new ResizeObserver\(place\)/);
   // a sibling of the sheet inside the layers column, mounted only while both are open
-  const col = slice('<div className="vt-map-controls">', '<div className="vt-layer-panel om-sb"');
+  const col = slice('<div className="vt-map-controls">', "<LayersSheet onClose={closeLayers}>");
   assert.match(col, /\{panelOpen && settingsOpen && \(\s*<MapSettingsPopover onOpenChange=\{setSettingsOpen\} btnRef=\{settingsBtnRef\}>\s*\{renderMapSettings\(\)\}/);
   assert.match(page, /useEffect\(\(\) => \{ if \(!panelOpen\) setSettingsOpen\(false\); \}, \[panelOpen\]\);/, "it closes with the sheet");
 });

@@ -1,5 +1,10 @@
-// TWO-FINGER GESTURES WHILE FOLLOWING — pinch, twist and two-finger tilt as
-// goals for the camera rig.
+// TWO-FINGER GESTURES — pinch, twist and two-finger tilt as goals for the
+// camera rig: all three while following, the tilt everywhere (2026-12-29,
+// owner on his phone: "it's sort of hard to move like up and down, as in like
+// your tilt"). MapLibre's own tilt refuses the gesture when the fingers land
+// more above than beside each other, which is how a thumb and a finger land,
+// and when the first finger has already begun a pan. This one looks at what
+// the two fingers do TOGETHER against what they do about their middle.
 //
 // WHY: following a plane writes the camera every frame, and MapLibre's jumpTo
 // begins with stop(), which cancels whatever its own gesture handlers are in
@@ -17,8 +22,11 @@ interface Pt { x: number; y: number }
 
 /** degrees two fingers must turn before a pinch also rotates */
 export const TWIST_START_DEG = 10;
-/** px both fingers must travel the same way before it is a tilt */
-export const TILT_START_PX = 6;
+/** px the two must travel, together or about their middle, before it is decided which gesture this is */
+export const DECIDE_PX = 9;
+/** A tilt: the way they go together, against the way each goes about their middle. One finger alone is 1 : 1, so a pinch
+ *  over a planted thumb is never one; 2 : 1 is a thumb that goes a third as far as the finger. */
+const TOGETHER = 2;
 /** tilt per px of two-finger vertical drag (MapLibre's rate) */
 export const TILT_DEG_PER_PX = 0.5;
 
@@ -29,6 +37,15 @@ export interface TwoFingerDelta {
   pitch: number;
 }
 
+/** What two fingers are doing since they landed; null while it cannot be told. */
+export function whichGesture(a0: Pt, b0: Pt, a: Pt, b: Pt): "tilt" | "zoom" | null {
+  const dax = a.x - a0.x, day = a.y - a0.y, dbx = b.x - b0.x, dby = b.y - b0.y;
+  const alongX = Math.abs(dax + dbx) / 2, alongY = Math.abs(day + dby) / 2;
+  const about = Math.hypot(dax - dbx, day - dby) / 2;
+  if (Math.max(alongX, alongY, about) < DECIDE_PX) return null;
+  return alongY > alongX && alongY > TOGETHER * about ? "tilt" : "zoom";
+}
+
 export class TwoFingerGesture {
   private readonly pts = new Map<number, Pt>();
   private start: { a: Pt; b: Pt; d: number; ang: number } | null = null;
@@ -37,6 +54,8 @@ export class TwoFingerGesture {
   private twisting = false;
 
   get active(): boolean { return this.pts.size === 2; }
+  /** "zoom" is every gesture that is not a tilt: pinch, twist, a two-finger pan */
+  get doing(): "undecided" | "zoom" | "tilt" { return this.mode; }
 
   down(id: number, x: number, y: number): void {
     this.pts.set(id, { x, y });
@@ -67,20 +86,21 @@ export class TwoFingerGesture {
   }
 
   /** a finger moved; null = nothing to apply (yet) */
-  move(id: number, x: number, y: number): TwoFingerDelta | null {
-    const p = this.pts.get(id);
-    if (!p) return null;
-    p.x = x;
-    p.y = y;
-    const now = this.pair();
+  move(id: number, x: number, y: number): TwoFingerDelta | null { return this.moveAll([{ id, x, y }]); }
+
+  /** Fingers moved, all that moved at once: told one by one, the first of two that go together looks like one alone. */
+  moveAll(moved: ReadonlyArray<{ id: number; x: number; y: number }>): TwoFingerDelta | null {
+    let any = false;
+    for (const m of moved) {
+      const p = this.pts.get(m.id);
+      if (p) { p.x = m.x; p.y = m.y; any = true; }
+    }
+    const now = any ? this.pair() : null;
     if (!now || !this.start || !this.last) return null;
     if (this.mode === "undecided") {
-      const da = now.a.y - this.start.a.y, db = now.b.y - this.start.b.y;
-      const grew = Math.abs(now.d - this.start.d);
-      const together = Math.min(Math.abs(da), Math.abs(db)) >= TILT_START_PX && Math.sign(da) === Math.sign(db);
-      if (together && grew < Math.abs(da + db) / 2) this.mode = "tilt";
-      else if (grew >= TILT_START_PX || Math.abs(turn(now.ang - this.start.ang)) >= TWIST_START_DEG) this.mode = "zoom";
-      else return null;
+      const g = whichGesture(this.start.a, this.start.b, now.a, now.b);
+      if (!g) return null;
+      this.mode = g;
     }
     const c = centroid(now.a, now.b);
     const prev = this.last;
