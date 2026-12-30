@@ -4895,6 +4895,25 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   align-items: center; justify-content: center;
   box-shadow: 0 8px 30px rgba(0, 0, 0, 0.45);
 }
+/* the compass button is a stick for the thumb too: up and down tilts, sideways turns. Two small arrows say so;
+   held, the arrows stand clear of the thumb and the tilt is read beside it */
+[data-vt-nav-fab] { touch-action: none; -webkit-user-select: none; user-select: none; }
+.vt-nav-stick { position: absolute; inset: 0; pointer-events: none; }
+.vt-nav-stick::before, .vt-nav-stick::after {
+  content: ""; position: absolute; left: 50%; width: 5px; height: 5px; margin-left: -2.5px;
+  border: solid currentColor; border-width: 1.4px 0 0 1.4px; opacity: 0.6; transition: transform 140ms ease, opacity 140ms ease;
+}
+.vt-nav-stick::before { top: 5px; transform: rotate(45deg); }
+.vt-nav-stick::after { bottom: 5px; transform: rotate(225deg); }
+[data-vt-stick] { border-color: var(--flight-accent); }
+[data-vt-stick="tilt"] .vt-nav-stick::before { transform: translateY(-26px) rotate(45deg) scale(1.8); opacity: 1; }
+[data-vt-stick="tilt"] .vt-nav-stick::after { transform: translateY(26px) rotate(225deg) scale(1.8); opacity: 1; }
+.vt-nav-stick > span { display: none; position: absolute; right: 54px; top: 50%; transform: translateY(-50%); }
+[data-vt-stick="tilt"] .vt-nav-stick > span:not(:empty) {
+  display: block; padding: 5px 10px; border-radius: 8px; background: var(--flight-panel); border: 1px solid var(--flight-panel-border);
+  font: 500 14px/1.2 var(--font-body); font-variant-numeric: tabular-nums; color: var(--flight-ink);
+}
+@media (prefers-reduced-motion: reduce) { .vt-nav-stick::before, .vt-nav-stick::after { transition: none; } }
 /* the 2D / 3D view switch in its round form: the same button, in the same
    column, UNDER the north-lock button (bottom 44 = 96 - 44 - 8), so the two
    share the footprint the layers sheet already keeps clear for that button

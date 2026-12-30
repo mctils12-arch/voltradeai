@@ -163,6 +163,9 @@ type HoldFn = (dt: number) => void;
 const CRAFT_PAN_PX_S = 420;
 
 /** RESET VIEW home — the /data map's initial camera (datamap map init). */
+/** the compass button as a stick: px before a press is a drag, and degrees per px (level to straight down in a thumb's reach) */
+const STICK_START_PX = 6;
+const STICK_DEG_PER_PX = 0.6;
 export const NAV_HOME = { lng: -96.77, lat: 37.5, zoom: 3.6, bearing: 0, pitch: 0 };
 
 export default function MapNavCluster({
@@ -221,6 +224,8 @@ export default function MapNavCluster({
   const dtRef = useRef(0);
   const overloadParityRef = useRef(false); // half-rate camera frames while deviceTier reports overload
   const dragActiveRef = useRef(false); // a mouse orbit/pan drag is in progress — never pace those frames
+  /** two fingers tilting: they are on the glass, and yet the view is the rig's */
+  const tiltingRef = useRef(false);
   // FOLLOW ENGAGE (2026-07-21 video): wake the rig — a follow that starts
   // while the loop sleeps otherwise never recenters (the 300ms fallback
   // tick lurched instead) — and make wheel zoom orbit the CENTER, which
@@ -376,7 +381,7 @@ export default function MapNavCluster({
         else activeRef.current = false;
         return;
       }
-      const yields = !heldRef.current.size() && !keysRef.current.size && yieldRef.current?.();
+      const yields = !heldRef.current.size() && !keysRef.current.size && !tiltingRef.current && yieldRef.current?.();
       if (yields) {
         // on from the view the hand or the flight leaves. The page's own quarter-second slide (a card or the Legend changed
         // size) only holds up a view the buttons are on the way to: Reset view stopped halfway home, at zoom 8.5
@@ -693,49 +698,64 @@ export default function MapNavCluster({
   // the space view swaps the buttons: a key still down on one of them never gets its "up"
   useEffect(() => { heldRef.current.clear(); keysRef.current.clear(); }, [suspended]);
 
-  // ── two fingers while following (touch) ───────────────────────────────
-  // The follow writes the camera every frame and each write cancels the
-  // map's own gesture in progress, so a pinch on a followed plane died one
-  // frame after it began. While following, the rig reads the two fingers
-  // itself (lib/twoFinger) and the map's own two-finger handlers rest.
+  // ── two fingers (touch) ──────────────────────────────────────────────
+  // THE TILT is the rig's everywhere on the map (lib/twoFinger says why not
+  // MapLibre's). Until it is clear which gesture two fingers are making, the
+  // map does not hear of it; a tilt it never hears of; anything else is its.
+  // WHILE FOLLOWING the pinch and twist are the rig's too: the follow writes
+  // the camera every frame and each write cancels the map's own gesture in
+  // progress, so a pinch on a followed plane died one frame after it began.
+  const followOnRef = useRef(false);
+  followOnRef.current = !!followActive;
   useEffect(() => {
     if (!map || !mapReady || !followActive) return;
+    const h = (map as any).touchZoomRotate;
+    const was = !!h?.isEnabled?.();
+    h?.disable?.();
+    return () => { if (was) h?.enable?.(); };
+  }, [map, mapReady, followActive]);
+  useEffect(() => {
+    if (!map || !mapReady) return;
     const el = map.getCanvasContainer();
     const g = new TwoFingerGesture();
-    const own = ["touchZoomRotate", "touchPitch"] as const;
-    const were = own.map((h) => !!(map as any)[h]?.isEnabled?.());
-    own.forEach((h) => (map as any)[h]?.disable?.());
-    const onDown = (e: PointerEvent) => { if (e.pointerType === "touch") g.down(e.pointerId, e.clientX, e.clientY); };
-    const onMove = (e: PointerEvent) => {
-      if (suspendedRef.current || e.pointerType !== "touch") return;
-      const d = g.move(e.pointerId, e.clientX, e.clientY);
+    const own = (map as any).touchPitch;
+    const was = !!own?.isEnabled?.();
+    own?.disable?.();
+    // a satellite's camera has the map's gestures while it is locked (lib/orbital/craftCameraMap), space has its own
+    const mine = () => !suspendedRef.current && (followOnRef.current || !!(map as any).touchZoomRotate?.isEnabled?.());
+    const onStart = (e: TouchEvent) => {
+      g.clear();
+      if (e.touches.length === 2 && mine()) for (const t of Array.from(e.touches)) g.down(t.identifier, t.clientX, t.clientY);
+    };
+    const onMove = (e: TouchEvent) => {
+      if (!g.active || !mine()) return;
+      const d = g.moveAll(Array.from(e.changedTouches, (t) => ({ id: t.identifier, x: t.clientX, y: t.clientY })));
+      if (g.doing === "zoom" && !followOnRef.current) return; // the map's
+      if (e.cancelable) e.preventDefault();
+      e.stopPropagation();
       if (!d) return;
-      dragActiveRef.current = true; // full-rate frames under the fingers
+      dragActiveRef.current = tiltingRef.current = true; // full-rate frames under the fingers
       wake();
       const r = rig();
       if (d.zoom) zoomBy(d.zoom);
       r.goal.bearing += d.bearing;
       if (d.pitch) r.goal.pitch = clampPitch(r.goal.pitch + d.pitch);
     };
-    const onUp = (e: PointerEvent) => {
-      if (e.pointerType !== "touch") return;
-      g.up(e.pointerId);
-      if (!g.active) dragActiveRef.current = false;
-    };
-    el.addEventListener("pointerdown", onDown, { passive: true });
-    window.addEventListener("pointermove", onMove, { passive: true });
-    window.addEventListener("pointerup", onUp, { passive: true });
-    window.addEventListener("pointercancel", onUp, { passive: true });
+    const onEnd = () => { if (g.active) { g.clear(); dragActiveRef.current = tiltingRef.current = false; } };
+    el.addEventListener("touchstart", onStart, { capture: true, passive: true });
+    el.addEventListener("touchmove", onMove, { capture: true, passive: false });
+    el.addEventListener("touchend", onEnd, { capture: true, passive: true });
+    el.addEventListener("touchcancel", onEnd, { capture: true, passive: true });
     return () => {
-      dragActiveRef.current = false;
-      el.removeEventListener("pointerdown", onDown);
-      window.removeEventListener("pointermove", onMove);
-      window.removeEventListener("pointerup", onUp);
-      window.removeEventListener("pointercancel", onUp);
-      own.forEach((h, i) => { if (were[i]) (map as any)[h]?.enable?.(); });
+      dragActiveRef.current = tiltingRef.current = false;
+      el.removeEventListener("touchstart", onStart, { capture: true } as any);
+      el.removeEventListener("touchmove", onMove, { capture: true } as any);
+      el.removeEventListener("touchend", onEnd, { capture: true } as any);
+      el.removeEventListener("touchcancel", onEnd, { capture: true } as any);
+      if (was) own?.enable?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [map, mapReady, followActive]);
+  }, [map, mapReady]);
 
   // ── canvas mouse scheme (prototype-exact; mouse pointers only) ────────
   // FOLLOW ONLY (dragScheme; the wheel also while the rig rides a centered
@@ -876,6 +896,42 @@ export default function MapNavCluster({
     }
   };
 
+  // ONE THUMB: the phone's compass button is also a stick. Up and down tilts,
+  // sideways turns, one at a time: the way it starts is the way it stays, so a
+  // tilt never swings the view. A tap is still a tap.
+  const stickRef = useRef<{ x: number; y: number; axis: "tilt" | "turn" | null } | null>(null);
+  const stickMovedRef = useRef(false);
+  const stickReadRef = useRef<HTMLSpanElement | null>(null);
+  const readStick = () => {
+    if (stickReadRef.current && map) stickReadRef.current.textContent = suspendedRef.current ? "" : `${Math.round(rig().goal.pitch)}°`;
+  };
+  const onStickDown = (e: React.PointerEvent<HTMLButtonElement>) => {
+    stickRef.current = { x: e.clientX, y: e.clientY, axis: null };
+    stickMovedRef.current = false;
+    e.currentTarget.setPointerCapture(e.pointerId);
+  };
+  const onStickMove = (e: React.PointerEvent<HTMLButtonElement>) => {
+    const s = stickRef.current;
+    if (!s) return;
+    const dx = e.clientX - s.x, dy = e.clientY - s.y;
+    if (!s.axis) {
+      if (Math.hypot(dx, dy) < STICK_START_PX) return;
+      s.axis = Math.abs(dy) >= Math.abs(dx) ? "tilt" : "turn";
+      stickMovedRef.current = true;
+      e.currentTarget.dataset.vtStick = s.axis;
+      dragActiveRef.current = true;
+    }
+    s.x = e.clientX; s.y = e.clientY;
+    wake();
+    if (s.axis === "tilt") { tiltBy(-dy * STICK_DEG_PER_PX); readStick(); }
+    else turnBy(-dx * STICK_DEG_PER_PX);
+  };
+  const onStickUp = (e: React.PointerEvent<HTMLButtonElement>) => {
+    if (stickRef.current?.axis) dragActiveRef.current = false;
+    stickRef.current = null;
+    delete e.currentTarget.dataset.vtStick;
+  };
+
   const resetView = () => {
     const c = craft();
     if (c) { c.reset(performance.now()); return; } // the plain view OF the satellite, not a flight away from it
@@ -1006,8 +1062,11 @@ export default function MapNavCluster({
           The needle tracks the live bearing; tap = face north; when
           already squared, each tap turns 90° further. CSS decides when
           this shows (<640px, or analyst open ≤1279px). */}
-      {dial && <button className="vt-nav-fab" data-vt-nav-fab aria-label={`Rotate view: face ${north}, then 90° steps`}
-              title={`Tap: face ${north} · tap again: turn 90°`} onClick={tapNorthCycle}>
+      {dial && <button className="vt-nav-fab" data-vt-nav-fab aria-label={`Rotate view: face ${north}, then 90° steps. Drag up or down to tilt, sideways to turn`}
+              title={`Drag up or down: tilt · sideways: turn · tap: face ${north}, again: turn 90°`}
+              onPointerDown={onStickDown} onPointerMove={onStickMove} onPointerUp={onStickUp} onPointerCancel={onStickUp}
+              onClick={(e) => { if (!stickMovedRef.current || e.detail === 0) tapNorthCycle(); stickMovedRef.current = false; }}>
+        <span className="vt-nav-stick" aria-hidden><span ref={stickReadRef} /></span>
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6">
           <g ref={fabRingRef}>
             <circle cx="12" cy="12" r="9" />
