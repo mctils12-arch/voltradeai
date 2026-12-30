@@ -1099,6 +1099,11 @@ const shapes: Record<string, () => ImageData> = {
     line(ctx, 2.5, "M6 21L6 34", "M13 25L13 34", "M20 21L20 34", "M24.6 26L24.6 34", "M34.2 26L34.2 34");
     cutLine(ctx, 1.9, "M3.4 16L22.6 16", "M22.4 21L36.4 21");
   }),
+  // oil tank with a floating roof (lib/cushingTanks.ts): an open drum, the oil's level a band across it
+  "vt-oil-tank": () => draw(S, (ctx) => {
+    fill(ctx, "M4.6 10.4Q4.6 4.4 20 4.4Q35.4 4.4 35.4 10.4L35.4 36L4.6 36Z");
+    cut(ctx, "R8.4 12.6 23.2 8");
+  }),
   // LNG shipyard: gantry crane (two legs + boom, the real silhouette a
   // shipbuilding yard reads as from above) over a hull on the ways below —
   // deliberately NOT vt-tanker/vt-cargo (a BUILD site, not a vessel

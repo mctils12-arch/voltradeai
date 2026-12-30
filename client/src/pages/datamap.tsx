@@ -112,6 +112,7 @@ import type { AnalystMapCommand } from "@/components/AnalystPane";
 // spirit — a closed panel loads no code and issues no requests.
 const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
 const ArgoFloatPanel = lazy(() => import("@/components/ArgoFloatPanel"));
+const CushingTanksPanel = lazy(() => import("@/components/CushingTanksPanel"));
 const ArgoTrack = lazy(() => import("@/components/ArgoFloatPanel").then((m) => ({ default: m.ArgoTrack })));
 const Google3dButton = lazy(() => import("@/components/Google3dButton")); // owner only; the 3D code itself loads on the tap
 // REGION PICKER (2026-12-15): loaded with its shapes only when opened
@@ -481,6 +482,7 @@ import { addSensorLayer, removeSensorLayer, sensorDetail, sensorStatusNote, OCEA
 import { addAssetEventLayers, removeAssetEventLayers, incidentDetail, changeDetail, assetEventSource, assetEventCount, assetEventStatusLine, assetEventLegendRows, INCIDENT_LAYER_ID, CHANGE_LAYER_ID, ASSET_EVENT_TILES, ASSET_EVENT_META, type AssetEventMeta, type EventProps } from "@/lib/assetEvents";
 import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DAM_TILES, DAM_META, DAM_KIND_ORDER, DAM_KIND_ICON, DAM_KIND_LABEL, DAM_HAZARD_ORDER, DAM_HAZARD_COLOR, DAM_HAZARD_LABEL, DAM_HAZARD_NOTE, type DamProps } from "@/lib/dams";
 import { addDataCenterLayer, removeDataCenterLayer, dataCenterDetail, dataCenterStatusNote, DATA_CENTER_LAYER_ID, DATA_CENTER_URL, DC_ICON, DC_COLOR, DC_LABEL, DC_OPERATOR_ORDER, DC_COVERAGE_NOTE, DC_SUBSTATION_NOTE, type DcDoc } from "@/lib/dataCenters";
+import { addTankLayers, removeTankLayers, tankDetail, hubDetail, tankStatusNote, HUB_VIEW, TANKS_URL, TANK_CLICK_LAYERS, TANK_ICON, TANK_LEVELS, TANK_UNREAD_COLOR, TANK_UNREAD_LABEL, type TankDoc } from "@/lib/cushingTanks";
 import { addRefineryLayer, removeRefineryLayer, refineryDetail, refineryStatusNote, REFINERY_LAYER_ID, REFINERY_DATA_URL, REFINERY_KIND_ORDER, REFINERY_KIND_ICON, REFINERY_KIND_LABEL, REFINERY_CAP_ORDER, REFINERY_CAP_COLOR, REFINERY_CAP_LABEL, REFINERY_NOT_SHOWN_NOTE, type RefineryProps } from "@/lib/refineries";
 import { addRailLayer, removeRailLayer, railDetail, railStatusNote, railLegendRows, trainTrackFact, railFeaturesNear, RAIL_LAYER_ID, RAIL_TILES, RAIL_META, type RailProps } from "@/lib/railNetwork";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
@@ -792,7 +794,7 @@ const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk",
 /** cards of places off the Earth: they go when the space view does */
 const SPACE_KINDS = new Set<string>(["moonsite", "spacebody"]);
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent" | "moonsite" | "spacebody";
+  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oiltank" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent" | "moonsite" | "spacebody";
   /** a place off the Earth: which one, and its own symbol (lib/celestial/spaceCards.ts) */
   spaceId?: string;
   symbolUrl?: string;
@@ -805,6 +807,7 @@ interface Detail {
    *  (design 1a: ALT · SPEED · INCL · PERIOD). Values pre-formatted through
    *  lib/units.ts where a unit applies. Cards WITHOUT stats default their
    *  Details open (content still scrolls INSIDE the card, capped ~60vh). */
+  tankPanel?: string; // an oil tank's id, or "hub": the card asks for its past levels
   argoId?: string; // an Argo float's WMO number: the card asks for its track and profiles
   peek?: string; // the folded phone card's one line, when the first two stats would not say what this is
   stats?: DetailKV[];
@@ -1247,7 +1250,7 @@ const PANEL_GROUPS = [
   { id: "environmental", label: "Environmental" },
   { id: "filings", label: "Filings & flows" },
   { id: "graph", label: "Everything Graph" },
-  { id: "signals", label: "Signals — coming soon" },
+  { id: "signals", label: "Signals — coming soon" },   // shown only while a planned layer is in it
 ] as const;
 // SMAP L4 root-zone soil moisture lands ~6 days behind real time; default the
 // scrubber a conservative 7 days back so it never opens on a guaranteed-blank
@@ -1333,6 +1336,7 @@ const LAYER_GROUP: Record<string, string> = {
   offshore_platforms: "facilities",
   data_centers: "facilities",
   refineries: "facilities",
+  tank_fill: "facilities",
   powergrid_al: "grid", powergrid_ak: "grid", powergrid_az: "grid", powergrid_ar: "grid", powergrid_ca: "grid", powergrid_co: "grid",
   powergrid_ct: "grid", powergrid_de: "grid", powergrid_dc: "grid", powergrid_fl: "grid", powergrid_ga: "grid", powergrid_hi: "grid",
   powergrid_id: "grid", powergrid_il: "grid", powergrid_in: "grid", powergrid_ia: "grid", powergrid_ks: "grid", powergrid_ky: "grid",
@@ -2255,7 +2259,7 @@ const LegendPanel = memo(function LegendPanel({
               </div>
             </div>
           )}
-          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.refineries || enabled.data_centers || enabled.pipelines || enabled.asset_events || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.rail_network || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.critical_minerals || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
+          {(enabled.sites || enabled.powerplants || enabled.powergrid_hifld_plants || enabled.powergrid_hifld_sub || enabled.submarine_cables || enabled.offshore_platforms || enabled.refineries || enabled.tank_fill || enabled.data_centers || enabled.pipelines || enabled.asset_events || enabled.wind_turbines || enabled.dams || enabled.comm_towers || enabled.rail_network || enabled.plant_operations || enabled.nrc_reactor_status || enabled.faa_airports || enabled.airport_wx || enabled.border_waits || enabled.coal_terminals || enabled.iron_ore_mines || enabled.critical_minerals || enabled.iron_steel_plants || enabled.chemicals || enabled.lng_shipyards || enabled.steel_raw_materials) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Facilities</div>
               <div className="vt-legend-items">
@@ -2326,6 +2330,15 @@ const LegendPanel = memo(function LegendPanel({
                       <span key={c} className="vt-legend-item" data-vt-refinery-cap={c}><img src={iconDataURL(REFINERY_KIND_ICON.simple, REFINERY_CAP_COLOR[c])} width={15} height={15} alt="" aria-hidden /> {REFINERY_CAP_LABEL[c]}</span>
                     ))}
                     <span className="vt-legend-note">US refineries: EIA Refinery Capacity Report (Form EIA-820, public domain). Symbol = which units EIA lists, colour = published crude distillation capacity. {REFINERY_NOT_SHOWN_NOTE}</span>
+                  </>
+                )}
+                {enabled.tank_fill && (
+                  <>
+                    <LegendIcon icon={TANK_ICON} color={layerSymbol("tank_fill").color} label="Cushing oil tanks (zoom in to see each one)" />
+                    {[...TANK_LEVELS, { color: TANK_UNREAD_COLOR, label: TANK_UNREAD_LABEL }].map((c) => (
+                      <span key={c.color} className="vt-legend-item" data-vt-tank-level={c.color}><img src={iconDataURL(TANK_ICON, c.color)} width={15} height={15} alt="" aria-hidden /> {c.label}</span>
+                    ))}
+                    <span className="vt-legend-note">Oil tanks: levels estimated from the shadow inside open-roof tanks in free Sentinel-2 satellite pictures. Not a trading signal.</span>
                   </>
                 )}
                 {enabled.pipelines && (
@@ -11383,6 +11396,41 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.data_centers, mapReady, setStatus]);
 
+  // ── Oil tank levels at Cushing (server/cushingTanks.ts; lib/cushingTanks.ts). One small file, asked for when
+  // the layer is switched on; far out the hub is one symbol with its total, close in each tank stands at its size,
+  // filled to the level read in the newest clear picture. ──
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady) return;
+    if (!enabled.tank_fill) {
+      removeTankLayers(map);
+      setStatus("tank_fill", "off");
+      return;
+    }
+    setStatus("tank_fill", "loading");
+    const detach: Array<() => void> = [];
+    const cleanup = runResilientLoad(
+      async (signal) => {
+        const r = await fetch(TANKS_URL, { signal });
+        if (!r.ok) throw new Error(String(r.status));
+        const d = await r.json() as TankDoc;
+        if (signal.aborted) return;
+        addTankLayers(map, d, layerSymbol("tank_fill").color);
+        const byId = new Map(d.tanks.map((t) => [t.id, t]));
+        detach.push(attachLayerInteractions(map, [...TANK_CLICK_LAYERS], (e: { features?: Array<{ properties: Record<string, unknown> }> }) => {
+          const p = e.features?.[0]?.properties; if (!p) return;
+          const t = p.hub ? null : byId.get(String(p.id));
+          if (t) setDetail({ kind: "oiltank", ...tankDetail(t, d), actions: [{ label: "Whole hub", run: () => openHub() }] });
+          else if (p.hub) openHub();
+        }));
+        const openHub = () => setDetail({ kind: "oiltank", ...hubDetail(d), actions: [{ label: "Go to the tanks", primary: true, run: () => map.flyTo({ ...HUB_VIEW, duration: 1800 }) }] });
+        setStatus("tank_fill", "active", d.counts.r, tankStatusNote(d));
+      },
+      (failures) => setStatus("tank_fill", "error", undefined,
+        failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
+    );
+    return () => { cleanup(); detach.forEach((x) => x()); };
+  }, [enabled.tank_fill, mapReady, setStatus]);
   // ── US petroleum refineries (RAW; EIA Refinery Capacity Report, Form EIA-820,
   // located from EIA's Energy Atlas / EPA GHGRP; scripts/refineries_build.py).
   // Static committed GeoJSON fetched only when the layer is on; one symbol layer
@@ -20847,6 +20895,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           {detail.kind === "oceansensor" && detail.argoId && (
             <Suspense fallback={<div className="vt-argo-note">Loading its track and readings…</div>}>
               <ArgoFloatPanel key={detail.argoId} wmo={detail.argoId} map={mapRef.current} onShowTrack={() => setDetailMin(true)} />
+            </Suspense>
+          )}
+          {detail.kind === "oiltank" && detail.tankPanel && (
+            <Suspense fallback={<div className="vt-argo-note">Loading its history…</div>}>
+              <CushingTanksPanel key={detail.tankPanel} id={detail.tankPanel} />
             </Suspense>
           )}
           {detail.kind === "vessel" && detail.trailId && (

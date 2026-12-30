@@ -30,6 +30,7 @@ import { inWalkforwardWindow } from "../server/walkforward";
 import { inEdgeP2Window } from "../server/edgeP2";
 import { inLazyPricesWindow } from "../server/lazyPrices";
 import { inEventStudyWindow } from "../server/eventStudy";
+import { inCushingTanksWindow } from "../server/cushingTanks";
 import { inImageryWeeklyWindow } from "../server/imageryWeekly";
 import { inGithubGate2Window } from "../server/githubGate2";
 import { inCompletenessWindow as inForm4Window } from "../server/edgarForm4Completeness";
@@ -100,6 +101,7 @@ const MODULE_WINDOWS: Readonly<Record<string, { open: (ms: number) => boolean; w
   edge_p2_weekly: { open: inEdgeP2Window, where: "edgeP2.inEdgeP2Window" },
   lazy_prices_weekly: { open: inLazyPricesWindow, where: "lazyPrices.inLazyPricesWindow" },
   event_study_weekly: { open: inEventStudyWindow, where: "eventStudy.inEventStudyWindow" },
+  cushing_tanks_daily: { open: inCushingTanksWindow, where: "cushingTanks.inCushingTanksWindow" },
   imagery_weekly: { open: inImageryWeeklyWindow, where: "imageryWeekly.inImageryWeeklyWindow" },
   github_gate2_weekly: { open: inGithubGate2Window, where: "githubGate2.inGithubGate2Window" },
   form4_completeness_nightly: { open: inForm4Window, where: "edgarForm4Completeness.inCompletenessWindow" },

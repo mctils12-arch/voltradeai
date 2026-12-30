@@ -232,7 +232,7 @@ test("the DETAILS expander exists only on the side card; the phone page always r
 // separate space frame, listed in the PR as the follow-up.)
 const INVENTORY = [
   "site", "aircraft", "vessel", "powerplant", "substation", "transmission", "train", "fire", "gauge", "alert", "stormreport", "hurricane",
-  "airportwx", "tidegauge", "criticalmineral", "refinery",
+  "airportwx", "tidegauge", "criticalmineral", "refinery", "oiltank",
   "satellite", "coverage", "quake", "volcano", "buoy", "place", "superfund", "nuketest", "waterviolator", "pfas",
   "radiation", "nukeaccident", "nukefacility", "port", "celestial", "military_installation", "methaneplume",
   "camdplant", "faaairport", "flightrestriction", "borderwait", "coalminefeature", "coalterminal", "ironoremine",

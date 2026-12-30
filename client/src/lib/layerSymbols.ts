@@ -139,7 +139,7 @@ const LAYER_SYMBOL: Readonly<Record<string, MapSymbol>> = {
   shadowstats: { icon: "vt-row-darkship", color: "#fb923c" },
   portdwell: { icon: "vt-row-anchor", color: BLUE },
   graph: { icon: "vt-row-graph", color: SKY },
-  tank_fill: { icon: "vt-row-tank", color: "#fbbf24" },
+  tank_fill: { icon: "vt-oil-tank", color: "#fbbf24" },
 };
 const CAMERA: MapSymbol = { icon: "vt-camera", color: "#38bdf8" };
 

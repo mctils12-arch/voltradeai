@@ -2313,7 +2313,7 @@ const FIXTURES = {
       { id: "surfacewater", name: "Surface water (1984–2021)", kind: "raw", status: "live", field: true, group: "environmental", costTier: "moderate", source: "EC JRC/Google GSW v2021", description: "Static water occurrence, off by default." },
       { id: "forest", name: "Forest cover (2020)", kind: "raw", status: "live", field: true, group: "environmental", costTier: "moderate", source: "EC JRC GFC2020 via GFW", description: "Static forest extent, off by default." },
       { id: "boundaries", name: "Country borders", kind: "raw", status: "live", group: "base", costTier: "light", source: "Natural Earth 1:110m (public domain)", description: "Reference borders, off by default." },
-      { id: "tank_fill", name: "Tank-fill % (Sentinel-2)", kind: "signal", status: "planned", group: "signals", costTier: "light", source: "Copernicus", description: "Gate-2 locked." },
+      { id: "tank_fill", name: "Oil tank levels (Cushing)", kind: "raw", status: "live", group: "facilities", costTier: "light", source: "Copernicus Sentinel-2", description: "How full each open-roof oil tank at Cushing is, from satellite pictures." },
     ],
   },
   // [REPAIR 2026-09-27, continued] The 2026-09-27 fixture-coverage sweep

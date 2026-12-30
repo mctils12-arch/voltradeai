@@ -447,6 +447,21 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     disabledReason: "VOLTRADE_SNAPSHOT_REFRESH off",
   },
   {
+    // cushingTanks.ts bootCushingTanks (2026-12-29): 20-min tick, one run per ET day
+    // started inside 05:00-07:30 (cushing_tanks.py: lists two folders of free satellite
+    // pictures, reads a new clear one in about 15 s, reads EIA's weekly file). A day whose
+    // run finished before a restart is not run again.
+    id: "cushing_tanks_daily", label: "Oil tank levels at Cushing from satellite pictures (daily, 05:00-07:30 ET)",
+    source: "server/cushingTanks.ts", kind: "daily", tz: "America/New_York", dueMin: 5 * 60,
+    graceMs: 180 * MIN, maxRunMs: 15 * MIN, tradingDaysOnly: false,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_CUSHING_TANKS;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_CUSHING_TANKS off",
+  },
+  {
     // gtrendsArchive.ts bootGtrendsArchive (2026-12-19): 20-min tick, one run
     // per ET day started inside 21:00-23:00 (gtrends_archive_job.py: 20 Google
     // Trends pulls 5 s apart, stops at the first 429, ~2 min). "error" when

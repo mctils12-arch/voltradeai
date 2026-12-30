@@ -432,7 +432,7 @@ export function apiMeta() {
       { path: "/api/v1/meta", params: "-", desc: "This document.", preview: "/api/v1/meta" },
     ],
     coming_gated: [
-      "tank-fill readings (Sentinel-2 — ladder gate 2 not yet passed; experimental readings stay internal)",
+      "oil tank levels at Cushing (Sentinel-2): on the map as readings; not in the API, and no trading signal is claimed (ladder gate 2 not run)",
     ],
     agent_tools: "/api/v1/agent-tools",
     openapi_spec: "/api/v1/openapi.json",

@@ -198,6 +198,7 @@ import { bootFilings13fClusters } from "./filings13fClusters";
 import { bootSnapshotRefresh } from "./snapshotRefresh";
 import { bootGtrendsArchive } from "./gtrendsArchive";
 import { bootImageryWeekly } from "./imageryWeekly";
+import { bootCushingTanks, registerCushingTanks } from "./cushingTanks";
 import { bootNasrRefresh } from "./nasrRefresh";
 import { bootDtccTrsPanel } from "./dtccTrsPanel";
 import { bootDtccTrsGate2 } from "./dtccTrsGate2";
@@ -1853,6 +1854,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Map Master Prompt Part 18): Saturday 16:00-22:00 ET, once per ISO week.
   // VOLTRADE_IMAGERY_WEEKLY=0 disables.
   bootImageryWeekly();
+  // Oil tank levels at Cushing: a new clear satellite picture is read once a day (server/cushingTanks.ts).
+  bootCushingTanks();
   // FAA NASR cycle refresh (2026-12-06, server/nasrRefresh.ts): nightly build of the
   // cycle in effect and the next; the readers switch at the 0901Z rollover.
   // VOLTRADE_NASR_REFRESH=0 stops the job and the readers' use of the volume.
@@ -1999,6 +2002,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // AWC METAR/TAF for every reporting airport (RAW; server/airportWx.ts — bulk cache, one poll per server per 5 min).
   registerAirportWxRoutes(app);
+  // How full each open-roof oil tank at Cushing is, from free satellite pictures (server/cushingTanks.ts).
+  registerCushingTanks(app);
 
   // NOAA CO-OPS water-level gauges: observed vs predicted tide (RAW; server/coopsTides.ts — slow per-server sweep).
   registerTideRoutes(app);
