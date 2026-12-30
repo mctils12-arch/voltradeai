@@ -184,7 +184,7 @@ const NAV_MENUS: NavMenu[] = [
       {
         heading: "Tools",
         items: [
-          { key: "find",      label: "Find",      icon: <Search size={14} />,    description: "Companies by what they run",   accent: "#4d9fff", action: { kind: "tab", tab: "find" } },
+          { key: "find",      label: "Find",      icon: <Search size={14} />,    description: "Companies by what they run",   accent: "var(--accent)", action: { kind: "tab", tab: "find" } },
           { key: "scanner",   label: "Scanner",   icon: <ScanLine size={14} />,  description: "Momentum & unusual activity", accent: "#4d9fff", action: { kind: "tab", tab: "scanner" } },
           { key: "watchlist", label: "Watchlist", icon: <Bookmark size={14} />,  description: "Your tracked tickers",        accent: "#4ade80", action: { kind: "tab", tab: "watchlist" } },
           { key: "research",  label: "Research",  icon: <Scale size={14} />,     description: "Deep-dive fundamentals",      accent: "#c084fc", action: { kind: "tab", tab: "research" } },
