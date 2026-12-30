@@ -1,5 +1,6 @@
 // Submarine cables layer helpers (client/src/lib/submarineCables.ts). Run:
 // npx tsx --test client/src/lib/submarineCables.test.ts
+import { SHAPES_LAYER } from "./leanShapes.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, statSync } from "node:fs";
@@ -478,6 +479,9 @@ test("extra sources: added and torn down with the layer (Law IV teardown)", () =
   addCableExtraLayers(map, extra);
   for (const id of [...Object.values(CABLE_EXTRA_LAYER_IDS), CABLE_LANDING_LAYER_ID]) assert.ok(layers.has(id), id);
   assert.equal((sources.get(CABLE_EXTRA_SOURCE_ID) as { attribution: string }).attribution, CABLE_EXTRA_ATTRIBUTION);
+  // the lines are drawn from tiles cut on request (leanShapes.ts): a source that serves them, and layers that name their part of it
+  for (const id of [CABLE_SOURCE_ID, CABLE_EXTRA_SOURCE_ID]) assert.match((sources.get(id) as { tiles: string[] }).tiles[0], new RegExp(`^vt-shapes://${id}/`));
+  for (const d of [...Object.values(cableLayerDefs()), ...Object.values(cableExtraLayerDefs()), cableApproxLayerDef()]) assert.equal(d["source-layer"], SHAPES_LAYER);
   assert.ok(removeCableLayers(map));
   assert.equal(layers.size, 0); assert.equal(sources.size, 0);
 });

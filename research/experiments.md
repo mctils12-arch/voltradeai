@@ -129447,3 +129447,36 @@ STARVED: no.
 
 **Rollback:** revert (one PR; data file untouched).
 STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E surface outlines), e5g (the 390 tap), e5b (airport tie).
+
+## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — The controlled airspace layer draws the part of the country that is in view (v1.0.2020)
+**MEASURED (owner's PC, Chrome, 03:25 to 03:33 ET, every layer on, 3D ground, map turning):** the controlled airspace alone takes 2.0 ms of the graphics chip's 9.7 ms a frame at 1280x551 and 1.8 of 32.2 at 2560x1440. The same in both windows, so it is the number of corners, not what they cover: 1.19 million, the whole country, on every frame.
+**Before:** all of it went to the chip, also with the map on one city. **After:** over Charlotte at zoom 10.5, 1 to 7 percent of it, whichever window (volumeParts.ts). With the whole country in view it is one draw of everything, as before.
+**How:** when the layer's data lands its triangles are cut into runs that lie close together (15 to 35 ms on the bench, once). Before a frame a run is left out if all of it is past one edge of the window, or behind the earth. The order stays, so what is see-through mixes as before. It sits in the shared volume renderer, so the flight restrictions, GPS cloud, aurora and meteor shapes have it too; those are small and gain little.
+**Page time for the choice:** about 0.1 ms a frame for 6,750 runs.
+**On the site's own page run without a screen**, Charlotte at zoom 10.5, 1280x551: 6.11 million corners a frame before, 4.93 after; what is left is the 3D ground.
+**Checked:** 60 cameras (zoom 3 to 16, tilt 0 to 84, globe, flat and between, a phone's window and 2560x1440) over the real file: no triangle that shows by the chip's own rule is left out, and the order holds. **Not checked yet:** the chip's time in his browser with it. INFERRED: about 1.9 ms of chip less a frame near a city.
+**Rollback:** revert.
+STARVED: no. Queued: the list of all layers by cost; the GPS cloud's 2.6 ms of chip in the large window.
+
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The controlled airspace layer holds a quarter of the memory (v1.0.2020)
+**MEASURED (map-speed/memory.md, the site's own page run without a screen, garbage cleared, main memory only):** of all 302 layers this one held the most, 126 MB: 75 in the page and 51 in MapLibre's helper. The page kept the file, its outlines as a second list, the columns' corners as pairs of numbers and the 30 MB of triangles that are on the graphics chip anyway; the helper kept a copy of the outlines and every tile cut from them.
+**After:** ground and photos plus this layer 292 -> 202 MB. The outlines are one block of whole numbers (leanShapes.ts, under 3.5 MB), moved to a small helper of its own that cuts a map tile when it is asked for; the columns' rings are flat; the triangles are let go of once they are on the chip and built again if the graphics context is lost; the file's corners are dropped when both are made, the words for the cards stay.
+**The same picture and the same taps:** tiles of the real file cut both ways and compared corner by corner (every tile of zoom 0 to 4, and nine places from the Aleutians to Puerto Rico at zoom 5 to 18, with MapLibre's own library): same shapes, order, tags and corners, one dot of 8,192 apart at most. The columns' triangles are byte for byte the same, 4,000 taps on them give the same shelf. On the page itself, eight views (zoom 1.5 to 17, flat, tilted, globe) in 1280x551, 384x824 and 824x384: the same shapes answer at the same points.
+**A miss on the way:** cutting on the page's own thread took 4 to 6 ms for a tile that holds a third of the country, 0.5 ms a frame of a fast zoom and longer single frames. So it moved to the helper; until that is there, and if it never starts, the page cuts.
+**Time a frame (bench, all 302 layers, live 1990 against this, ms while the map moves):** 1280x551 11.7 and 12.0, 2560x1440 22.1 and 21.3, 384x824 8.5 and 9.4; a fast zoom 33.7 and 33.7 (four runs of 246 frames), 82 and 86, 26 and 30: the same within what two runs of one build differ. Choosing what is in view takes 0.29 ms of a zoom frame (0.03 before), for about 98 percent fewer corners on the chip over a city. Switching the layer on: about 260 ms of page work before, 204 after.
+**A lost graphics context:** the outlines are back by themselves as before (their source asks the helper), the columns by the layer keeper.
+**Built on** the draft that draws only what is in view (v1.0.2019), which it holds.
+**With v1.0.1994** (transition areas from zoom 6, their sheets in a mesh of their own): kept as it is; both meshes let go of their triangles. The eight views were compared again against 1994, 1280x551 and 384x824: the same shapes, the same taps.
+**Rollback:** revert.
+STARVED: no. Queued: who still reads the page's copies of cameras, sea cables and ships.
+
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The sea cables hold half the memory (v1.0.2021)
+**MEASURED (the site's own page run without a screen, garbage cleared, main memory only):** the cables added 68 MB to a map of 166: the page kept three files of lines (6 MB on disk) twice, MapLibre's helper a third copy and every tile cut from them.
+**After:** 33 MB of the 68. The lines are held once, as one block of whole numbers, in the helper that the controlled airspace already uses (leanShapes.ts, now for open lines too), which cuts a map tile when it is asked for. The page keeps the tables the cards are made from. With every layer on, this and the airspace together: 740 -> 612 MB.
+**The same picture, taps and cards:** the three real files cut both ways and compared corner by corner (every tile of zoom 0 to 4, eight places at zoom 5 to 18): the same. On the page itself, nine views (zoom 1.4 to 12, flat, tilted, globe, date line) in 1280x551, 384x824 and 824x384, against the live build: the same cables at the same points, the same layers, dashes and colors both by service and by type, the same cards with owner and status, the same tap-to-trace. On the narrow phone the cards of the turning globe differ between two runs of the live build too, so they were not counted there.
+**Time a frame (bench, ms while the map moves, live 1994 against this):** cables alone 2.4 and 2.5 at 1280x551, 4.7 and 4.9 at 2560x1440. All 302 layers: 12.5 and 11.7 at 1280x551, 18.4 and 18.3 at 2560x1440, 8.5 and 9.1 at 384x824 (six runs each, 8.0 to 9.1 and 8.3 to 9.7); a fast zoom 46 and 37, 80 and 85, 24 and 25.
+**The picture check:** it read the lines out of the page's copy, which is gone. It now asks the drawn map: halfway along the longest gaps of the files (up to 4,310 km) the cable must run through the middle of the great circle and not through the straight line's.
+**A lost graphics context:** all 459 shapes in view are back, as on the live build.
+**Built on** the airspace draft (v1.0.2020), which it holds.
+**Rollback:** revert.
+STARVED: no. Queued: the cameras' view cones, then the first list MapLibre keeps for live layers.
