@@ -16509,6 +16509,7 @@ async function main() {
     const fail = (m) => failures.push("tanks: " + m);
     const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
     page.on("pageerror", (e) => fail("pageerror: " + e.message));
+    page.on("console", (m) => { if (/^\[VT\]|Error/.test(m.text()) && !/Failed to load resource|net::/.test(m.text())) (info.said ??= []).length < 6 && info.said.push(m.text().slice(0, 200)); });
     const { execFileSync } = await import("node:child_process");
     const say = (code) => execFileSync("npx", ["tsx", "-e", `import { loadCushingTanks, cushingTanksPayload, tankHistory } from "./server/cushingTanks.ts"; const { readings, tanks } = loadCushingTanks({ DATA_DIR: "/nonexistent" }); ${code}`], { cwd: ROOT, encoding: "utf8", maxBuffer: 64e6 });
     const [all, hist] = JSON.parse(say(`console.log(JSON.stringify([cushingTanksPayload(readings, tanks), Object.fromEntries(tanks.map((t) => [t.id, tankHistory(readings, tanks, t.id)]))]))`));
@@ -16553,7 +16554,7 @@ async function main() {
       }, [what]);
       if (!spot) { fail(`${w}: nothing of kind ${what} in view`); return null; }
       await page.mouse.click(spot.x, spot.y);
-      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: a tap on ${what} opened no card`); return null; }
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: a tap on ${what} (${spot.id} at ${Math.round(spot.x)},${Math.round(spot.y)}) opened no card; ${JSON.stringify(await page.evaluate(([x, y]) => { const m = window.__vtMap, r = m.getContainer().getBoundingClientRect(); return { under: m.queryRenderedFeatures([x - r.left, y - r.top]).slice(0, 5).map((f) => `${f.layer.id}:${f.properties.text ?? f.properties.k ?? ""}`), menu: document.querySelector(".vt-pick-menu")?.innerText ?? null, top: document.elementFromPoint(x, y)?.className?.toString().slice(0, 60), cards: [...document.querySelectorAll('[role="dialog"]')].map((d) => d.getAttribute("aria-label")) }; }, [spot.x, spot.y]).catch((e) => String(e)))}`); return null; }
       await page.waitForTimeout(700);
       await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 800 }).catch(() => {});
       await page.waitForTimeout(600);

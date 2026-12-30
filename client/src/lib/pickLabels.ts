@@ -15,7 +15,7 @@ const BY_LAYER: ReadonlyArray<[RegExp, (p: Props) => string]> = [
   [/^nuke-(pts|year)$/, (p) => nuclearTestName(p.n, p.d)],
   [/^(nukefac|nukeacc)-/, (p) => str(p.n)],
   [/^dams-/, (p) => str(p.n) || (str(p.id) ? `Dam ${str(p.id)}` : "")],
-  [/^cushing-(tanks|hub)/, (p) => (p.hub ? "Cushing oil tanks" : typeof p.pct === "number" ? `Oil tank, about ${p.pct}% full` : "Oil tank")],
+  [/^cushing-(tanks|hub)/, (p) => (p.hub ? "Cushing oil tanks" : typeof p.pct === "number" ? `Oil tank, ${p.pct < 5 ? "under 5" : `about ${p.pct}`}% full` : "Oil tank")],
   [/^refineries$/, (p) => (str(p.site) ? `${titleCaseName(str(p.site))} refinery` : "")],
   [/^(critical-minerals|offshore-platforms)$/, (p) => str(p.n)],
   [/^mil-inst-/, militaryTitle],

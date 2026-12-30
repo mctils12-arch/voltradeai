@@ -41,13 +41,13 @@ export const HUB_VIEW = { center: [-96.7545, 35.938] as [number, number], zoom: 
 /** 340 tanks of 32 corners and their labels: under 1 MB on the graphics card. */
 export const TANK_MAX_FEATURES = 600;
 
-/** One hue, light to dark: more oil, darker. */
+/** One hue, light to dark: more oil, darker. The lightest is still yellow: most real roofs are white. */
 export const TANK_LEVELS: readonly { from: number; to: number; color: string; label: string }[] = [
-  { from: 0, to: 20, color: "#fef0c7", label: "Under 20% full" },
-  { from: 20, to: 40, color: "#fbcb5c", label: "20 to 40% full" },
-  { from: 40, to: 60, color: "#ee9420", label: "40 to 60% full" },
-  { from: 60, to: 80, color: "#b85a0c", label: "60 to 80% full" },
-  { from: 80, to: 101, color: "#6d2c08", label: "80% full or more" },
+  { from: 0, to: 20, color: "#ffe98a", label: "Under 20% full" },
+  { from: 20, to: 40, color: "#fdbf2d", label: "20 to 40% full" },
+  { from: 40, to: 60, color: "#ee8a16", label: "40 to 60% full" },
+  { from: 60, to: 80, color: "#b35309", label: "60 to 80% full" },
+  { from: 80, to: 101, color: "#642706", label: "80% full or more" },
 ];
 export const TANK_UNREAD_COLOR = "#94a3b8";
 export const TANK_UNREAD_LABEL = "No level: closed roof, small tank or no clear picture";
@@ -63,6 +63,11 @@ export function roundBbl(n: number): string {
   const step = 10 ** Math.max(3, Math.floor(Math.log10(n)) - 1);
   return (Math.round(n / step) * step).toLocaleString("en-US");
 }
+
+/** A reading this low is within its error of empty, so it is said as "under 5%". */
+export const LOW_PCT = 5;
+export const levelText = (pct: number): string => (pct < LOW_PCT ? `<${LOW_PCT}%` : `${pct}%`);
+const levelWords = (pct: number): string => (pct < LOW_PCT ? `under ${LOW_PCT}% full` : `about ${pct}% full`);
 
 /** A circle on the ground, `n` corners. */
 export function tankRing(lon: number, lat: number, rM: number, n = 32): [number, number][] {
@@ -85,9 +90,11 @@ export function tankGeo(d: TankDoc) {
     const read = t.k === "r" && t.pct != null;
     const properties = {
       id: t.id, k: t.k, wall: t.wall, color: read ? levelColor(t.pct!) : TANK_UNREAD_COLOR,
-      ...(read ? { pct: t.pct, oil: Math.max(0.4, (t.wall * t.pct!) / 100), text: `${t.pct}%` } : {}),
+      ...(read ? { pct: t.pct, oil: Math.max(0.4, (t.wall * t.pct!) / 100), text: levelText(t.pct!) } : {}),
     };
     shells.push({ type: "Feature", properties, geometry: { type: "Polygon", coordinates: [tankRing(t.lon, t.lat, t.r)] } });
+    // a little inside the wall: two faces in one place flicker
+    if (read) shells.push({ type: "Feature", properties: { ...properties, in: 1 }, geometry: { type: "Polygon", coordinates: [tankRing(t.lon, t.lat, t.r - Math.max(1.2, t.r * 0.05))] } });
     if (read) points.push({ type: "Feature", properties, geometry: { type: "Point", coordinates: [t.lon, t.lat] } });
   }
   const last = d.hub[d.hub.length - 1];
@@ -99,10 +106,10 @@ const FONT = ["Open Sans Semibold"];
 export function tankLayerDefs(color: string): Record<string, unknown>[] {
   return [
     // the oil: as high as it stands in the tank
-    { id: TANK_OIL_LAYER, type: "fill-extrusion", source: TANKS_SOURCE, minzoom: TANKS_FROM_ZOOM, filter: ["==", ["get", "k"], "r"],
+    { id: TANK_OIL_LAYER, type: "fill-extrusion", source: TANKS_SOURCE, minzoom: TANKS_FROM_ZOOM, filter: ["has", "in"],
       paint: { "fill-extrusion-color": ["get", "color"], "fill-extrusion-height": ["get", "oil"], "fill-extrusion-base": 0, "fill-extrusion-opacity": 0.95, "fill-extrusion-vertical-gradient": true } },
     // the tank round it: clear over the oil, grey where there is no level
-    { id: TANK_SHELL_LAYER, type: "fill-extrusion", source: TANKS_SOURCE, minzoom: TANKS_FROM_ZOOM,
+    { id: TANK_SHELL_LAYER, type: "fill-extrusion", source: TANKS_SOURCE, minzoom: TANKS_FROM_ZOOM, filter: ["!", ["has", "in"]],
       paint: { "fill-extrusion-color": ["case", ["==", ["get", "k"], "r"], "#e8f1fb", TANK_UNREAD_COLOR], "fill-extrusion-height": ["get", "wall"], "fill-extrusion-base": 0, "fill-extrusion-opacity": 0.28 } },
     { id: TANK_LABEL_LAYER, type: "symbol", source: TANKS_POINT_SOURCE, minzoom: 14,
       layout: { "text-field": ["get", "text"], "text-font": FONT, "text-size": ["interpolate", ["linear"], ["zoom"], 14, 10.5, 16, 14], "text-allow-overlap": false, "text-padding": 1 },
@@ -162,8 +169,9 @@ export function tankDetail(t: Tank, d: TankDoc, units: UnitSystem = getUnits()):
   const facts: { label: string; value: string }[] = [];
   if (read) {
     facts.push({ label: "Satellite picture", value: day(t.date!) });
-    facts.push({ label: "Oil in it", value: `about ${roundBbl(tankOilBbl(t))} barrels` });
-    facts.push({ label: "Oil stands", value: `about ${fmtMeters((t.wall * t.pct!) / 100, 0, units)} deep` });
+    const low = t.pct! < LOW_PCT, most = { ...t, pct: LOW_PCT };
+    facts.push({ label: "Oil in it", value: low ? `under ${roundBbl(tankOilBbl(most))} barrels` : `about ${roundBbl(tankOilBbl(t))} barrels` });
+    facts.push({ label: "Oil stands", value: low ? `under ${fmtMeters((t.wall * LOW_PCT) / 100, 0, units)} deep` : `about ${fmtMeters((t.wall * t.pct!) / 100, 0, units)} deep` });
   }
   facts.push({ label: "Tank", value: `${wide} wide, ${high} high` });
   facts.push({ label: "Holds up to", value: `about ${roundBbl(tankRoomBbl(t))} barrels` });
@@ -172,11 +180,11 @@ export function tankDetail(t: Tank, d: TankDoc, units: UnitSystem = getUnits()):
     : t.k === "s" ? "This tank is too small for the satellite's pictures, so its level isn't shown."
       : `No clear picture of this tank in the 45 days up to ${day(d.picture)}, so its level isn't shown.`;
   return {
-    title: read ? `Oil tank, about ${t.pct}% full` : "Oil tank",
+    title: read ? `Oil tank, ${levelWords(t.pct!)}` : "Oil tank",
     subtitle: read ? `Cushing, Oklahoma · ${day(t.date!)}` : "Cushing, Oklahoma · no level",
-    peek: read ? `About ${t.pct}% full on ${day(t.date!)}` : why,
+    peek: read ? `${levelWords(t.pct!).replace(/^./, (c) => c.toUpperCase())} on ${day(t.date!)}` : why,
     body: read ? `${READ_FROM} ${tankSureness(d)}\n\n${NOT_A_SIGNAL}` : why,
-    stats: read ? [{ label: "Full", value: `${t.pct}%` }, { label: "Barrels", value: `~${roundBbl(tankOilBbl(t))}` }] : [{ label: "Wide", value: wide }, { label: "High", value: high }],
+    stats: read ? [{ label: "Full", value: levelText(t.pct!) }, { label: "Barrels", value: t.pct! < LOW_PCT ? `<${roundBbl(tankOilBbl({ ...t, pct: LOW_PCT }))}` : `~${roundBbl(tankOilBbl(t))}` }] : [{ label: "Wide", value: wide }, { label: "High", value: high }],
     facts, sourceTag: "Sentinel-2", sourceUrl: TANK_SOURCE_URL, tankPanel: read ? t.id : "",
   };
 }

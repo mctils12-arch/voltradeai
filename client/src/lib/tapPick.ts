@@ -135,6 +135,18 @@ export function lineDistance(map: PickMap, p: Pt, geometry: LinePickFeature["geo
   return best;
 }
 
+/** the middle of a drawn outline: where the ring of a picked solid goes */
+function middleOf(c: unknown): [number, number] | undefined {
+  let w = Infinity, e = -Infinity, s = Infinity, n = -Infinity;
+  const walk = (v: unknown): void => {
+    if (!Array.isArray(v)) return;
+    if (typeof v[0] !== "number") { v.forEach(walk); return; }
+    w = Math.min(w, v[0]); e = Math.max(e, v[0]); s = Math.min(s, v[1]); n = Math.max(n, v[1]);
+  };
+  walk(c);
+  return w <= e ? [(w + e) / 2, (s + n) / 2] : undefined;
+}
+
 const ids = new WeakMap<object, number>();
 let nextId = 1;
 const handlerId = (h: object | undefined): number => { if (!h) return 0; let n = ids.get(h); if (!n) ids.set(h, (n = nextId++)); return n; };
@@ -188,13 +200,15 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
   for (const f of near) {
     const id = f.layer?.id ?? "", type = f.layer?.type ?? "";
     if (!id || NOT_THINGS.test(id) || isNotAPick(id) || BACKDROP.test(id) || !drawn(id, type)) continue;
-    const kind: PickKind = type === "line" ? "line" : type.startsWith("fill") ? "area" : type === "symbol" && onlyName(id) ? "name" : "point";
+    // a solid stands on the ground like a mark does: a tank beside an airport is meant, not the airfield round it
+    const solid = type === "fill-extrusion";
+    const kind: PickKind = solid ? "point" : type === "line" ? "line" : type.startsWith("fill") ? "area" : type === "symbol" && onlyName(id) ? "name" : "point";
     const handler = kind === "line" ? clickTargetCandidates(id).map((c) => clickTargetFor(map, c)).find(Boolean) : clickTargetFor(map, id);
     if (!handler && kind !== "line") continue; // a label, or a picture: nothing opens
     const top = under.get(sameThing(f)), hit = top !== undefined;
-    const g = f.geometry?.type === "Point" ? (f.geometry.coordinates as [number, number]) : undefined;
+    const g = f.geometry?.type === "Point" ? (f.geometry.coordinates as [number, number]) : solid ? middleOf(f.geometry?.coordinates) : undefined;
     let dist: number;
-    if (kind === "area") { if (!hit) continue; dist = top * 1e-3; }
+    if (kind === "area" || solid) { if (!hit) continue; dist = top * 1e-3; }
     else if (kind === "line") dist = hit ? top * 1e-3 : lineDistance(map, p, f.geometry); // on several: the top one first
     else {
       // a standing symbol (lib/standingSymbols.ts) is the line from its spot up to the middle of its sign
@@ -284,7 +298,7 @@ const NAMED_FOR: Record<string, string> = {
   pp: "powerplants", camd_plants: "plant_operations", nrc_reactor: "nrc_reactor_status", nuke: "nucleartests", nukefac: "nukefacilities",
   nukeacc: "nukeaccidents", coalmine: "coal_mine_features", coalterm: "coal_terminals", oremine: "iron_ore_mines", ironsteel: "iron_steel_plants",
   lngshipyard: "lng_shipyards", steelraw: "steel_raw_materials", mil_inst: "military_installations", qh: "quakehistory", wv: "waterviolators",
-  storm_outlook: "storm_reports",
+  storm_outlook: "storm_reports", cushing: "tank_fill",
 };
 
 interface RegistryLayer { id: string; name: string; band?: { floorM?: number | null; ceilM?: number | null } }

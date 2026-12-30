@@ -28,6 +28,10 @@ test("the oil stands as high as the reading; a tank without a level is grey and 
   const g = tankGeo(doc), by = Object.fromEntries(g.shells.features.map((f) => [f.properties.id, f.properties]));
   assert.equal(by.a.oil, 9.3); assert.equal(by.a.color, levelColor(62)); assert.equal(by.a.text, "62%");
   assert.ok(Number(by.low.oil) > 0, "an empty tank's colour still shows");
+  assert.equal(by.low.text, "<5%", "a reading within its own error of empty is not given as a figure");
+  const low = tankDetail(doc.tanks[1], doc, "imperial");
+  assert.equal(low.title, "Oil tank, under 5% full"); assert.equal(low.stats[1].value, "<24,000"); assert.match(low.peek, /^Under 5% full on Dec 24/);
+  assert.ok(g.shells.features.filter((f) => f.properties.in).every((f) => f.properties.k === "r"), "only a tank with a level has oil in it");
   for (const id of ["shut", "tiny", "dark"]) {
     assert.equal(by[id].color, TANK_UNREAD_COLOR);
     for (const k of ["pct", "oil", "text"]) assert.ok(!(k in by[id]), `${id} ${k}`);
