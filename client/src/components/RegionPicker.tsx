@@ -297,10 +297,15 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
     place();
     // …and once more after the map's controls have finished sliding (the nav
     // cluster follows the panel with a 0.2s transition), unless moved by hand
-    const settle = window.setTimeout(() => { if (!moved.current) place(true); }, 280);
+    const again = () => { if (!moved.current) place(true); };
+    const settle = window.setTimeout(again, 280);
+    // a busy page starts that slide late and ends it after the timer: the slide's own end says when, too
+    const page = (rootRef.current?.offsetParent ?? null) as HTMLElement | null;
+    const onSlid = (e: TransitionEvent) => { if (e.propertyName === "right" && (e.target as Element).matches(".vt-nav-cluster")) again(); };
+    page?.addEventListener("transitionend", onSlid);
     const onResize = () => place();
     window.addEventListener("resize", onResize);
-    return () => { window.clearTimeout(settle); window.removeEventListener("resize", onResize); };
+    return () => { window.clearTimeout(settle); page?.removeEventListener("transitionend", onSlid); window.removeEventListener("resize", onResize); };
   }, [place, panelOpen]);
 
   // focus the dialog (not the search box: on a phone that would raise the keyboard)
