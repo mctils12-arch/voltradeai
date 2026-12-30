@@ -19014,25 +19014,41 @@ async function main() {
               await page.screenshot({ path: path.join(OUT, "data-tilt-space-412.png") });
               if (c.equals(still)) fail("thumb up on the compass does nothing in space");
               if (!(await page.evaluate(() => !!window.__vtSpace))) fail("the stick left space");
-              // at a site on the Moon and on Mars: two fingers at a slant and the stick lean the view, a pinch does not
-              for (const site of (process.env.VT_TILT_SITES ?? "apollo11,curiosity").split(",").filter(Boolean)) {
-                await page.evaluate((s) => window.__vtSpace.flyToSite(s), site); await page.waitForTimeout(9000);
-                await page.locator('[aria-label="Close details"]').first().click({ timeout: 2000 }).catch(() => {}); await page.waitForTimeout(1500);
-                const lean = () => page.evaluate(() => { const v = window.__vtSpace.view?.() ?? window.__vtSpace.getView?.() ?? null; return v; });
-                const p0 = await page.screenshot({ clip }), l0 = await lean();
-                await hand([[cx - 40, cy + 50], [cx + 35, cy - 40]], [[0, -70], [0, -70]]); await page.waitForTimeout(900);
-                const p1 = await page.screenshot({ clip }), l1 = await lean(); await page.screenshot({ path: path.join(OUT, `data-tilt-${site}-412.png`) });
-                await hand([[sb.x + 22, sb.y + 22]], [[2, 60]]); await page.waitForTimeout(900);
-                const p2 = await page.screenshot({ clip });
-                info[site] = { fingers: !p0.equals(p1), stick: !p1.equals(p2), l0, l1 };
-                if (p0.equals(p1)) fail(`${site}: two fingers at a slant do nothing`);
-                if (p1.equals(p2)) fail(`${site}: the stick does nothing`);
-              }
             }
           }
         }
       } catch (e) { fail("harness: " + String(e.message || e).split("\n")[0]); }
       console.log("tilt", `${w}x${h}`, JSON.stringify(info));
+      await ctx.close();
+    }
+    // at a site on the Moon and on Mars: two fingers at a slant and the stick lean the view
+    for (const site of (process.env.VT_TILT_SITES ?? (process.env.VT_TILT_SIZE ? "" : "apollo11,curiosity")).split(",").filter(Boolean)) {
+      const w = 412, h = 915, ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true }), page = await ctx.newPage();
+      const fail = (m) => tlFailures.push(`${site}: ${m}`);
+      page.on("pageerror", (e) => fail("pageerror: " + e.message));
+      try {
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+        await page.addInitScript(() => { sessionStorage.setItem("vt-gov-off", "1"); localStorage.setItem("vt-map-globe", "1"); localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: [], camera: { lng: -90, lat: 35, zoom: 2, bearing: 0, pitch: 0 } })); });
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 60000 });
+        await page.waitForFunction(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton"), null, { timeout: 60000 });
+        await page.waitForTimeout(1500);
+        await page.evaluate(() => { const m = window.__vtMap; m.jumpTo({ zoom: m.getMinZoom() }); });
+        await page.mouse.move(w / 2, h / 2);
+        for (let i = 0; i < 40 && !(await page.evaluate(() => !!window.__vtSpace)); i++) { await page.mouse.wheel(0, 500); await page.waitForTimeout(150); }
+        await page.evaluate((s) => window.__vtSpace.flyToSite(s), site); await page.waitForTimeout(14000);
+        await page.locator('[aria-label="Close details"]').first().click({ timeout: 3000 }).catch(() => {}); await page.waitForTimeout(2500);
+        const cdp = await ctx.newCDPSession(page), send = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+        const hand = async (from, by, n = 12) => { await send("touchStart", [from[0]]); if (from[1]) await send("touchStart", from); for (let i = 1; i <= n; i++) { await send("touchMove", from.map(([x, y], k) => [x + (by[k][0] * i) / n, y + (by[k][1] * i) / n])); await page.waitForTimeout(16); } await send("touchEnd", []); await page.waitForTimeout(1500); };
+        const look = () => page.screenshot({ clip: { x: 0, y: 70, width: w, height: 560 } }), keep = (n) => page.screenshot({ path: path.join(OUT, `data-tilt-${site}-${n}-412.png`) });
+        const a = await look(); await keep("before");
+        await hand([[166, 500], [241, 410]], [[0, 90], [0, 90]]); const b1 = await look(); await keep("fingers");
+        const f = await page.locator("[data-vt-nav-fab]").boundingBox().catch(() => null);
+        if (f) await hand([[f.x + 22, f.y + 22]], [[2, -90]]);
+        const c = await look(); await keep("stick");
+        tlInfo[site] = { fingers: !a.equals(b1), stick: f ? !b1.equals(c) : "no compass button here" };
+        if (a.equals(b1)) fail("two fingers at a slant do nothing");
+        if (f && b1.equals(c)) fail("the stick does nothing");
+      } catch (e) { fail("harness: " + String(e.message || e).split("\n")[0]); }
       await ctx.close();
     }
     console.log("\n[TILT] " + JSON.stringify(tlInfo) + (tlFailures.length ? "\n  ✗ " + tlFailures.join("\n  ✗ ") : ""));

@@ -752,7 +752,7 @@ export default function MapNavCluster({
       el.removeEventListener("touchmove", onMove, { capture: true } as any);
       el.removeEventListener("touchend", onEnd, { capture: true } as any);
       el.removeEventListener("touchcancel", onEnd, { capture: true } as any);
-      try { if (was) own?.enable?.(); } catch {}
+      if (was) own?.enable?.();
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [map, mapReady]);
@@ -908,7 +908,7 @@ export default function MapNavCluster({
   const onStickDown = (e: React.PointerEvent<HTMLButtonElement>) => {
     stickRef.current = { x: e.clientX, y: e.clientY, axis: null };
     stickMovedRef.current = false;
-    try { e.currentTarget.setPointerCapture(e.pointerId); } catch {}
+    e.currentTarget.setPointerCapture(e.pointerId);
   };
   const onStickMove = (e: React.PointerEvent<HTMLButtonElement>) => {
     const s = stickRef.current;
