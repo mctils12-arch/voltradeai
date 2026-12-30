@@ -17,6 +17,7 @@ import { SHIPS, buildShip } from "./ships.mjs";
 import { SATS, buildSat } from "./sats.mjs";
 import { LANDERS, buildLander } from "./landers.mjs";
 import { MARS_LANDERS } from "./marslanders.mjs";
+import { DEEP } from "./deepspace.mjs";
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../client/public/models");
 const FLEET = [...FLEET1, ...FLEET2];
@@ -24,7 +25,7 @@ const OWN = "our own geometry";
 const jobs = [
   ...FLEET.map((s) => ({ id: s.id, kind: "aircraft", name: s.name, ref: s.ref, s, L: s.L })),
   ...SHIPS.map((s) => ({ id: `ship_${s.id}`, kind: "ship", name: s.name, ref: "typical proportions of the class; a general shape, never a named ship", s, L: s.L })),
-  ...SATS.map((s) => ({ id: `sat_${s.id}`, kind: "satellite", name: s.name, ref: s.ref, s, L: 0 })),
+  ...[...SATS, ...DEEP].map((s) => ({ id: `sat_${s.id}`, kind: "satellite", name: s.name, ref: s.ref, s, L: 0 })),
   ...LANDERS.map((s) => ({ id: `moon_${s.id}`, kind: "lander", name: s.name, ref: s.ref, s, L: 0 })),
   ...MARS_LANDERS.map((s) => ({ id: `mars_${s.id}`, kind: "lander", name: s.name, ref: s.ref, s, L: 0 })),
 ];
@@ -50,7 +51,7 @@ function build(j) {
   const r = writeVtm2(path.join(OUT, `${j.id}.vtm`), hi, lo, { lengthM: j.L, groundM });
   const x = close ? writeVtm2(path.join(OUT, `${j.id}-x.vtm`), close, null, { lengthM: j.L, groundM }) : null;
   const box = hi.bounds((v) => v.mat !== MAT.FOAM), size = (j.kind === "ship" ? box.mx.map((v, k) => v - box.mn[k]) : r.mx.map((v, k) => v - r.mn[k])).map((v) => +v.toFixed(2)); // foam is not part of the ship
-  return { id: j.id, kind: j.kind, name: j.name, shape: j.kind === "ship" || j.s.general || /^heli/.test(j.id) ? "general" : "type", source: `${OWN}: ${j.ref}`, licence: "VolTradeAI, own work", paidSite: true, sizeM: size, triangles: [r.tHi, r.tLo], bytes: r.bytes, ...(x ? { closeTriangles: x.tHi, closeBytes: x.bytes } : {}) };
+  return { id: j.id, kind: j.kind, name: j.name, shape: j.kind === "ship" || j.s.general || /^heli/.test(j.id) ? "general" : "type", source: `${OWN}: ${j.ref}`, licence: "VolTradeAI, own work", paidSite: true, sizeM: size, triangles: [r.tHi, r.tLo], bytes: r.bytes, ...(x ? { closeTriangles: x.tHi, closeBytes: x.bytes } : {}), ...(j.s.faces ? { faces: j.s.faces, bodyAt: [0, 0, 0], ...(j.s.frameM ? { frameM: j.s.frameM } : {}) } : {}) };
 }
 
 if (isMainThread) {
