@@ -276,7 +276,7 @@ import { framePace, installFramePace } from "@/lib/framePace";
 import { installGroundFill } from "@/lib/groundFill";
 import { installWideTiles } from "@/lib/wideTiles";
 import { installPhotoLoader } from "@/lib/photoLoader";
-import { createMatcher, installPhotoTone } from "@/lib/photoTone";
+import { installPhotoTone, matcherOf, tonePinned } from "@/lib/photoTone";
 import { installMapOpening } from "@/lib/mapOpening";
 import { installCanvasSize } from "@/lib/canvasSize";
 import { installGroundLookups } from "@/lib/groundLookups";
@@ -4230,7 +4230,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             ? await createImageBitmap(blob, { resizeWidth: 1024, resizeHeight: 1024, resizeQuality: "high" })
             : await createImageBitmap(blob);
           if (ac.signal.aborted) { bmp.close(); return; }
-          cap.setImage(pole, bmp);
+          cap.setImage(pole, bmp, mapPreset !== "daily");
           setPolarInfo((prev) => ({ ...prev, [pole]: { date, daily, variant: mapPreset === "daily" ? "daily" : "map" } }));
         })
         .catch((err) => {
@@ -4978,11 +4978,14 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // The photo is drawn the moment it is there, also while the camera moves.
         // Coarse ground first, then the sharp tiles (lib/groundFill.ts), all in one tone (lib/photoTone.ts).
         // Photos are fetched and unpacked in a worker (lib/photoLoader.ts).
+        // Land in lib/photoTone.ts, the open sea in lib/seaTone.ts.
+        const matcher = matcherOf(map);
         const photo = installGroundFill(map, "imagery", (tm) => {
           installPhotoLoader(maplibregl as unknown as Parameters<typeof installPhotoLoader>[0], tm._source,
             () => new Worker(new URL("../lib/photoWorker.ts", import.meta.url), { type: "module" }));
-          installPhotoTone(tm, createMatcher((map as unknown as { painter?: { context?: Parameters<typeof createMatcher>[0] } }).painter?.context));
+          installPhotoTone(tm, matcher());
         });
+        tonePinned(map, "imagery-pin", matcher);
         bakeBatcher = installTerrainBakeBatcher(map as unknown as Parameters<typeof installTerrainBakeBatcher>[0], undefined, undefined, photo);
         const batcher = bakeBatcher;
         bakeKeeper = installTerrainBakeKeeper(map as unknown as Parameters<typeof installTerrainBakeKeeper>[0],

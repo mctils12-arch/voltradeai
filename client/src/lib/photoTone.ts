@@ -12,7 +12,8 @@
 // by colour. Both show the same ground there, so where the scenes agree nothing
 // changes. Everything finer (fields, roads, roofs) is the tile's own.
 // It is a power curve, so black stays black and white stays white. Open water
-// keeps its own blue: the far picture shows it green near many coasts.
+// keeps its own blue there: the far picture shows it green near many coasts. The
+// painted sea of the levels before that has its own rule (lib/seaTone.ts).
 //
 // The work is one small draw on the graphics chip when a tile arrives (its
 // mipmaps already hold the averages). A tile whose coarser one is still on its
@@ -23,6 +24,7 @@
 // stored, only how it is shown, like the contrast setting beside it.
 
 import { anchorLevel, FIRST_LEVEL, type PhotoManagerLike, type TileIDLike } from "./groundFill.ts";
+import { SEA_GLSL, SEA_LAST, seaUniforms, setSea } from "./seaTone.ts";
 
 /** The first level that is matched; up to here the photo is one even picture. */
 export const TONED_FROM = 12;
@@ -61,20 +63,45 @@ interface TextureLike { texture: WebGLTexture; size: [number, number]; useMipmap
 interface ContextLike { gl: WebGL2RenderingContext; setDirty(): void }
 export interface TonedTile { tileID: TileIDLike; state?: string; aborted?: boolean; texture?: TextureLike | null; hasData(): boolean }
 
-export type Matcher = (tile: TonedTile, coarser: TonedTile) => boolean;
+const SEA_FRAG = `#version 300 es
+precision highp float;
+uniform sampler2D own; uniform vec2 lod;
+in vec2 uv; out vec4 o;${SEA_GLSL}
+void main(){
+  vec4 c = texture(own, uv);
+  o = vec4(seaTone(c.rgb, textureLod(own, uv, lod.x).rgb, textureLod(own, uv, lod.y).rgb), c.a);
+}`;
+
+export type Matcher = ((tile: TonedTile, coarser: TonedTile) => boolean) & {
+  /** give the painted sea of a tile up to level SEA_LAST its colour */
+  sea?(tile: TonedTile): boolean;
+  /** the tile is gone, and what was kept of it can go too */
+  drop?(tile: TonedTile): void;
+};
 
 /** The draw itself. Null when the graphics chip or MapLibre offers less than it needs. */
 export function createMatcher(context: ContextLike | null | undefined): Matcher | null {
   const gl = context?.gl;
   if (!gl || typeof gl.texStorage2D !== "function" || typeof context?.setDirty !== "function") return null;
-  let kit: { program: WebGLProgram; fbo: WebGLFramebuffer; vao: WebGLVertexArrayObject; at: WebGLUniformLocation | null; lod: WebGLUniformLocation | null; size: number } | null = null;
-  const build = (size: number) => {
+  interface Kit { fbo: WebGLFramebuffer; vao: WebGLVertexArrayObject; size: number
+    land: { program: WebGLProgram; at: WebGLUniformLocation | null; lod: WebGLUniformLocation | null }
+    sea: { program: WebGLProgram; lod: WebGLUniformLocation | null; at: ReturnType<typeof seaUniforms> } }
+  let kit: Kit | null = null;
+  const build = (size: number): Kit => {
     const shader = (type: number, src: string) => { const s = gl.createShader(type)!; gl.shaderSource(s, src); gl.compileShader(s); return s; };
-    const program = gl.createProgram()!;
-    gl.attachShader(program, shader(gl.VERTEX_SHADER, VERT));
-    gl.attachShader(program, shader(gl.FRAGMENT_SHADER, FRAG));
-    gl.linkProgram(program);
-    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "photo tone");
+    const link = (frag: string) => {
+      const program = gl.createProgram()!;
+      gl.attachShader(program, shader(gl.VERTEX_SHADER, VERT));
+      gl.attachShader(program, shader(gl.FRAGMENT_SHADER, frag));
+      gl.linkProgram(program);
+      if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw new Error(gl.getProgramInfoLog(program) ?? "photo tone");
+      gl.useProgram(program);
+      gl.uniform1i(gl.getUniformLocation(program, "own"), 0);
+      return program;
+    };
+    const land = link(FRAG);
+    gl.uniform1i(gl.getUniformLocation(land, "from"), 1);
+    const sea = link(SEA_FRAG);
     const paper = gl.createTexture();
     gl.activeTexture(gl.TEXTURE0);
     gl.bindTexture(gl.TEXTURE_2D, paper);
@@ -82,12 +109,13 @@ export function createMatcher(context: ContextLike | null | undefined): Matcher 
     const fbo = gl.createFramebuffer()!;
     gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
     gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, paper, 0);
-    gl.useProgram(program);
-    gl.uniform1i(gl.getUniformLocation(program, "own"), 0);
-    gl.uniform1i(gl.getUniformLocation(program, "from"), 1);
-    return { program, fbo, vao: gl.createVertexArray()!, at: gl.getUniformLocation(program, "at"), lod: gl.getUniformLocation(program, "lod"), size };
+    return { fbo, vao: gl.createVertexArray()!, size,
+      land: { program: land, at: gl.getUniformLocation(land, "at"), lod: gl.getUniformLocation(land, "lod") },
+      sea: { program: sea, lod: gl.getUniformLocation(sea, "lod"), at: seaUniforms(gl, sea) } };
   };
   let broken = false;
+  // a context that comes back has none of this any more
+  (gl.canvas as Partial<HTMLCanvasElement> | undefined)?.addEventListener?.("webglcontextlost", () => { kit = null; before.clear(); });
   const sampled = (t: WebGLTexture, unit: number) => {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, t);
@@ -96,20 +124,15 @@ export function createMatcher(context: ContextLike | null | undefined): Matcher 
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
     gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
   };
-  return (tile, coarser) => {
-    const own = tile.texture, from = coarser.texture;
-    const size = own?.size[0] ?? 0;
-    if (broken || !own?.texture || !from?.texture || size !== 256 || own.size[1] !== 256 || from.size[0] !== 256 || gl.isContextLost()) return false;
-    const up = tile.tileID.canonical.z - coarser.tileID.canonical.z;
-    if (up < 1 || up > 6) return false;
+  /** The tile's own picture, redrawn through a program. */
+  const redraw = (own: TextureLike, prepare: (k: Kit) => void): boolean => {
+    if (broken || gl.isContextLost()) return false;
     try {
+      const size = own.size[0];
       kit ??= build(size);
-      const s = 2 ** -up, { x, y } = tile.tileID.canonical;
       gl.bindVertexArray(kit.vao);
-      gl.useProgram(kit.program);
-      sampled(own.texture, 0); sampled(from.texture, 1);
-      gl.uniform4f(kit.at, (x * s) % 1, (y * s) % 1, s, coarser.tileID.canonical.z < TONED_FROM ? GREYER : 0); // once, at the first step
-      gl.uniform1f(kit.lod, 6 - up);
+      sampled(own.texture, 0);
+      prepare(kit);
       gl.bindFramebuffer(gl.FRAMEBUFFER, kit.fbo);
       gl.viewport(0, 0, size, size);
       for (const off of [gl.BLEND, gl.DEPTH_TEST, gl.STENCIL_TEST, gl.CULL_FACE, gl.SCISSOR_TEST]) gl.disable(off);
@@ -126,9 +149,58 @@ export function createMatcher(context: ContextLike | null | undefined): Matcher 
       context.setDirty(); // MapLibre sets everything it needs again
     }
   };
+  const whole = (t: TextureLike | null | undefined): t is TextureLike => !!t?.texture && t.size[0] === 256 && t.size[1] === 256;
+
+  // The land of level 12 is matched to the averages of level 9 as Esri sent it: a coast's
+  // average would rise with its sea. A quarter-size copy (22 KB) is kept of those tiles.
+  const before = new Map<TonedTile, WebGLTexture>();
+  const drop = (tile: TonedTile) => { const t = before.get(tile); if (t) { before.delete(tile); gl.deleteTexture(t); } };
+  const keep = (tile: TonedTile, own: TextureLike) => {
+    drop(tile);
+    const side = own.size[0] / 4, copy = gl.createTexture(), fbo = gl.createFramebuffer();
+    if (!copy || !fbo) return;
+    gl.bindFramebuffer(gl.FRAMEBUFFER, fbo);
+    gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, own.texture, 2);
+    if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) === gl.FRAMEBUFFER_COMPLETE) {
+      gl.activeTexture(gl.TEXTURE0);
+      gl.bindTexture(gl.TEXTURE_2D, copy);
+      gl.texStorage2D(gl.TEXTURE_2D, Math.log2(side) + 1, gl.RGBA8, side, side);
+      gl.copyTexSubImage2D(gl.TEXTURE_2D, 0, 0, 0, 0, 0, side, side);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      before.set(tile, copy);
+    } else gl.deleteTexture(copy);
+    gl.deleteFramebuffer(fbo);
+    gl.bindTexture(gl.TEXTURE_2D, own.texture);
+  };
+
+  const match: Matcher = (tile, coarser) => {
+    const own = tile.texture, from = coarser.texture, up = tile.tileID.canonical.z - coarser.tileID.canonical.z;
+    if (!whole(own) || !whole(from) || up < 1 || up > 6) return false;
+    const copy = before.get(coarser);
+    return redraw(own, ({ land }) => {
+      const s = 2 ** -up, { x, y } = tile.tileID.canonical;
+      gl.useProgram(land.program);
+      sampled(copy ?? from.texture, 1);
+      gl.uniform4f(land.at, (x * s) % 1, (y * s) % 1, s, coarser.tileID.canonical.z < TONED_FROM ? GREYER : 0); // once, at the first step
+      gl.uniform1f(land.lod, Math.max(0, 6 - up - (copy ? 2 : 0)));
+    });
+  };
+  match.sea = (tile) => {
+    const own = tile.texture, { z } = tile.tileID.canonical;
+    if (z > SEA_LAST || !whole(own)) return false;
+    return redraw(own, ({ sea }) => {
+      if (z === FIRST_LEVEL) keep(tile, own);
+      gl.useProgram(sea.program);
+      // the darker levels hold a depth in fewer steps, so their grain would show: wider averages
+      if (z > 8) gl.uniform2f(sea.lod, 4, 2); else gl.uniform2f(sea.lod, 3, 0);
+      setSea(gl, sea.at, z);
+    });
+  };
+  match.drop = drop;
+  return match;
 }
 
-interface PhotoSourceLike { loadTile(tile: TonedTile): Promise<unknown>; abortTile?(tile: TonedTile): unknown }
+interface PhotoSourceLike { loadTile(tile: TonedTile): Promise<unknown>; abortTile?(tile: TonedTile): unknown; unloadTile?(tile: TonedTile): unknown }
 
 /** Match every tile that arrives. A tile is shown once it is matched, or at once when its coarser one cannot come. */
 export function installPhotoTone(tm: PhotoManagerLike | null | undefined, match: Matcher | null): (() => void) | null {
@@ -152,6 +224,7 @@ export function installPhotoTone(tm: PhotoManagerLike | null | undefined, match:
     settled.delete(tile);
     try { result = await stock.call(this ?? src, tile); }
     catch (e) { done(tile); throw e; }
+    if (tile.hasData()) match.sea?.(tile);
     const up = tile.hasData() ? coarserOf(tile) : undefined;
     if (!up) { done(tile); return result; }
     if (!settled.has(up)) {
@@ -170,5 +243,27 @@ export function installPhotoTone(tm: PhotoManagerLike | null | undefined, match:
   const abort = function (this: unknown, tile: TonedTile): unknown { done(tile); return stockAbort?.call(this ?? src, tile); };
   src.loadTile = patched as PhotoSourceLike["loadTile"];
   src.abortTile = abort;
-  return () => { src.loadTile = stock; src.abortTile = stockAbort; };
+  const stockUnload = src.unloadTile;
+  src.unloadTile = function (this: unknown, tile: TonedTile): unknown { match.drop?.(tile); return stockUnload?.call(this ?? src, tile); };
+  return () => { src.loadTile = stock; src.abortTile = stockAbort; src.unloadTile = stockUnload; };
+}
+
+interface MapLike { style?: { tileManagers?: Record<string, PhotoManagerLike | undefined> }; on(ev: string, fn: () => void): unknown; painter?: { context?: ContextLike } }
+
+/** The matcher of a map, made when first asked for. */
+export function matcherOf(map: unknown): () => Matcher | null {
+  let made: Matcher | null | undefined;
+  return () => (made ??= createMatcher((map as MapLike).painter?.context));
+}
+
+/** The coarse copy under the photo (imagery-pin) takes the same tone, or its sea would show through a gap in another blue. */
+export function tonePinned(map: unknown, source: string, matcher: () => Matcher | null): void {
+  const m = map as MapLike;
+  let on: PhotoManagerLike | undefined;
+  const attach = () => {
+    const tm = m.style?.tileManagers?.[source];
+    if (tm && tm !== on) { on = tm; installPhotoTone(tm, matcher()); }
+  };
+  m.on("style.load", attach);
+  attach();
 }
