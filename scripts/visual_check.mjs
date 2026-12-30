@@ -911,6 +911,17 @@ function brainFixture() {
 const tradeFx = (name) => JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", name), "utf8"));
 const SIGNED_OUT = { authenticated: false };
 const OWNER_ME = { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } };
+/** The stock page. Plant list and reactor power are real (December 29, 2026); people, prices and results are made up. */
+const stockFixtures = (sym, owner) => {
+  const f = tradeFx("stock_pages.json")[sym], t0 = Date.parse("2026-12-29T18:40:00Z") / 1000;
+  // one list serves every timeframe here (fixtures match by path): 700 weekdays at midnight in New York
+  const bars = []; for (let d = 0; bars.length < 700; d++) { const time = t0 - 49_200 - d * 86_400, day = new Date(time * 1000).getUTCDay(); if (day === 0 || day === 6) continue;
+    const i = 700 - bars.length, at = (k) => f.analyze.spot * (0.55 + 0.45 * (k / 700) + 0.03 * Math.sin(k / 9)), close = at(i), open = at(i - 1); bars.push({ time, open, close, high: Math.max(open, close) * 1.008, low: Math.min(open, close) * 0.992, volume: 2e6 + (i % 9) * 2e5 }); }
+  bars.reverse();
+  return { ...(owner ? { "/api/auth/me": OWNER_ME } : {}), "/api/data/graph": f.graph, "/api/data/nrc-reactor-status": f.reactors, "/api/data/plants-under-alerts": f.alerts,
+    "/api/data/insider": { filings: [] }, "/api/data/xbrl-fundamentals/company": f.company, "/api/watchlist": { tickers: [sym] },
+    ...(owner ? { [`/api/analyze/${sym}`]: f.analyze, "/api/market/news": tradeFx("trade_news.json"), [`/api/bot/bars/${sym}`]: { bars }, [`/api/bot/chart-dates/${sym}`]: { reports: [{ day: "2026-08-06" }, { day: "2026-11-05" }], dividends: [{ day: "2026-11-17", amount: 0.3878 }] }, "/api/data/nrc-reactor-status/shutdowns": { from: "2016-01-01", through: "2026-12-29", runs: [] } } : {}) };
+};
 const TRADE_LOADED = { "/api/analyze/SPY": tradeFx("trade_analyze_spy.json"), "/api/research/SPY": tradeFx("trade_research_spy.json"), "/api/insights/SPY": tradeFx("trade_insights_spy.json"), "/api/market/scanner": tradeFx("trade_scanner.json"), "/api/market/news": tradeFx("trade_news.json"), "/api/watchlist": tradeFx("trade_watchlist_empty.json") };
 
 // A truncated filing-history page and its older continuation, in the shape
@@ -1035,6 +1046,9 @@ const PAGES = {
   // the render shows content, not nine "loading" frames
   analyzeloaded: { route: "/app#/analyze/options/SPY", map: false, fixtures: TRADE_LOADED },
   analyzeowner: { route: "/app#/analyze/options/SPY", map: false, fixtures: { "/api/auth/me": OWNER_ME, ...TRADE_LOADED } },
+  // the stock page (client/src/stock, 2026-12-29): the owner's view with prices, and a member's, which asks for none
+  stock: { route: "/app#/stock/CEG", map: false, fixtures: () => stockFixtures("CEG", true) },
+  stockmember: { route: "/app#/stock/DUK", map: false, fixtures: () => stockFixtures("DUK", false) },
   scanner: { route: "/app#/scanner", map: false, fixtures: { "/api/market/scanner": tradeFx("trade_scanner.json") } },
   news: { route: "/app#/news", map: false, fixtures: { "/api/market/news": tradeFx("trade_news.json") } },
   // the Research tab: the harness types SPY into the look-up box (real captures answer it)
@@ -4726,7 +4740,7 @@ function startServer() {
       // falling through to the counts-only FIXTURES["/api/data/graph"]
       // shape, so the harness screenshot actually shows the widget's real
       // result state, not just its idle/counts state.
-      if (u === "/api/data/graph" && (qs || "").includes("entity=")) {
+      if (u === "/api/data/graph" && (qs || "").includes("entity=") && !("/api/data/graph" in PAGE_FIXTURES)) {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({
           kind: "raw", built_at: 1, entity: "company:STLD", hops: 1,
