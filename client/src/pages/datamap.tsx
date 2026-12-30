@@ -1,6 +1,6 @@
 import { cloneElement, lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Ship, MapPin, Satellite, Zap, TrainFront, Maximize2, Minimize2, Wind, Flame, TrendingUp, Database as DatabaseIcon, Map as FlatMapIcon, Moon, Leaf, Droplet, ChevronLeft, ChevronRight, Clock, Activity, Waves, Eye, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Building2, Megaphone, Repeat, ArrowLeftRight, Truck, Star, Pause, RotateCcw } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Ship, MapPin, Satellite, Zap, TrainFront, Maximize2, Minimize2, Wind, Flame, TrendingUp, Database as DatabaseIcon, Map as FlatMapIcon, Moon, Leaf, Droplet, ChevronLeft, ChevronRight, Clock, Activity, Waves, Eye, Gauge, Shield, Orbit, Sparkles, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Building2, Megaphone, Repeat, ArrowLeftRight, Truck, Star, Pause, RotateCcw } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
