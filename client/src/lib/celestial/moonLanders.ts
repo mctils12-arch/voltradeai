@@ -76,6 +76,8 @@ export interface MoonLanders {
   /** the biggest craft in this view, device px (0 = none near), worked out before anything is drawn. */
   reach(f: LanderFrame): number;
   draw(f: LanderFrame): void;
+  /** the craft of the last reach() and the plane each stands on: height at its middle, metres, and its slopes east and north. */
+  feet(): { c: MoonCraftSpot; h: number; ge: number; gn: number }[];
   /** height on the screen of the craft a site is known by, CSS px, when its model stands in the last picture; else 0. */
   standing(c: MoonCraftSpot): number;
   readonly loading: boolean;
@@ -87,14 +89,14 @@ const lin = (a: Vec3, s: number, b: Vec3, t: number, c: Vec3, u: number): Vec3 =
 const unit = (a: Vec3): Vec3 => { const l = Math.hypot(a.x, a.y, a.z) || 1; return { x: a.x / l, y: a.y / l, z: a.z / l }; };
 
 /** Pure: a craft's place against the eye (radii) and its axes, stood on the slope under it. */
-export function standOn(c: MoonCraftSpot, eye: Vec3, heightM: (lon: number, lat: number) => number, radiusM = MOON_RADIUS_M): { rel: Vec3; right: Vec3; fwd: Vec3; up: Vec3; distM: number } {
+export function standOn(c: MoonCraftSpot, eye: Vec3, heightM: (lon: number, lat: number) => number, radiusM = MOON_RADIUS_M): { rel: Vec3; right: Vec3; fwd: Vec3; up: Vec3; distM: number; h: number; ge: number; gn: number } {
   const { e, n, up } = placeAxes(c.lon, c.lat), h = heightM(c.lon, c.lat), step = 8, d = (step / radiusM) * (180 / Math.PI), dl = d / Math.max(0.02, Math.cos((c.lat * Math.PI) / 180));
   const ge = (heightM(c.lon + dl, c.lat) - heightM(c.lon - dl, c.lat)) / (2 * step), gn = (heightM(c.lon, c.lat + d) - heightM(c.lon, c.lat - d)) / (2 * step);
   const nrm = unit(lin(up, 1, e, -ge, n, -gn)), a = (c.face * Math.PI) / 180;
   const f0 = lin(n, Math.cos(a), e, Math.sin(a), up, 0), fwd = unit(lin(f0, 1, nrm, -dot(f0, nrm), up, 0));
   const right = { x: fwd.y * nrm.z - fwd.z * nrm.y, y: fwd.z * nrm.x - fwd.x * nrm.z, z: fwd.x * nrm.y - fwd.y * nrm.x };
   const r = 1 + h / radiusM, rel = { x: up.x * r - eye.x, y: up.y * r - eye.y, z: up.z * r - eye.z };
-  return { rel, right, fwd, up: nrm, distM: Math.hypot(rel.x, rel.y, rel.z) * radiusM };
+  return { rel, right, fwd, up: nrm, distM: Math.hypot(rel.x, rel.y, rel.z) * radiusM, h, ge, gn };
 }
 
 export function createMoonLanders(gl: WebGL2RenderingContext, onUpdate: () => void, load?: (url: string, signal: AbortSignal) => Promise<ArrayBuffer>, look: LanderLook = MOON_LOOK): MoonLanders {
@@ -210,6 +212,7 @@ export function createMoonLanders(gl: WebGL2RenderingContext, onUpdate: () => vo
       }
       gl.bindVertexArray(null);
     },
+    feet: () => seen.map(({ c, at: { h, ge, gn } }) => ({ c, h, ge, gn })),
     standing: (c) => stood.get(c) ?? 0,
     get loading() { return busy > 0; },
     dispose(): void {

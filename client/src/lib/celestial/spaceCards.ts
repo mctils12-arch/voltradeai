@@ -8,7 +8,7 @@ import { fmtKm, fmtMeters } from "../units";
 import type { CardFace, CardRow } from "../liveCard";
 import { APOLLO_SITE_IDS, LUNAR_SITES, lrocFeaturedUrl, type LunarSite } from "./lunarMissions";
 import { marsSite, type MarsSite } from "./marsMissions";
-import { marsMetresPerTexel } from "./marsTiles";
+import { marsMetresPerTexel, patchAt } from "./marsClose";
 import { KIND_LABEL, OUTCOME_LABEL } from "./lunarSymbols";
 import { finestMetresPerTexel } from "./moonGlobeMath";
 import type { BodyCardInfo, SpaceView } from "./spaceFrame";
@@ -95,6 +95,7 @@ const dayOf = (iso: string): string => siteDate({ date_utc: iso });
 export function marsCertainty(s: MarsSite): string {
   if (s.coord_confidence === "estimated") return `Only the area is known${s.about_km ? `, give or take ${fmtKm(s.about_km)}` : ""}. It has never been found for certain.`;
   const at = s.asOf ? `This is where NASA last reported it, on ${dayOf(s.asOf.date)}, its Martian day ${s.asOf.sol.toLocaleString("en-US")}. It may have driven on since.` : "The craft itself was found in pictures from orbit.";
+  if (s.seen) return "The craft itself shows in a picture from orbit, and here it stands on that spot.";
   return `${at} Places on Mars are known to within about 1,000 ft (300 m), so the ground around it may be that far off.`;
 }
 
@@ -112,12 +113,13 @@ export function marsSiteCard(id: string): SpaceCard | null {
     ],
     peek: `${siteDate(s)} · ${KIND_LABEL[s.kind]}`,
     facts: [{ label: "Sent by", value: s.agency }, { label: "What became of it", value: s.status }],
-    body: [s.note, `${marsCertainty(s)} Our sharpest pictures here show ${small(m)} to a dot${m < 1 ? ", fine enough to make out a rover." : ", too coarse to show the craft itself."}`, marsCraftNote(s.id)].filter(Boolean).join("\n\n"),
+    body: [s.note, `${marsCertainty(s)} Our sharpest pictures here show ${small(m).replace(".0 ", " ")} to a dot${m < 1 ? "." : ", too coarse to show the craft itself."}`, marsCraftNote(s.id)].filter(Boolean).join("\n\n"),
     technical: [
       { label: "Coordinates", value: `${s.lat.toFixed(4)}°, ${s.lon.toFixed(4)}° E` },
       ...(s.date_is_day_only ? [] : [{ label: "Time (UTC)", value: `${s.date_utc.slice(0, 10)} ${s.date_utc.slice(11, 16)}` }]),
       ...(s.hardware ?? []).map((h) => ({ label: h.label, value: `${h.lat.toFixed(4)}°, ${h.lon.toFixed(4)}° E` })),
-      { label: "Ground heights", value: "A computer's estimate from orbiter pictures, set to NASA's laser heights" },
+      ...(s.seen ? [{ label: "Published place", value: `${s.seen.lat.toFixed(4)}°, ${s.seen.lon.toFixed(4)}° E` }] : []),
+      { label: "Ground heights", value: patchAt(s.lon, s.lat)?.heights ? "Measured from pairs of orbiter pictures within a third of a mile. Farther out a computer's estimate, set to NASA's laser heights" : "A computer's estimate from orbiter pictures, set to NASA's laser heights" },
     ],
     sourceUrl: s.source_url,
     links: s.second_source_url ? [{ label: "Second source", href: s.second_source_url }] : [],

@@ -6,6 +6,7 @@ import {
   BLOCK, CTX_FILE, LEVEL_CELLS, CTX_MAX_LEVEL, DEM_FILE, HEIGHT_MAX_LEVEL, HEIGHT_PAD, INDEX_HEAD_BYTES, TILE_PX, blocksWide, heightTile, indexCells, indexFile, indexLevelFor,
   indexStart, levelFile, levelTile, parseLevelCells, parseLevels, tileWindow, undoDelta8, undoDeltaFloat, windowBlocks, type BlockFile, type LevelCells, type PictureLevels,
 } from "./marsTiles";
+import { CLOSE_BYTES, SHEET, closeHeightTile, closeTile, parseCloseHeights, patchOf, sheetFor, type ClosePatch } from "./marsClose";
 import type { TileId } from "../../render/tileCore.ts";
 
 /** where our own files are: levels.bin, the folder it is in, and what goes after the name of a file in levels/. */
@@ -116,6 +117,30 @@ async function groundTile(t: TileId, signal: AbortSignal): Promise<ReturnType<ty
   return heightTile(t, (bx, by) => got.get(`${bx}/${by}`) ?? null);
 }
 
+// ── the close-ups round the craft: our own files, already evened out and laid in place (marsClose.ts) ──
+// 1 MB each
+const sheets = new Shared<Uint8Array>(20), closeHeights = new Shared<Float32Array>(3);
+async function ours(file: string, signal: AbortSignal): Promise<Response> {
+  const r = await fetch(`${maps.base}${file}`, { signal });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return r;
+}
+async function closePicture(p: ClosePatch, t: TileId, signal: AbortSignal): Promise<Uint8Array> {
+  const at = sheetFor(p, t);
+  return closeTile(await sheets.get(at.file, async (s) => {
+    const bmp = await createImageBitmap(await (await ours(at.file, s)).blob(), { premultiplyAlpha: "none", colorSpaceConversion: "none" });
+    if (bmp.width !== SHEET || bmp.height !== SHEET) throw new Error(`${at.file} is ${bmp.width} by ${bmp.height}`);
+    const cx = new OffscreenCanvas(SHEET, SHEET).getContext("2d", { willReadFrequently: true })!;
+    cx.drawImage(bmp, 0, 0);
+    bmp.close();
+    const px = cx.getImageData(0, 0, SHEET, SHEET).data, g = new Uint8Array(SHEET * SHEET);
+    for (let i = 0; i < g.length; i++) g[i] = px[i * 4 + 1];
+    return g;
+  }, signal), at);
+}
+const closeGround = async (p: ClosePatch, t: TileId, signal: AbortSignal): Promise<ReturnType<typeof heightTile>> =>
+  closeHeightTile(p, t, await closeHeights.get(p.site, async (s) => parseCloseHeights(await inflate(await (await ours(`close/${p.site}.bin`, s)).arrayBuffer(), CLOSE_BYTES)), signal));
+
 let levels: Promise<PictureLevels> | null = null;
 const askLevels = (): Promise<PictureLevels> => (levels ??= fetch(maps.levels).then((r) => { if (!r.ok) throw new Error(`HTTP ${r.status}`); return r.arrayBuffer(); }).then(parseLevels)
   .catch((e) => { levels = null; throw e; }));
@@ -128,11 +153,12 @@ self.onmessage = async (ev: MessageEvent<MarsMaps | MarsJob | { id: number; canc
   const ctrl = new AbortController();
   open.set(m.id, ctrl);
   try {
+    const close = patchOf(m.t);
     if (m.kind === "picture") {
-      const [L] = await Promise.all([askLevels()]), data = await pictureTile(m.t, L, ctrl.signal);
+      const data = close ? await closePicture(close, m.t, ctrl.signal) : await pictureTile(m.t, await askLevels(), ctrl.signal);
       if (!ctrl.signal.aborted) post({ id: m.id, data }, [data.buffer]);
     } else {
-      const data = await groundTile(m.t, ctrl.signal);
+      const data = await (close ? closeGround(close, m.t, ctrl.signal) : groundTile(m.t, ctrl.signal));
       if (ctrl.signal.aborted) return;
       if (data) post({ id: m.id, data }, [data.grid.buffer, data.slope.buffer, ...data.levels.map((l) => l.d.buffer)]);
       else post({ id: m.id, empty: true });

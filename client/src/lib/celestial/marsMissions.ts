@@ -6,7 +6,9 @@
 // the area is known. Rovers that still drive stand at the last place NASA published, with the day of it (`asOf`); the card
 // says how old that is.
 // TWO THINGS A READER SHOULD KNOW. Tying any of these to a map is good to 100 to 300 m (Planetary Science Journal 2026,
-// Table 7), so a symbol may stand a few hundred metres from the craft you can see in a picture. And the list is not
+// Table 7), so a symbol may stand a few hundred metres from where the craft really is. The six marked `seen` do not: each
+// was found in an orbiter's picture that was laid on this map by the ground round it, and stands there. Viking 1 and
+// Pathfinder came out within 3 m of their published place in that picture, which is the check on the method. And the list is not
 // complete: it leaves out Deep Space 2, which fell near the Polar Lander.
 import type { LunarKind, LunarOutcome } from "./lunarMissions";
 
@@ -24,6 +26,9 @@ export interface MarsSite {
   kind: LunarKind;
   /** the craft itself was found in pictures from orbit, or only an area is known. */
   coord_confidence: "surveyed_lro" | "estimated";
+  /** picked out in an orbiter's picture laid on this map's ground (marsClose.ts): lat and lon are where it shows, this is
+   *  the published place, which lies up to 350 m off because a map of Mars is only that good. */
+  seen?: { lat: number; lon: number };
   /** give or take, km, where only an area is known. */
   about_km?: number;
   region: string;
@@ -65,13 +70,13 @@ export const MARS_SITES: readonly MarsSite[] = [
     note: "The first aircraft to fly on another planet. Built for five flights, it made 72 and covered 10.5 miles (17 km).",
   },
   {
-    id: "insight", mission: "InSight", agency: "NASA", country: "USA", lat: 4.50238417, lon: 135.6234469, date_utc: "2018-11-26T19:52:59Z",
+    id: "insight", mission: "InSight", agency: "NASA", country: "USA", lat: 4.502485, lon: 135.61881, seen: { lat: 4.50238417, lon: 135.6234469 }, date_utc: "2018-11-26T19:52:59Z",
     outcome: "landed", kind: "robotic_lander", coord_confidence: "surveyed_lro", region: "Elysium Planitia", status: "Ended December 2022: dust covered its panels",
     source_url: "https://agupubs.onlinelibrary.wiley.com/doi/10.1029/2020EA001248",
     note: "Listened to the inside of Mars for four years and heard marsquakes.",
   },
   {
-    id: "zhurong", mission: "Tianwen-1 and Zhurong", agency: "CNSA", country: "China", lat: 25.066, lon: 109.925, date_utc: "2021-05-14T23:18:00Z",
+    id: "zhurong", mission: "Tianwen-1 and Zhurong", agency: "CNSA", country: "China", lat: 25.066573, lon: 109.925974, seen: { lat: 25.066, lon: 109.925 }, date_utc: "2021-05-14T23:18:00Z",
     outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Utopia Planitia", status: "Asleep since May 18, 2022 after 1.2 miles (1.9 km)",
     source_url: "https://www.mdpi.com/2072-4292/13/17/3439", second_source_url: "https://www.uahirise.org/ESP_069665_2055",
     note: "China's first landing on Mars. The symbol stands at the lander. The Zhurong rover stopped 0.9 miles (1.4 km) south of it and did not wake after its winter; its exact last place is not published.",
@@ -84,7 +89,7 @@ export const MARS_SITES: readonly MarsSite[] = [
     hardware: [{ label: "Landed at", lat: -1.9462, lon: east(354.4734) }],
   },
   {
-    id: "spirit", mission: "Spirit", agency: "NASA", country: "USA", lat: -14.60037, lon: 175.52538, date_utc: "2004-01-04T04:26:00Z",
+    id: "spirit", mission: "Spirit", agency: "NASA", country: "USA", lat: -14.604554, lon: 175.528204, seen: { lat: -14.60037, lon: 175.52538 }, date_utc: "2004-01-04T04:26:00Z",
     outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Columbia Hills, Gusev crater", status: "Ended March 22, 2010, stuck in soft sand. 4.8 miles (7.7 km) driven",
     source_url: "https://science.nasa.gov/mission/mer-spirit/", second_source_url: "https://www.lpi.usra.edu/meetings/lpsc2004/pdf/2189.pdf",
     note: "Opportunity's twin. It climbed the hills beside its landing site and found the traces of hot springs with a wheel that no longer turned.",
@@ -97,19 +102,19 @@ export const MARS_SITES: readonly MarsSite[] = [
     note: "Dug into the northern plain and touched water ice. An orbiter photographed it hanging from its parachute on the way down.",
   },
   {
-    id: "beagle2", mission: "Beagle 2", agency: "UK / ESA", country: "Europe", lat: 11.52879, lon: 90.43139, date_utc: "2003-12-25T02:54:00Z",
+    id: "beagle2", mission: "Beagle 2", agency: "UK / ESA", country: "Europe", lat: 11.530189, lon: 90.430488, seen: { lat: 11.52879, lon: 90.43139 }, date_utc: "2003-12-25T02:54:00Z",
     outcome: "partial", kind: "robotic_lander", coord_confidence: "surveyed_lro", region: "Isidis Planitia", status: "Never called home. Found in 2015, down safely with a panel still shut",
     source_url: "https://pmc.ncbi.nlm.nih.gov/articles/PMC5666264/",
     note: "Lost for 11 years, then found in pictures from orbit. A panel that did not unfold covered its radio.",
   },
   {
-    id: "pathfinder", mission: "Pathfinder and Sojourner", agency: "NASA", country: "USA", lat: 19.0979, lon: east(326.7471), date_utc: "1997-07-04T16:56:55Z",
+    id: "pathfinder", mission: "Pathfinder and Sojourner", agency: "NASA", country: "USA", lat: 19.099638, lon: -33.252061, seen: { lat: 19.0979, lon: east(326.7471) }, date_utc: "1997-07-04T16:56:55Z",
     outcome: "landed", kind: "rover", coord_confidence: "surveyed_lro", region: "Ares Vallis", status: "Ended October 7, 1997",
     source_url: PSJ, second_source_url: "https://www.uahirise.org/PSP_001890_1995",
     note: "Bounced to a stop inside airbags. Its Sojourner was the first rover to drive on Mars; it never went more than 12 m from the lander, and its last place is only a likely one.",
   },
   {
-    id: "viking1", mission: "Viking 1", agency: "NASA", country: "USA", lat: 22.2692, lon: east(312.0495), date_utc: "1976-07-20T11:53:06Z",
+    id: "viking1", mission: "Viking 1", agency: "NASA", country: "USA", lat: 22.271255, lon: -47.94943, seen: { lat: 22.2692, lon: east(312.0495) }, date_utc: "1976-07-20T11:53:06Z",
     outcome: "landed", kind: "robotic_lander", coord_confidence: "surveyed_lro", region: "Chryse Planitia", status: "Ended November 1982 after a wrong command",
     source_url: PSJ, second_source_url: "https://www.uahirise.org/PSP_001521_2025",
     note: "The first mission to work on the ground of Mars, and the first picture taken there. All of Mars's longitudes are counted from this lander today.",

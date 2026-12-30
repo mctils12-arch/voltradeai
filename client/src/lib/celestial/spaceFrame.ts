@@ -266,7 +266,8 @@ import { getApolloSitesPref } from "./apolloSites.js";
 // stays for Mars/Mercury/Venus and for a browser with no WebGL2.
 import { mountMoonGlobe, type MoonGlobe, type MoonGlobeStats } from "./moonGlobe.js";
 import { mountMarsGlobe } from "./marsGlobe.js";
-import { MARS_RADIUS_M, marsMinAltitudeM } from "./marsTiles.js";
+import { MARS_RADIUS_M } from "./marsTiles.js";
+import { marsMinAltitudeM } from "./marsClose.js";
 import type { OnCanvas } from "./globeKit.js";
 import { litArrivalDir, minAltitudeM, worldToBody, type MoonView } from "./moonGlobeMath.js";
 import { MOON_SET, craftFloorM, craftSizeM, liftM, siteCraft, type CraftSet } from "./moonCraft.js";

@@ -6,7 +6,7 @@
 // 2017, lroc.im-ldi.com). A rover whose resting place is not published there (Yutu-2, Pragyan) is not drawn, and neither
 // is anything that crashed: nobody knows the shape of what is left. Those keep their symbol.
 import { LUNAR_SITES } from "./lunarMissions.ts";
-import { MOON_RADIUS_M, lonLatToBody, type Vec3 } from "./moonGlobeMath.ts";
+import { MOON_RADIUS_M, PATCH_SEGS, lonLatToBody, type DrawTile, type Vec3 } from "./moonGlobeMath.ts";
 
 export interface MoonCraftSpot {
   /** the landing site whose card and symbol it belongs to. */
@@ -61,6 +61,22 @@ export function placeAxes(lonDeg: number, latDeg: number): { e: Vec3; n: Vec3; u
 export function groundOffsetM(fromLon: number, fromLat: number, lon: number, lat: number, radiusM = MOON_RADIUS_M): { e: number; n: number } {
   const dLon = ((lon - fromLon + 540) % 360) - 180;
   return { e: dLon * D2R * Math.cos(fromLat * D2R) * radiusM, n: (lat - fromLat) * D2R * radiusM };
+}
+
+/** How far from its middle the ground is held flat under a craft, and where it is the elevation's own again, metres: past
+ *  its feet by a mesh step and a half, so every corner of the pieces they stand on is held. */
+export function footing(sizeM: number, stepM: number): [hold: number, go: number] {
+  const hold = sizeM * 0.75 + Math.min(stepM, 40) * 1.5;
+  return [hold, hold + Math.max(sizeM, stepM * 2, 6)];
+}
+/** The longest mesh step of the drawn ground a craft's feet are on, metres. */
+export function meshStepM(tiles: readonly DrawTile[], c: Pick<MoonCraftSpot, "lat" | "lon" | "model">, set: CraftSet = MOON_SET): number {
+  let most = 0;
+  for (const { frame: f } of tiles) {
+    const o = groundOffsetM(c.lon, c.lat, f.lon0 / D2R, f.lat0 / D2R, set.radiusM), half = f.half * set.radiusM, foot = set.sizes[c.model][0] * 0.75;
+    if (Math.abs(o.e) <= half * Math.cos(c.lat * D2R) + foot && Math.abs(o.n) <= half + foot) most = Math.max(most, (half * 2) / PATCH_SEGS);
+  }
+  return most || 3;
 }
 
 /** how near the camera comes, in lengths of the craft. */

@@ -3,6 +3,21 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "then what about mars", "can we build off of all the info to build a better map? All that's available") [PRODUCT] — THE GROUND ROUND MARS'S ROVERS IS SHARP DOWN TO A FOOT, AND SIX CRAFT STAND WHERE THE PICTURE SHOWS THEM (client/src/lib/celestial/marsClose.ts new, marsTiles.ts, marsTileWorker.ts, marsGlobe.ts, marsMissions.ts, spaceCards.ts, moonCraft.ts, moonLanders.ts, scripts/mars_close_{base.mts,bake.py} new, client/public/space/mars/close/ new) (v1.0.2023)
+- **Before.** The best picture at a rover had a dot every 5 m, 16 times wider than now, and heights every 18 m that a neural network had estimated.
+- **After.** At 11 sites, 1.3 km square: HiRISE pictures, taken at 25 cm a pixel, shown at 32 cm. At eight of them also heights measured from two HiRISE pictures, 2.5 m a cell. They run out into the planet-wide map at their edge, in place, tone and height.
+- **Six craft stand on the very spot** where they, or their parachute and blast mark, show in the picture: Viking 1, Pathfinder, Spirit, InSight, Zhurong, Beagle 2. The published places lay 60 to 300 m off on this map; the card gives both. Perseverance, Curiosity and Ingenuity may still be 300 m off, since the pictures are older than where they are today.
+- **Not found:** Phoenix has no picture in the free bucket. Viking 2 and Opportunity could not be picked out, so they stay at their published places, on sharp ground.
+- **Under a craft the ground is flat,** the plane it was set on: at 2.5 m a cell a wheel would dip into every bump. The same as the Moon's #2367, for Mars's own shader.
+- **The drawn stones and ripples step back** where the real ones show.
+- **Sources, free and public domain:** NASA/JPL-Caltech/University of Arizona, put on maps by USGS (AWS Open Data, astrogeo-ard). No service and no cost: 7.1 MB in the repo, 0.2 to 1.0 MB a site, loaded only there.
+- **How well it fits:** 1 to 6 m between the picture and the map under it after the move. Measured and estimated heights differ by 1 m on flat ground and by 12 m in Spirit's hills.
+- **The bake runs again from nothing** (two commands, 90 s): 135 of 195 files identical, the pictures otherwise within half a grey step on average (one dot by 24 of 255), the heights within 10 cm.
+- **Test:** each patch holds its craft; tiles cover it once at every level; files are whole and small; two height tiles agree along their edge and lie where the planet's do; the card says which craft stand on the spot.
+- **Cost, before and after, a software graphics chip, 1200 x 750:** space as it opens 83 and 75 ms, beside Spirit 2,086 and 1,847. A first visit there loads 35.8 and 32.0 MB: the sharp pictures replace several of the wide ones.
+- **Not checked yet:** a real screen, a real graphics chip and a real phone.
+- ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions", then "then what about mars") [PRODUCT] — THE ROVERS AND LANDERS STAND ON MARS IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/marsCraft.ts new, moonCraft.ts, moonLanders.ts, marsGlobe.ts, globeKit.ts, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, spaceCards.ts, scripts/models/{marslanders.mjs,blend2glb.py} new, nasa.mjs, nasa.json, client/public/models/{nasa_*,mars_*}.vtm) (v1.0.1993)
 - **What stands there.** 12 craft at 12 sites. NASA's own models (NASA 3D Resources, public domain): Perseverance, Curiosity, Ingenuity, InSight, Viking 1 and 2, Spirit and Opportunity. Ours, from published sizes and mission photos: Phoenix, Pathfinder with Sojourner on it, Zhurong, Beagle 2. Sources are in MODELS.json. Inspect and Orbit go beside them.
 - **What the card says is not known.** Zhurong's and Sojourner's last places are not published, so each is shown where it landed. Pathfinder's direction is worked out by us; Spirit, Opportunity, Zhurong and Beagle 2 face some way because no source says which. Perseverance, Curiosity and Ingenuity face as NASA's own position data has them.
