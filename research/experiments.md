@@ -3,6 +3,22 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, on a phone, 18:29 ET, locked on a satellite with the ground spot on: "i scroll around on the ground point, it like messes up ... almost switches it up") [REPAIR] — A SWIPE PAST STRAIGHT DOWN NO LONGER STANDS THE PICTURE ON ITS HEAD (client/src/lib/orbital/craftCamera.ts, client/src/components/MapNavCluster.tsx) (v1.0.1996)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1988 (the full turn).
+BEFORE: since v1.0.1988 a drag went on over the top wherever it ran past straight down. A followed satellite opens on a view straight down, so any swipe down the screen did it at once: the picture upside down, the ground spot above the satellite instead of below it, and the next sideways drag turning the other way.
+NOW: straight down and straight up are stops for a hand, a button and a key. A drag that goes too far, or a swipe, ends there the right way up. Pushing on, 30 degrees' worth and at least half a second, still goes over, so the full turn stays. Let go less than 12 degrees over, it comes back. From upside down nothing is in the way back.
+TESTED: five orbits, from three tilts, slow drags and swipes; both new tests fail on v1.0.1991. On the whole page with the ground spot on, by touch at 384x824 with 3D ground and by mouse at 1280x800: one finger, two fingers, pinch, twist, lock off and on, on board and back: no swap left, no error.
+NOT CHECKED YET: a real phone.
+ROLLBACK: revert.
+
+## 2026-12-29 [PIPELINE] — A FAILED CHECK IN THE PAGE SERVER'S TEST NO LONGER HOLDS UP THE WHOLE TEST JOB (server/pageRelease.test.ts) (v1.0.1996)
+TESTS ONLY, no restart. The closing part of #2361.
+SEEN: the test job stood still after its last line and was cut off at 25 minutes (#2352, #2363, main at 1.0.1993).
+WHY: "when anything goes wrong ..." looks again at once. Under load that look can meet the failed look's other download, still writing into the same folder, and fails too. The failed check left the test's small servers open, so the process never ended.
+NOW: every server a test opened is closed when it ends, also when it fails. No check is changed.
+MEASURED on Node 22.24, 16 at a time: 10 of 160 runs stood still before, 0 of 160 now. The check itself still fails now and then under that load (7 of 160): it then says so within seconds. #2361 also lets that one check look again for up to a second (0 of 160 fail); left out here because it asks less of the check. The cause is in server/pageRelease.ts, #2362.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "Can we get the weather on earth to to look like the gas i guess radiation belts"; "And there bases") [PRODUCT] — CLOUDS AND RAIN AS SEE-THROUGH 3D GAS AT TRUE HEIGHT (client/src/lib/clouds3d/ new, hooks/useClouds3d.ts new, lib/weather/grib2.ts, pages/datamap.tsx) (v1.0.1995)
 TERRITORY: T-CLIENT, with its row in the server's layer list and one read-only route (`/api/data/cloud-bases`, server/airportWx.ts): one feature, one release. Off until switched on.
 - **Before.** Weather on the map was flat radar.
@@ -129448,7 +129464,7 @@ STARVED: no.
 **Rollback:** revert (one PR; data file untouched).
 STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E surface outlines), e5g (the 390 tap), e5b (airport tie).
 
-## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — The controlled airspace layer draws the part of the country that is in view (v1.0.2020)
+## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — The controlled airspace layer draws the part of the country that is in view (v1.0.2022)
 **MEASURED (owner's PC, Chrome, 03:25 to 03:33 ET, every layer on, 3D ground, map turning):** the controlled airspace alone takes 2.0 ms of the graphics chip's 9.7 ms a frame at 1280x551 and 1.8 of 32.2 at 2560x1440. The same in both windows, so it is the number of corners, not what they cover: 1.19 million, the whole country, on every frame.
 **Before:** all of it went to the chip, also with the map on one city. **After:** over Charlotte at zoom 10.5, 1 to 7 percent of it, whichever window (volumeParts.ts). With the whole country in view it is one draw of everything, as before.
 **How:** when the layer's data lands its triangles are cut into runs that lie close together (15 to 35 ms on the bench, once). Before a frame a run is left out if all of it is past one edge of the window, or behind the earth. The order stays, so what is see-through mixes as before. It sits in the shared volume renderer, so the flight restrictions, GPS cloud, aurora and meteor shapes have it too; those are small and gain little.
@@ -129458,7 +129474,7 @@ STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E su
 **Rollback:** revert.
 STARVED: no. Queued: the list of all layers by cost; the GPS cloud's 2.6 ms of chip in the large window.
 
-## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The controlled airspace layer holds a quarter of the memory (v1.0.2020)
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The controlled airspace layer holds a quarter of the memory (v1.0.2022)
 **MEASURED (map-speed/memory.md, the site's own page run without a screen, garbage cleared, main memory only):** of all 302 layers this one held the most, 126 MB: 75 in the page and 51 in MapLibre's helper. The page kept the file, its outlines as a second list, the columns' corners as pairs of numbers and the 30 MB of triangles that are on the graphics chip anyway; the helper kept a copy of the outlines and every tile cut from them.
 **After:** ground and photos plus this layer 292 -> 202 MB. The outlines are one block of whole numbers (leanShapes.ts, under 3.5 MB), moved to a small helper of its own that cuts a map tile when it is asked for; the columns' rings are flat; the triangles are let go of once they are on the chip and built again if the graphics context is lost; the file's corners are dropped when both are made, the words for the cards stay.
 **The same picture and the same taps:** tiles of the real file cut both ways and compared corner by corner (every tile of zoom 0 to 4, and nine places from the Aleutians to Puerto Rico at zoom 5 to 18, with MapLibre's own library): same shapes, order, tags and corners, one dot of 8,192 apart at most. The columns' triangles are byte for byte the same, 4,000 taps on them give the same shelf. On the page itself, eight views (zoom 1.5 to 17, flat, tilted, globe) in 1280x551, 384x824 and 824x384: the same shapes answer at the same points.
@@ -129470,7 +129486,7 @@ STARVED: no. Queued: the list of all layers by cost; the GPS cloud's 2.6 ms of c
 **Rollback:** revert.
 STARVED: no. Queued: who still reads the page's copies of cameras, sea cables and ships.
 
-## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The sea cables hold half the memory (v1.0.2021)
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The sea cables hold half the memory (v1.0.2022)
 **MEASURED (the site's own page run without a screen, garbage cleared, main memory only):** the cables added 68 MB to a map of 166: the page kept three files of lines (6 MB on disk) twice, MapLibre's helper a third copy and every tile cut from them.
 **After:** 33 MB of the 68. The lines are held once, as one block of whole numbers, in the helper that the controlled airspace already uses (leanShapes.ts, now for open lines too), which cuts a map tile when it is asked for. The page keeps the tables the cards are made from. With every layer on, this and the airspace together: 740 -> 612 MB.
 **The same picture, taps and cards:** the three real files cut both ways and compared corner by corner (every tile of zoom 0 to 4, eight places at zoom 5 to 18): the same. On the page itself, nine views (zoom 1.4 to 12, flat, tilted, globe, date line) in 1280x551, 384x824 and 824x384, against the live build: the same cables at the same points, the same layers, dashes and colors both by service and by type, the same cards with owner and status, the same tap-to-trace. On the narrow phone the cards of the turning globe differ between two runs of the live build too, so they were not counted there.
