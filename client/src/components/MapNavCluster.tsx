@@ -125,7 +125,7 @@ interface MapNavClusterProps {
   /** the space camera out in space, the satellite camera while a satellite lock is on, else null. It owns the
    *  view then: every button, key and the dial move IT, and the rig writes
    *  nothing (two writers on one camera is what broke the lock before). */
-  craftCamera?: () => ButtonCamera | null;
+  craftCamera?: () => HandCamera | null;
   /** true while the hand (a drag on a centered plane, two fingers) or a
    *  flight has the camera: the rig stands still, since its jumpTo would end
    *  the gesture, and glides back to its target after (lib/centreHold.ts).
@@ -158,6 +158,8 @@ interface MapNavClusterProps {
 }
 
 type HoldFn = (dt: number) => void;
+/** a satellite's camera stops a held tilt button where it looks straight down or up (craftCamera.tiltTo) */
+type HandCamera = ButtonCamera & { tiltTo?(deg: number): void };
 
 /** arrow buttons and keys while a satellite is locked: px of slide per second */
 const CRAFT_PAN_PX_S = 420;
@@ -207,7 +209,7 @@ export default function MapNavCluster({
   followRef.current = followTarget;
   const craftRef = useRef(craftCamera);
   craftRef.current = craftCamera;
-  const craft = (): ButtonCamera | null => craftRef.current?.() ?? null;
+  const craft = (): HandCamera | null => craftRef.current?.() ?? null;
   const yieldRef = useRef(yieldRig);
   yieldRef.current = yieldRig;
   const viewPadRef = useRef(viewPad);
@@ -571,7 +573,7 @@ export default function MapNavCluster({
 
   // one place per verb, so the satellite camera and the rig can never differ on a button
   const turnBy = (deg: number) => { const c = craft(); if (c) c.rotateBy(deg); else rig().goal.bearing += deg; };
-  const tiltBy = (deg: number) => { const c = craft(); if (c) c.tiltBy(deg); else rig().goal.pitch = clampPitch(rig().goal.pitch + deg); };
+  const tiltBy = (deg: number) => { const c = craft(); if (c?.tiltTo) c.tiltTo(deg); else if (c) c.tiltBy(deg); else rig().goal.pitch = clampPitch(rig().goal.pitch + deg); };
   /** Let go of a centered plane BEFORE a new goal is set. The hand-over takes the rig's numbers from the live view, so
    *  one that came a frame later wiped the goal just set: Reset view needed two presses (found live, 2026-12-28). */
   const letGo = () => {
