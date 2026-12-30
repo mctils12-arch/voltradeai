@@ -911,6 +911,17 @@ function brainFixture() {
 const tradeFx = (name) => JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", name), "utf8"));
 const SIGNED_OUT = { authenticated: false };
 const OWNER_ME = { authenticated: true, isOwner: true, user: { email: "owner@example.com", tier: "pro", role: "owner" } };
+/** The stock page. Plant list and reactor power are real (December 29, 2026); people, prices and results are made up. */
+const stockFixtures = (sym, owner) => {
+  const f = tradeFx("stock_pages.json")[sym], t0 = Date.parse("2026-12-29T18:40:00Z") / 1000;
+  // one list serves every timeframe here (fixtures match by path): 700 weekdays at midnight in New York
+  const bars = []; for (let d = 0; bars.length < 700; d++) { const time = t0 - 49_200 - d * 86_400, day = new Date(time * 1000).getUTCDay(); if (day === 0 || day === 6) continue;
+    const i = 700 - bars.length, at = (k) => f.analyze.spot * (0.55 + 0.45 * (k / 700) + 0.03 * Math.sin(k / 9)), close = at(i), open = at(i - 1); bars.push({ time, open, close, high: Math.max(open, close) * 1.008, low: Math.min(open, close) * 0.992, volume: 2e6 + (i % 9) * 2e5 }); }
+  bars.reverse();
+  return { ...(owner ? { "/api/auth/me": OWNER_ME } : {}), "/api/data/graph": f.graph, "/api/data/nrc-reactor-status": f.reactors, "/api/data/plants-under-alerts": f.alerts,
+    "/api/data/insider": { filings: [] }, "/api/data/xbrl-fundamentals/company": f.company, "/api/watchlist": { tickers: [sym] },
+    ...(owner ? { [`/api/analyze/${sym}`]: f.analyze, "/api/market/news": tradeFx("trade_news.json"), [`/api/bot/bars/${sym}`]: { bars }, [`/api/bot/chart-dates/${sym}`]: { reports: [{ day: "2026-08-06" }, { day: "2026-11-05" }], dividends: [{ day: "2026-11-17", amount: 0.3878 }] }, "/api/data/nrc-reactor-status/shutdowns": { from: "2016-01-01", through: "2026-12-29", runs: [] } } : {}) };
+};
 const TRADE_LOADED = { "/api/analyze/SPY": tradeFx("trade_analyze_spy.json"), "/api/research/SPY": tradeFx("trade_research_spy.json"), "/api/insights/SPY": tradeFx("trade_insights_spy.json"), "/api/market/scanner": tradeFx("trade_scanner.json"), "/api/market/news": tradeFx("trade_news.json"), "/api/watchlist": tradeFx("trade_watchlist_empty.json") };
 
 // A truncated filing-history page and its older continuation, in the shape
@@ -1038,6 +1049,9 @@ const PAGES = {
   // the page a visitor gets (2026-12-27): one stock on top, one section at a time
   tradepage: { route: "/app#/analyze/options/SPY", map: false, fixtures: TRADE_LOADED },
   analyzeowner: { route: "/app#/analyze/options/SPY", map: false, tradeView: "panels", fixtures: { "/api/auth/me": OWNER_ME, ...TRADE_LOADED } },
+  // the stock page (client/src/stock, 2026-12-29): the owner's view with prices, and a member's, which asks for none
+  stock: { route: "/app#/stock/CEG", map: false, fixtures: () => stockFixtures("CEG", true) },
+  stockmember: { route: "/app#/stock/DUK", map: false, fixtures: () => stockFixtures("DUK", false) },
   scanner: { route: "/app#/scanner", map: false, fixtures: { "/api/market/scanner": tradeFx("trade_scanner.json") } },
   news: { route: "/app#/news", map: false, fixtures: { "/api/market/news": tradeFx("trade_news.json") } },
   // the Research tab: the harness types SPY into the look-up box (real captures answer it)
@@ -4729,7 +4743,7 @@ function startServer() {
       // falling through to the counts-only FIXTURES["/api/data/graph"]
       // shape, so the harness screenshot actually shows the widget's real
       // result state, not just its idle/counts state.
-      if (u === "/api/data/graph" && (qs || "").includes("entity=")) {
+      if (u === "/api/data/graph" && (qs || "").includes("entity=") && !("/api/data/graph" in PAGE_FIXTURES)) {
         res.writeHead(200, { "content-type": "application/json" });
         return res.end(JSON.stringify({
           kind: "raw", built_at: 1, entity: "company:STLD", hops: 1,
@@ -10543,7 +10557,7 @@ async function main() {
         const press = (name) => page.locator('.vt-site-card[role="dialog"]').getByRole("button", { name, exact: true }).click({ timeout: 10000 }).catch(() => fail(`${what}: no ${name} button on the card`));
         await page.waitForTimeout(2200); const tapped = await state(); await page.screenshot({ path: path.join(OUT, `data-craftmodels-tap-${what}.png`) }).catch(() => {});
         await press("Inspect"); const near = await landed(2600); await page.screenshot({ path: path.join(OUT, `data-craftmodels-inspect-${what}.png`) }).catch(() => {});
-        await press("Stand back"); const back = await landed(2200);
+        await press("Inspect"); const back = await landed(2200);
         cmInfo[`inspect_${what}`] = { tapped: size(tapped), near: size(near), back: size(back), z: [tapped.z, near.z, back.z].map((z) => +z.toFixed(1)), ms: [near.ms, back.ms] };
         if (!(near.z > tapped.z + 0.4) || Math.abs(back.z - tapped.z) > 0.6) fail(`${what}: Inspect did not move in and back out: ${JSON.stringify(cmInfo[`inspect_${what}`])}`);
         return { tapped, near, back };
@@ -10572,12 +10586,13 @@ async function main() {
         const row = await page.evaluate(() => {
           const b = [...document.querySelectorAll("[data-vt-card-actionrow] button")], t = b.map((e) => e.querySelector("span")), was = t.map((e) => e.textContent);
           const y = b.map((e) => Math.round(e.getBoundingClientRect().top)), cut = () => t.map((e) => e.scrollWidth - e.clientWidth);
-          const now = cut(); ["Watching", "Following", "Stand back"].forEach((x, i) => { if (t[i]) t[i].textContent = x; });
-          const long = cut(); t[1] && (t[1].textContent = "Follow · waiting"); const wait = cut(); long.push(wait[0], wait[2]); t.forEach((e, i) => { e.textContent = was[i]; });
-          return { was, y, now, long };
+          const now = cut(); ["Watching", "Following", "Inspect"].forEach((x, i) => { if (t[i]) t[i].textContent = x; });
+          const at = (xs) => { ["Watch", "Follow"].forEach((x, i) => { if (t[i]) t[i].textContent = xs ? xs[i] : x; }); return b.map((e) => Math.round(e.getBoundingClientRect().left)); };
+          const long = cut(), shift = at(["Watching", "Following"]).map((x, i) => x - at()[i]); t[1] && (t[1].textContent = "Follow · waiting"); const wait = cut(); long.push(wait[0], wait[2]); t.forEach((e, i) => { e.textContent = was[i]; });
+          return { was, y, now, long, shift };
         });
         (cmInfo.row ??= {})[w] = row;
-        if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
+        if (row.was.length !== 3 || row.was[2] !== "Inspect" || new Set(row.y).size !== 1 || row.now.some((c, i) => c > 1 && !row.was[i].includes("·")) || row.long.some((c) => c > 1) || row.shift.some((d) => Math.abs(d) > 1)) fail(`${w}: the plane's buttons: ${JSON.stringify(row)}`);
         await page.screenshot({ path: path.join(OUT, `data-craftmodels-planecard-${w}.png`) }).catch(() => {});
       }
       // the owner's laptop window (150% zoom): an inspected plane stands clear of the card, the Legend and the button column
@@ -10602,9 +10617,9 @@ async function main() {
         await view(12.5, 40); await page.waitForTimeout(700);
         await page.locator("[data-vt-plane-inspect]").click({ timeout: 5000 }).catch(() => fail("no Inspect on the plane card")); await page.waitForTimeout(wait);
         const held = await state(); await page.locator("[data-vt-nav-reset]").click({ timeout: 5000 }).catch(() => fail("no Reset view button"));
-        const home = await until((q) => Math.abs(q.z - 3.6) < 0.05, 12000), says = await page.locator("[data-vt-plane-inspect]").textContent({ timeout: 2000 }).catch(() => "none");
-        cmInfo.reset.push([wait, +held.z.toFixed(1), +home.z.toFixed(1), says]);
-        if (Math.abs(home.z - 3.6) > 0.3 || says !== "Inspect") fail(`Reset view ${wait} ms after Inspect went from zoom ${held.z.toFixed(1)} to ${home.z.toFixed(1)}, not to the whole country, and the button says ${says}`);
+        const home = await until((q) => Math.abs(q.z - 3.6) < 0.05, 12000), lit = await page.locator("[data-vt-plane-inspect]").getAttribute("aria-pressed", { timeout: 2000 }).catch(() => "none");
+        cmInfo.reset.push([wait, +held.z.toFixed(1), +home.z.toFixed(1), lit]);
+        if (Math.abs(home.z - 3.6) > 0.3 || lit !== "false") fail(`Reset view ${wait} ms after Inspect went from zoom ${held.z.toFixed(1)} to ${home.z.toFixed(1)}, not to the whole country, and Inspect lit is ${lit}`);
       }
       await page.keyboard.press("Escape").catch(() => {});
       await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {});

@@ -383,6 +383,10 @@
    "plumbing",
    "research diagnostic"
   ],
+  "options_paper_log": [
+   "partial",
+   "The daily job is on Pipeline health with every other scheduled job: its row says how many puts are logged, how many are open and how far the test is from its verdict. Not on a page: the interim profit figures, which are not a result until the test's one pre-registered reading (UI rule: a signal is shown after ladder gate 2). Placement after the verdict: the Overview's evidence section."
+  ],
   "options_entitlements": [
    "partial",
    "Which options data the account is entitled to. Since 2026-11-20 the Book says which QUOTE feed applies (indicative today) under its options, through /api/bot/options-feed. The rest of the report (historical trades, bars, open interest per vendor) has no UI; it is an execution-layer Phase 0 fact."

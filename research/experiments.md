@@ -3,6 +3,108 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
+- **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
+- **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
+- **Unchanged:** the symbols, their colours, what a tap does, "Not to scale" and the credits.
+- **Test:** at the Moon seen whole no name meets another name or symbol, on 1440 x 900; a name on any side opens its card.
+- **Not checked yet:** a real screen and phone.
+- ROLLBACK: revert.
+
+## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions") [PRODUCT] — THE LANDERS AND ROVERS STAND ON THE MOON IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/{moonCraft,moonLanders}.ts new, moonGlobe.ts, moonGlobeMath.ts, moonRelief.ts, spaceFrame.ts, spaceCards.ts, lunarMissions.ts, scripts/models/{landers,nasa,build}.mjs, client/public/models/moon_*.vtm + nasa_lm.vtm) (v1.0.1989)
+- **What stands there.** 30 craft at 26 sites: the six Apollo landers and three cars, Luna 9, 13, 16, 17, 20, 21, 24, both Lunokhods, Surveyor 1 and 3, Chang'e 3 with Yutu, 4, 5 and 6, Vikram, SLIM (on its nose), IM-1 (leaning), IM-2 (on its side) and Blue Ghost. The Apollo lander is NASA's own model (NASA 3D Resources, public domain); the other sixteen are ours, from published sizes and mission photos, sources in MODELS.json.
+- **Not drawn.** Whatever crashed, and the two rovers whose resting place is not published (Yutu-2, Pragyan). They keep the symbol or the card's words.
+- **What is not known is said on the card:** which way a craft faces (only Apollo's landers, Apollo 16's car and SLIM are published), Chang'e 5 and 6's size, and sites never found. Places are the LROC lists already in lunarMissions.ts. Yutu's parking spot is on them too (44.1208, 340.4878, 12.9 m); the note that said it was not published is corrected.
+- **Seeing them.** Inspect and Orbit go beside the craft, looking across the ground; zoom goes down to its own length and out again. Close in, the symbol steps aside and the name stands over the craft. A tap anywhere on it opens the card. Heights and the scale bar are in feet or metres there; they read "0 mi" before.
+- **The ground beside them.** The best picture has a pixel every 0.5 to 10 m, one flat smear at eye height. Within 900 m up and 1.5 km of a craft, small dips and dust are drawn over it by formula. It is made up and the card says so.
+- **Finer elevation arriving late** moved the ground up to 25 m under a camera that stayed put: one site was seen from inside the lander, another from 128 ft. The camera now rides with the ground. A camera under 17 m up was treated as 17 m above the mean Moon, so the ground under it was never cut finer.
+- **Cost.** 0.54 MB for all of them, 7 to 270 KB each, asked for only when one would show; at most four kept on the graphics chip. Timed on a software chip at 1200 x 750, before and after: whole Moon 55 to 63 and 54 to 57 ms, a site from 58 miles 23 to 24 and 24 ms, so no change there. Right beside a lander 40 and 180 ms: 100 of that is the smoothing of thin legs, which a real chip does in hardware. It is left out while moving where frames come late, comes back once the view rests, and is never used on phones or sharp screens.
+- **Not checked yet:** a real graphics chip and a real phone; the test pictures have no Kaguya or Apollo strips in them, only the maps we ship.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, 14:36 ET: "it like i can rotate under it and it get all messed up"; and 2026-12-28: any view, any angle) [PRODUCT] — THE VIEW TURNS ALL THE WAY ROUND A SATELLITE (client/src/lib/orbital/{craftCamera,craftCameraMap,craftPose,modelLayer}.ts) (v1.0.1988)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1987 (the flicker and the freeze).
+BEFORE: the view stopped straight above and straight below the satellite.
+NOW: a drag goes on over the top and underneath, any number of turns. MapLibre's tilt ends at 0 and 180; past either end the same view is the opposite compass way, the tilt counted back and the picture turned 180 degrees (its roll). At the end itself both are exactly one picture, so nothing jumps.
+WITH IT: upside down a sideways drag still takes the sky along with the hand, and two fingers turning take the picture along looking up as well as down (looking up it went the other way before). Orbit, Inspect, Onboard, another satellite and letting go all come back upright by the shorter way.
+UNCHANGED: on board, the view goes from straight down to straight up and round the compass, which is every direction there is.
+CHECKED: MapLibre's own globe transform, five orbits (190 km to 35,786 km), two screens, slow (0.4 degrees a frame) and fast (7), three whole turns both ways: every frame turns the picture by what was asked, within 0.15 degrees; the satellite stays on its spot; the camera stays above the ground; no hole in the ground photos upside down. The site's own page without a screen, also with all 303 layers on: no error, no stop, the same time per frame as before.
+CHANGED TESTS: seven checks used "tilt by 180 and stop there"; they now ask for straight up by its number.
+NOT CHECKED YET: the owner's Chrome, a finger on a phone.
+PRIOR: 85% that the owner finds it smooth. Risk: some may not expect an upside-down picture; Orbit brings it upright.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, 14:33 ET, following STARLINK-36264: "i broke the sat by going to a tilt up flatter, and it flicker and froze on me", then "Yes, again") [REPAIR] — A SATELLITE VIEW PAST THE HORIZON NO LONGER FLICKERS OR FREEZES (client/src/lib/terrainCamera.ts, lib/orbital/{craftCameraHost,globeCenterElevation}.ts) (v1.0.1987)
+TERRITORY: T-CLIENT, satellite follow and the 3D ground's camera guard. ONE CHANGE.
+FLICKER, WHY: terrainCamera keeps the camera above the mountains while 3D ground is on. It took the centre of the view for a place on the ground. A held satellite's centre is at the satellite. From a tilt of about 90 to 95 on it found the camera "underground" and jumped the map to a flat view at sea level; the satellite camera put its own back on the next frame; the jump's 'moveend' called the guard again. A wrong picture every 120 ms for as long as the view stayed there. Live since the satellite camera came under the craft (2026-12-28), not from 1979 to 1982.
+FREEZE, WHY: two things at once, both only with 3D ground on. (1) Every wrong picture threw the ground photos away and asked for others. (2) MapLibre takes a tile whose heights have not arrived to reach up to the centre's height; around a satellite that is a tower hundreds of km high, so tiles all around were "in view" with only stars on the screen: loaded, found flat, dropped, forgotten, loaded again.
+NOW: while the globe's centre is raised the guard stands aside (the satellite camera has its own floor); a followed plane, ship or helicopter is judged at the height its centre really has; a jump that names no place does nothing while a satellite is held; ground not known yet counts as sea level around a satellite.
+REPRODUCED AND MEASURED on the site's own page without a screen (3D ground, day/night, borders, time zones, places, belts, sensors, satellites; 1280x551; a satellite at 465 km, tilt 45 to 139 in 200 frames, then 120 at rest): ground photos asked for 5,022 before, 21 now; "the map arrived" 42 times before, 5 now; page time 5.8 s before, 1.7 s now; wrong pictures: none. Zoomed in: 1,636 to 14, 3.0 s to 1.7 s.
+TESTS that fail before: craftCamera (five orbits, two screens, three views, tilt to straight up with 3D ground on: no frame from anywhere else, no jump), terrainCamera (raised centre), globeCenterElevation (no tiles with only space in view; no holes in the ground with heights unknown). One old check changed on purpose: a jump that names no place used to pass through to the map; it is dropped now.
+NOT CHECKED YET: the owner's Chrome.
+PRIOR: 95% that the flicker is gone, 85% that the freeze is.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner: "i want the same controls in space vs the moon idk if the compass still works as we're in space and are not using the Earth as a reference") [PRODUCT] — SPACE AND THE MOON HAVE THE MAP'S OWN CONTROLS, AND A COMPASS THAT SHOWS THE NORTH OF THE BODY YOU ARE AT (client/src/components/MapNavCluster.tsx, client/src/lib/celestial/spaceFrame.ts, client/src/pages/datamap.tsx) (v1.0.1985)
+- **What differed.** In space only zoom and Fly home were left: no compass, no turn, tilt or pan, no keys but + and -. The compass was hidden. A right-button drag and two fingers slid the view sideways everywhere but low over the Moon. A double click did nothing. A map turned to 40 degrees jumped to north up on the way out.
+- **Now.** One set of buttons in the same places, drawn once: compass, turn, tilt, zoom, pan, their keys (Q E R F, arrows, + -), at the map's own speeds. Right button (or Ctrl or Shift) turns and tilts; two fingers pinch, twist and tilt; a double click steps in, with Shift out. The view's turn goes out to space and back with the camera.
+- **The compass** shows the north of the body you are at (IAU axis), under it whose it is: "MOON'S NORTH". A press puts that north up; dragging the dial turns the view. Flying somewhere it is already the target's. Where a body has no known axis it is not drawn. At Saturn it stands at an angle, because Saturn does against the plane of the orbits.
+- **Still different, on purpose.** 2D / 3D is grey (nothing to switch out there; on a phone its spot is the way home). Reset view is Fly home. Tilting a body seen whole goes over it, since there is no ground to lean over. Shift and drag turns the view; on the flat map it draws a box to zoom to.
+- **Limit.** Where the globe is wider than the window (a phone at the crossing), the turn fades out on the way in: the map's picture is cut at the window's edge and cannot be turned there.
+- **Not checked by eye yet**: a real screen and a real phone.
+
+## 2026-12-29 (owner: "can I get the pop-up card on the left of the screen like the plane cards and the same functions"; "when clicking on the stuff on the moon on the text, nothing happens; it's just the symbol"; "Can you make it smaller like a hover and popup for the credits on the moon") [PRODUCT] — THE MOON'S SITES OPEN THE SAME CARD AS A PLANE, FROM THEIR NAME TOO, AND THE CREDITS ARE ONE SHORT LINE (client/src/lib/celestial/{spaceFrame,moonGlobe,textureSphere}.ts, spaceCards.ts + spaceTargets.ts new, components/SpaceCredits.tsx new, pages/datamap.tsx) (v1.0.1984)
+- **Before.** A landing site and a body in space each had a card of its own on the right: no fold, no view buttons, no phone sheet. Only the symbol could be pressed, and the first symbol in the list won over the nearest. Pressing the body you were already at did nothing. Up to five lines of credits and scale notes were written on the picture.
+- **After.** Both open the page's one card on the left: move, lock, size, fold to the selection bar, Details, sources, the phone's sheet. Three views, the one you are in lit: Fly to, Inspect (as low as the pictures of that spot are sharp), Orbit (once round a minute; a drag stops it, a zoom goes on). Follow is left out: a site does not move, and the view already turns with the Moon. A symbol and its name are one target; a finger may miss a word by 12 px. Names are 11 px, were 9.
+- **The view keeps clear of the card.** Its middle glides to the middle of what the card leaves free; zoom, pinch and flights use that middle. At the Earth it is 0, so the hand-over to the live map is unchanged.
+- **Credits.** On screen: "©JAXA/SELENE" while Kaguya's pictures are up (its owners ask for that notice) and "Not to scale" while distances are squeezed. The rest is in the popup and on the Credits page: NASA's pictures are public domain, and CC BY 4.0 section 3(a)(2) allows a link to a page with the credit for the Milky Way. The registry's own rows (datacore/attributions.json: JAXA's notice in a row of its own) come with the far-out craft, whose release restarts the server anyway; Kaguya and the Milky Way are on the Credits page already.
+- **A tap in space stays in space.** The Earth's map lies under this view and heard every tap, so a satellite behind a label could have opened as well.
+- **Escape** closes the card first, as on the map; the next one flies home.
+- **Not checked by eye yet**: a real screen and a real phone.
+
+## 2026-12-29 (owner: "when i zoon into the moon it does this weird turny thing"; "how are we drawing the lines in space are they like that not curved ?") [REPAIR] — ZOOMING INTO THE MOON NO LONGER TURNS THE VIEW, AND ORBITS ARE CURVES AT ANY ZOOM (client/src/lib/celestial/{surfaceNav,spaceFrame,orbitPath}.ts, orbitCurve.ts new) (v1.0.1983)
+TERRITORY: T-CLIENT, the space view, and one number of the satellite track. No server file, no data source.
+FOUND by driving the real space view in node with a stand-in Moon that writes down its camera (now spaceCamera.test.ts):
+1. A landing site is reached leaning 48 degrees. That lean was kept and only faded with height, so every later zoom in, anywhere, leaned over by itself again: 0 to 46 degrees, with the ground under the camera moving 20 degrees of latitude.
+2. "Level" is measured from the ecliptic pole. Over a pole that has no direction: tapping Intuitive Machines 2 or zooming there spun the ground, 50 degrees in one frame at worst.
+3. The flight from Earth went past the Moon and looked back: the Moon was off the screen for 85% of it and arrived over the far side, where almost nothing landed.
+4. A cursor near the edge of the disc rolled the globe 15 degrees a wheel notch.
+5. On a phone any small twist in a pinch turned the view.
+CHANGED: the lean has a ceiling that falls with height and what it takes is gone; near a pole the heading takes up the turn, so the ground keeps its direction (north stays up below 35 degrees); drags go over a pole; the flight goes straight to the lit near side with the Moon on screen up to 56% of the way; the cursor's hold stops at 75% of the disc; a pinch turns only after 25 px of twist, as on the map.
+MEASURED, same drive: lean on the way back in 46 degrees to 0; worst turn in a frame near the pole 49.9 to 1.9.
+LINES: orbits were 96 or 192 points joined by straight lines, up to 206 km off the Moon's real path. orbitCurve.ts halves a piece at the real position for that moment while it would show more than a third of a pixel, only on screen. The line now runs half a period each way from the moment shown, so it goes exactly through the body and the trail is where the body came from; the join (the Moon misses its own start by 9,600 km a month) is on the far side. Trails and the grid's rings use it too.
+COST in node, 2560 x 1440, median a frame: his view of the Moon 0.2 to 0.6 ms, whole solar system 0.25 to 0.45, Jupiter at a day a second 0.27 to 0.7 to 1.0.
+SATELLITE TRACKS (lib/orbital/orbitArc.ts), drawn by the map: 181 points a turn cut the curve by 1.2 km, 7 km near the poles; 1,441 points, 20 m and 110 m, for 1.5 ms once per picked satellite. A whole group's orbits stay at 121.
+NOT CHECKED YET: on a real screen and a real phone.
+TESTS: orbitCurve 7, spaceCamera 5, surfaceNav 4 new. orbitPath's sampling functions and their tests are gone with the code.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, following FLYLAB2: "the dot at the bottom lags on the ground spot look at this") [REPAIR] — THE GROUND SPOT'S DOT MOVES WITH THE SATELLITE AND ITS LINE (client/src/lib/orbital/groundDotLayer.ts new, groundMark.ts) (v1.0.1979)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE.
+WHY IT LAGGED: the dot, its ring and its shade were circle layers on a geojson source given a new position every frame. In MapLibre 5.24 (geojson_source.ts, _dispatchWorkerUpdate) that is a trip to the worker and back, then a second one to build the tiles again, and newer positions are held until the first is through. The satellite and the dashed line are drawn from the frame's own position. So the dot stood where the satellite had been, longer ago on a busy map. The comment in smoothFollowFrame that none can lag another was not true for the dot.
+CHANGED: one small layer draws dot, ring and shade as one square of a few pixels, from the same position and in the same frame as the line. No source, no worker, no buffers. Same sizes and colours. datamap.tsx is untouched.
+ALSO: with 3D ground on, the line's foot stood at sea level while the dot stood on the hill. Both stand on the hill now; its height is asked for five times a second and eased, so the mark does not hop from peak to valley.
+CHECKED: on MapLibre's own globe transform, dot and line foot within 0.6 px in the same frame at zoom 2 to 12.5, turned and tilted, in the change from globe to flat, over the poles, across the date line, on 3D ground, with time running fast; gone together behind the Earth. The real shaders on a software graphics chip (Mesa): compile, and the picture is the old target.
+DIFFERENT ON PURPOSE: a hill in front no longer fades the dot, as it never faded the line.
+COST: 0.01 ms a frame on the page's thread for dot and line; the two worker trips per frame are gone.
+NOT CHECKED YET: the owner's Chrome, with many layers on, and the lag there before and after in pixels.
+PRIOR: 95% that the dot no longer trails.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, 08:14 ET: "Why is the boat track over land and it seems to flicker at certain zooms and on the plane inspect button it jumps as well, and when you click on it it has inspect highlighted and when you switch to the other modes like orbit, and onboard it doesn't change the highlight should it in the ui and where our ships") [REPAIR] — A SHIP'S TRACK STAYS ON THE WATER AND REACHES THE SHIP; THE LIT BUTTON IS THE VIEW YOU'RE IN (client/src/lib/shipTrack.ts, shipTrail.ts new) (v1.0.1978)
+TERRITORY: T-CLIENT, the ship, satellite and plane cards.
+1. OVER LAND. WHY: a ship's place is saved every 10 minutes in open water (server/datacoreArchive.ts vesselIntervalMs) and the places were joined by straight lines. REPRODUCED with the map's own height data at Drøbak, where the owner saw it: trips from Oslo to Moss at 8, 12 and 16 knots, a place every 10 minutes: 0.24 to 2.2 km of 57 km over land. NOW: a straight line over land becomes the shortest way by water a ship could sail in that time, drawn thin and dim, and the card says it is an estimate; with no such way the line stops and goes on at the next place. Silent for over 40 minutes and more than 1.5 km on: thin too. Same trips now: 0 to 0.47 km, all of it within a few hundred metres of a steep shore, where the height data itself is off. Saving more often at turns would show more of the true way; it costs storage, so it isn't done.
+2. FLICKER. WHY: the line was dashed, and MapLibre blends two sizes of dash at every whole zoom level. NOW: a full line, for ships and trains.
+3. JUMP. (a) Pressing Inspect in a window under 640 px folds the Legend, and the page then slid the camera for 260 ms; the camera that rides the plane was pushed off, its glide ran on by the clock, and it came back about 0.6 of a zoom level on, in one frame (worked out: 9 to 17.5 in 1.6 s). On a phone the folding card did the same. NOW the riding camera takes the new middle over itself, with no slide. (b) A ship off the middle was flown to with easeTo: 300 px off at zoom 9 became 3,843 px on the way in to 16.5. NOW flyTo: never further off than at the start. The same for a tap from far out. (c) "Inspect" turned into "Stand back", "Watch" into "Watching": each press shifted the buttons beside it. NOW the word stays, or its longer form has its room from the start.
+4. LIT BUTTON. WHY: Inspect was drawn as the main button for good. NOW: Inspect, Orbit and Onboard light up with the view you're in; let go, none is lit. A ship's and a plane's Inspect light up while you're up close, and a second press stands back.
+5. WHERE THE SHIP IS. The track ended at the last saved place, up to 10 minutes behind the ship. NOW it goes on to the ship with each live report (20 s); a white ring marks the ship while it's small; the view goes along while the ship is in the middle, until the first drag (up close it sailed off the screen within a minute); the edge arrow brings it back to the middle and keeps it there.
+MEASURED (no browser, this machine): a day's track 3 to 18 ms once, 3 days over open sea 2 ms, then 0.3 ms per report. Ground: 7 to 21 tiles for a trip, kept in the same store as before.
+PRIOR: 85% that the owner sees no line over land at Drøbak or Bergen. Risk: water beside land as low as itself (polders), which the height data can't tell apart.
+NOT CHECKED: any of it on a real screen yet; that needs a turn in Chrome.
+WITH #2308 (ships sail on between reports): its movement replaces the short glide of the open ship here (VesselLayer `glide`, SHIP_GLIDE_MS); whichever is second takes that out.
+TESTS: shipTrack, shipTrail, cardViews (new), cardSheet (stepPad, as in #2306). scripts/visual_check.mjs: the button row doesn't shift, Inspect is pressed twice.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner request, Tue 00:23 ET) [PRODUCT] — T-DATACORE server + T-CLIENT (server/planeKey.ts + test, client/src/pages/planeKey.tsx, new; server/{accountGate,routes}.ts, client/src/pages/apikeys.tsx, ci/ui_coverage_notes.json) — A KEY FOR THE OWNER'S PHONE APP
 VERSION: none of its own; it is part of the accounts release (#2239).
 BACKTEST: N/A, no strategy, parameter, sizing or measurement code.
@@ -42,7 +144,7 @@ NOT CHECKED: time on the owner's laptop.
 COST: 8.4 MB of model files change once; 236 KB more in all.
 TESTS: models.test.ts +1 (every aircraft: a far shape, the same size to a pixel, under 45% of the light one's triangles) and planCraft extended.
 
-## 2026-12-29 (page check, 19:20 ET) [REPAIR] — The page release on phones: nothing past the edge, no figure broken in two (house.css, house.{account,market,site,trade}.css, index.css, scanner, ETFBuilderView, apikeys, admin, developers, qualityDashboard, vehicleComplaints, lib/phoneTables.test.ts new) (v1.0.1985)
+## 2026-12-29 (page check, 19:20 ET) [REPAIR] — The page release on phones: nothing past the edge, no figure broken in two (house.css, house.{account,market,site,trade}.css, index.css, scanner, ETFBuilderView, apikeys, admin, developers, qualityDashboard, vehicleComplaints, lib/phoneTables.test.ts new) (v1.0.2012)
 TERRITORY: T-CLIENT. Part of the page release (#2253).
 ASK (owner, 18:03 ET): phones right on the S24 Ultra and "just any phone in general", for new updates too.
 HOW: every page of #2253 with the repo's sample answers, laid out at 360x780, 384x824 and 412x915, upright and sideways, and looked at; also behind the buttons (research, smart money, structure, ETF, a built plan, taxes, a filled watchlist, a key's usage).
@@ -54,7 +156,7 @@ TESTS: phoneTables.test.ts, 6.
 ROLLBACK: revert.
 STARVED: yes.
 
-## 2026-12-29 (page check, 12:20 ET) [REPAIR] — The page release fits the accounts release, and the bot's scan is proved unchanged (App.tsx, login.tsx, developers.tsx, apikeys.tsx, pageHead.ts, shared/pages.ts, analyze.py, scripts/fixtures/analyze_scan_unchanged.json) (v1.0.1985)
+## 2026-12-29 (page check, 12:20 ET) [REPAIR] — The page release fits the accounts release, and the bot's scan is proved unchanged (App.tsx, login.tsx, developers.tsx, apikeys.tsx, pageHead.ts, shared/pages.ts, analyze.py, scripts/fixtures/analyze_scan_unchanged.json) (v1.0.2012)
 TERRITORY: T-CLIENT pages, page heads, analyze.py's output for the scan. Part of the page release (#2253), levelled with v1.0.1974.
 FITTED: short addresses and unknown addresses keep working beside the pages that need an account; the sign-in screen is v1.0.1973's; the site map lists only pages a visitor without an account can open, and the pages behind the sign-in are marked for search engines to leave out; /profile has a title of its own.
 FOUND AND FIXED: the saved copy that test_analyze_scan_unchanged.py compares with had been made with this branch's own extra "sources" field, so the scan was not quite what main prints. The field (and the empty short_date) is now the page's alone, and the saved copy is main's output.
@@ -129392,6 +129494,95 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 **Not checked.** The private network between the two services: only the live main server can ask.
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
+## 2026-12-27 (owner-asked, options question) [RULE-REVIEW] — A LOG-ONLY test of one sold-put rule at real quotes both ends: no earnings report before expiry, no 21-day close (server/optionsPaperLog.ts, research/options_paper_log_2026-12-27.md) (v1.0.1991)
+TERRITORY: T-BOT, a new read-only module; a small read helper (server/alpacaDataGet.ts), one boot line in server/routes.ts, one probe in server/bot.ts + diag.ts, one job in jobHeartbeat.ts. Opened as a DRAFT for the owner on a branch the auto-merge job does not take. No strategy, parameter, sizing, risk-limit or order code is edited, and no existing measurement changes: no before/after to state.
+WHY: the owner asked why options lost and whether it was how they are bought and sold. A replay of the 447 archived puts (07-06 to 10-26, entries re-dated to their true session) found today's exits at about even at the midpoint and a loss at the full spread; the best of 12 cells kept +$12 a contract at the midpoint with the stock's move removed (95% -15 to 31), +$1 at the bot's limit price. Its exits were MODEL prices, because the archive's names rotate. He said to draft the forward log.
+PRIOR (before any data): 10% that it passes.
+CHANGE: after the evening chain archive, up to 10 puts the bot's selection would have sold (drawn by a hash of date + name, never by price) are logged, then marked once a day at their own closing bid and ask under today's exits and under the tested ones, at three prices, with the stock's move removed. One pre-registered reading: 900 matured puts or 2027-12-31, taken once by the code.
+UI: the job's row on Pipeline health says how far the test is. Profit figures stay off the pages until the one reading (ladder gate 2).
+TESTS: server/optionsPaperLog.test.ts (21). Server, client, tsc ratchet, counter ratchet and both smokes green here; python 6,048 passed, 1 failed (test_earnings_language_gate2: it reads Yahoo, which this container blocks; same on untouched main).
+KILL DATE: 2027-12-31 (it stops opening rows by itself). OFF SWITCH: VOLTRADE_OPTIONS_PAPER_LOG=off. ROLLBACK: revert; no trading code reads the log.
+FIRST LOOK OWED: the first trading evening after merge, `GET /api/diag/options_paper_log?rows=1`: rows opened, quotes found for them the next day, few lookups failed.
+STARVED: no.
+
+## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
+TERRITORY: T-CLIENT, the map. New file client/src/lib/labelRounds.ts and one line in datamap.tsx. No layer, style, data or server change.
+ASK (owner, verbatim): "and work on speed fixes for all the layers"; earlier: "if I have all 200, 300 layers on, can we still run it and run it fast and zoom around fast?"
+FOUND on the site's own page run in node (302 layers on, a graphics chip that only counts): each fast zoom out and in has one frame far longer than the rest on each way. The map turns from flat to round at zoom 10 on 3D ground (12 without), and there MapLibre works out which labels fit for every layer in that one frame, in place of a few ms a frame. It does the same whenever a layer is switched on, off or moved.
+CHANGED: both go over several frames, as while the map moves. The two pictures are the same where the map turns, so the labels of a frame ago still fit. With layers coming in all the time a round is still done at once after 0.7 s without one. The switch between globe and flat map by hand and the first labels of a visit are as before.
+TIMED, page work only, 1280 x 551, 3D ground, six cities one after another, zoom 10.5 to 5.5 and back in 41 frames, live v1.0.1972 and this in turn, twice: mean frame 74.5 and 64.0 ms, with this 63.0 and 60.2; 95th percentile 164 and 153, with this 113 and 103. On top of the drafts #2321 to #2327: mean 50.4 and 46.1 to 34.8 and 39.8, longest frames 232 to 395 before and 148 to 280 after. The bench's own times swing by a tenth.
+NOT CHECKED: a browser. The graphics chip's time doesn't change.
+FALSIFIED BY: labels that stay in the wrong place, or missing, for more than a second after a zoom through 10 or after switching a layer on.
+ROLLBACK: revert, or take installLabelRounds(map) out of datamap.tsx.
+STARVED: no.
+
+## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — Power plants no longer stop a fast zoom (v1.0.1981)
+**MEASURED (the site's own page run without a screen, power plants alone, 2560x1440, four fast zooms out and in):** single frames of 150 to 350 ms. Each was one new tile whose symbols looked for themselves in the widest tile, which holds all 14,138 plants on about 2,000 grid points: 1,200 to 3,500 symbols, 50 to 150 ms.
+**Why:** a symbol went through every plant of its kind in squares 8 grid points wide, hundreds each, most of them already taken, and compared their positions as text.
+**After:** under a tile three or more levels wider, the symbols of one kind are kept by grid point in the order that counts, and each point remembers where its first free one is (labelMatch.ts). The order of positions as text is one number.
+**Checked:** the same numbers as MapLibre's own code over the 60 random walks there were, and for 14,000 symbols under one wide tile. That case: 236 ms with MapLibre's, 36 with this. On a bench with the real plants 4,300 ms before, 440 after.
+**On the site's page, twice in turn:** a frame of the zoom 27.6 and 26.4 ms before, 18.2 and 16.1 after; one in twenty took 121 and 133, now 32 and 28; the longest 217 and 171, now 118 and 119.
+**With all 302 layers on (1280x551):** no difference beyond the noise (29.8 and 40.7 before, 34.5 and 42.5 after): other layers fill those frames.
+**Where it costs a little:** layers without such a wide tile, 0.5 ms more for a whole level of new tiles on the bench.
+**Not checked yet:** in the owner's browser.
+**Rollback:** revert.
+STARVED: no. Queued: seafloor and ships in a large window.
+
+## 2026-12-29 (owner: "can my website know what the pc has from the user like a phone monitors etc"; "figure out how to get to like 100") [PRODUCT] — The map fits its work to the screen it is on (v1.0.1982)
+
+**What it does (client/src/lib/framePace.ts new).** A browser doesn't say how often a screen shows a new picture, but it calls the page once for each, so the time between two calls with nothing to draw is it. That is read all the time, and moving the window to another monitor is noticed within about a second. Two pieces of a moving frame have a fixed time in MapLibre and in ours and go on in the next frame: working out each source's tiles (4 ms, manyLayers.ts) and placing labels (2 ms). They now get what the frame has left on that screen, a third at least; in a frame too long for the screen anyway, 15 percent of the rest. At rest nothing is held back. Nothing about the device leaves the page.
+
+**Also: another monitor's sharpness (deviceTier.ts ratioOn).** A ratio the map had set for one screen stayed when the window went to another: softer or heavier than that one needs. It is worked out anew from the new screen and the tier's cap.
+
+**Also: only tiles with something new are gone through before a frame (client/src/lib/quietTiles.ts new).** quietTiles.test.ts runs MapLibre's own tile manager beside it for 400 frames of new, removed, highlighted and reloaded tiles: the same is sent in the same frame and order. On the bench 0.17 to 0.13 ms for 280 sources, 1,960 tiles; in the owner's browser that part was 1.3 ms, and what is left of it isn't counted yet.
+
+**The owner's browser, 00:14 to 00:17 ET, all 296 layers on 3D ground, 1280 x 551 at 1.5, the PC in a slow spell.** The self-tuning off and on, twice in turn: 24.1 and 25.5, 27 and 28.5 frames a second. Live (v1.0.1963) a minute earlier 21.8; this build also holds #2294 and the power grid in few sets. The graphics chip was timed for the first time: 13.9 ms a frame live, 10.7 to 11.9 here. At 2560 x 1440: 10.5 frames a second, 68 ms of the page's work and 39 of the chip's. A fixed sum now runs beside each timing, since the same PC was two to three times faster an hour before.
+
+**Rollback:** revert.
+
+STARVED: yes. Queued: what grows with the window, page and chip, counted part by part; the power grid in few sets.
+
+## 2026-12-29 (own finding, on the owner's "I should be able to have all the layer on as well and have speed") [REPAIR] — A large window that turns works out the 3D ground piece by piece (v1.0.1982)
+**MEASURED (owner's PC, Chrome, 03:25 to 03:33 ET, v1.0.1969, all 296 layers on 3D ground, map turning, the PC in a slow spell).** Every part of a frame with the page's and the chip's time apart. At 1280x551: 24.6 frames a second, page 35.7 ms, chip 9.7. At 2560x1440: 12.7 frames, page 70.3, chip 32.2. What the page's time went to in the large window: names and icons 10.1, each source's tiles 10.4, placing labels 8.9, sorting the sources into the pieces of ground 6.6, drawing new ground pictures 6.0 (the chip 10.2), lists of tiles 4.9, new tiles 4.9. No single cause. Sorting grew most: 1.2 to 6.6 ms for 2.3 times the points.
+**Why it grew:** which tiles of a source lie on which piece of ground was kept while the pieces in view stayed the same. A small window has 10 pieces, a large one 22, and in a turning map one of 22 comes or goes on most frames. Then all of it was worked out again, for every source.
+**Before:** one piece new, everything sorted again. **After:** only the new piece is, and for a source whose own tiles changed only the lists that differ are written again (loadedMap.ts A and J).
+**Checked:** MapLibre's own class run beside it, two flights of 400 and 500 frames with pieces, tiles, colours and layers coming and going: the same tiles on every piece, the same pieces drawn again, frame by frame. On the bench, 100 sources and 22 pieces, one new on every frame: 1.83 and 2.00 ms, now 0.71 and 0.66. **Not checked yet:** the gain in his browser.
+**Tried and left out:** reading MapLibre's tiles directly for the lists of tiles in view, and an angle within which an order stands. 137 sources of 40 tiles on the bench: 0.80 to 0.72 ms with eight of them changing. Not worth the code.
+**In his browser (05:50 to 05:53 ET, same window, all layers, PC still slow):** sorting the ground 5.4 ms a frame, where the visit two hours before counted 7.1 without this. A gain, but half of what the bench said, and not from the same minutes. 11.6 to 12.9 frames a second.
+**Also here:** each round of label placement asked every source for its label tiles, sorted by the camera's angle, and then sorted them again by its own rule, on every frame; and wrote down the names of all layers to find indexes of layers that are gone. The list is now made when a tile comes, goes or changes (loadedMap.ts E, F). 150 sources of 26 tiles, 1,000 layers, twelve sources changing a frame, map turning, on the bench: 0.25 to 0.13 ms (MapLibre's own round beside it, same lists over 3,000 steps).
+**The whole map without a screen (new tool, morning of Dec 29):** MapLibre's own development build and this site's patches run in node with the repo's real tiles, real worker threads and a stand-in for the page and the chip, so that a real sampler can be used. It showed what the counts by function could not: with 2,600 to 4,300 tiles held, the visit to each tile object on every frame is the cost, not the questions asked. (Asking each tile once a frame instead of three times gained about nothing.)
+**So nobody visits a tile without news (tileNews.ts):** MapLibre's tile fields that decide whether a tile shows, and what is in it, count up when they are written. The lists of label tiles, the pruning and the sending of tile data look at one number for each source. A tile of another make is asked one by one as before. Layers' own tile order is made from the same numbers, and the photo, whose source is made after the map, now gets the fast tile zoom too.
+**Measured there, 2560x1440, 300 frames, live code and this one in turns, page time only:** 28.7, 27.1, 27.5 and 23.3 ms against 22.5, 23.2, 20.6 and 21.6; means 26.6 and 22.0, about 17 percent. The machine itself swings by as much between runs. **Not counted in a browser yet.** With no limit on source updates (every source on every frame) the median fell from 26 to 21 ms but the slowest frames did not (55 to 66 ms); why is open.
+**Checked:** 3,000 steps with MapLibre's own classes beside it, tiles coming, going, fading and changing: the same lists, asking fewer than a third as often. A removed tile was drawn once in a first version, found by the map without a screen; it has a test now.
+**One more, found by the same tool:** what lies on a new piece of ground was asked with MapLibre's own slow comparison although a faster one is there, because the kept answers took hold of the first before the second was put in. Now the one in place is asked. Same bench: 16.6 to 15.6 ms with the other drafts on.
+**On the site's own page run without a screen (302 layers, 1280 x 551, live v1.0.1972 and this in turn, twice):** map moving 24.1 and 19.5 ms live, 14.6 and 16.8 with this; fast zoom out and in 81.2 and 69.4 live, 65.0 and 67.4.
+**Holds the self-tuning of 1.0.1992 too,** because both change which tiles are looked through.
+**Rollback:** revert.
+STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
+
+## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — One page per company: the price, what to know today, its sites and its filings (client/src/stock/ new; client/src/pages/home.tsx; scripts/visual_check.mjs)
+
+**Found.** To learn about one stock today a person opens up to twelve panels, two of which can disagree about it, and the one thing other services don't have, what is happening at the company's own plants, is on the map and not on any stock.
+
+**Built.** `#/stock/<SYMBOL>`: price and chart, "What to know today" (fixed rules in client/src/stock/facts.ts, each line with its source: reactors at 0% or reduced from the NRC's daily report, NWS warnings over its sites, Form 4 buys and sales of the past month, the next report, the newest headline), four numbers, then Overview, Sites, Options, Company, Who's buying, News and filings. Only routes that exist already. No Sites tab where no site is linked, and no filler line on a quiet day.
+
+**Left out on purpose.** The rule-made call in /api/analyze ("Buy puts" and the like), ranked spreads, gamma lines and the research score: none has passed a gate. A test fails if the page reads them. Option prices are described as what traders pay for, not a forecast.
+
+**Who sees what.** Prices, options and headlines are asked for only for the owner, because the market data plan is for personal use. Other accounts see the public records: sites, reactors, warnings, filings.
+
+**Checked.** client/src/stock/facts.test.ts; the harness pages `stock` and `stockmember` at 390, 768 and 1440 px, no hard failure; a scripted run at 1440 and 360 px over every tab, range, look-up, list button, Back, the hand-over to the live map, a member's view, a source still filling, and every source failing (each loading line ends within 30 s).
+
+**Not checked.** The live site's data. The live answers behind the longer ranges. The chart asks /api/bot/bars for a start day, which that route does not read yet; until it does the page opens on today, and says that the longer ranges, the averages and three of the marks turn on with the server update.
+
+**The chart (owner, 19:30Z: "can we get a better graph more choices").** It opens as one line with volume, the full width of the page. Nine ranges from a day to everything held; area, line, candles and bars; drag, pinch, wheel, keys and buttons to move and zoom; up to three stocks or the S&P 500 beside it as percent change; 20, 50 and 200-day averages, VWAP, RSI 14 and MACD 12/26/9; marks for insider trades, results, dividends and reactor shutdowns, each with its date and source. Each choice says in a sentence what it shows, and that RSI and MACD describe past prices, since nothing in research/ supports more. The page says how far back the prices and the reactor reports really go.
+**The look (owner, 20:36Z: "Make it look more high-end looks cheap").** One accent, two soft colours for up and down (they differ in lightness too, so they hold for colour-blind readers), grey volume, no upright grid lines, plain text ranges, and four words (Compare, Style, Indicators, Marks) that each open one short list, from the bottom on a phone. The large price reads the day under the pointer, so the figures sit in one place. The four boxes of numbers became plain rows. The site-wide scan-line texture is off on this page, because it showed as stripes in the chart's shade.
+**Phones.** Looked at once more at 360 by 780 and 412 by 915, upright and sideways. Held sideways, the chart was taller than the screen and the lists hid it; now the whole chart and its ranges fit, and a list stands at the left, clear of the newest prices.
+**Own drawing, no package.** lightweight-charts 5.4.0 (Apache-2.0, about 62 KB gzipped) was the other candidate; its notice asks for a credit and a link to TradingView on the page. The bot page's chart already had the scales and the zoom, so this one reuses them: 14 KB gzipped, loaded only where prices show.
+**Checked.** chart/series.test.ts (RSI against Wilder's own worked series), and a scripted run at 1440 and 360 wide with mouse, keys and touch: every range and option, drag, pinch, hold and slide, a tap on a mark, a symbol with no prices, today's server, no bars, every source failing.
+
+**Known gaps.** Only companies in datacore/entity_map.json have sites. The registry still gives FirstEnergy three plants it no longer has; the page leaves them out until the map is corrected.
+
+**Rollback:** revert. The older trading panels are unchanged.
 STARVED: no.
 
 ## 2026-12-28 (asked for by the owner: "Test everything in Chrome ... the cards should work ui should look correct as a user should", ~20:00 ET) [REPAIR] — 104 of 141 map layers switched on, tapped and read at the owner's window; the small faults it found (v1.0.1922)
