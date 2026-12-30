@@ -69,7 +69,8 @@ test("the ranking on a phone: the profile dock and the open card first; buttons 
   // that is never touched; every other open card is the one that gets shorter. Was one entry,
   // ".vt-site-card:not(.vt-site-card-min)", which also cut the full page short above the dock lying under it.
   assert.deepEqual(sel, ['.vt-map-page[data-vt-search-open="true"] .vt-map-search', "[data-vt-flight-profile]",
-    ".vt-site-card.vt-card-full:not(.vt-site-card-min)", ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", ".vt-map-fab", "[data-vt-nav-fab]", ".vt-nav-viewfab",
+    ".vt-fleet-panel", // 2026-12-29: the fleet's list is a sheet too, and its button steps aside with the others
+    ".vt-site-card.vt-card-full:not(.vt-site-card-min)", ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", ".vt-map-fab", ".vt-fleet-fab", "[data-vt-nav-fab]", ".vt-nav-viewfab",
     '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', ".vt-card-bar",
     // 2026-12-28: what stands top middle, the year bar, the chart card and the Google 3D button are known to it too
     '[data-vt-past-flight="map"]', ".vt-time-axis-badge", ".vt-time-axis-badge ~ .vt-sim-clock-chip", ".vt-nuke-timebar",

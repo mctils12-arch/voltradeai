@@ -140,6 +140,11 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: ".vt-layer-panel", only: "wide" },
   { selector: ".vt-map-fab", only: "wide" },
   { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', only: "wide" },
+  // the fleet's button keeps its place beside the layers button; its list under the search field gets shorter before
+  // it moves, and a plane's card stands beside it (components/fleetTool.css). On a phone the list is the sheet.
+  { selector: ".vt-fleet-fab", only: "wide" },
+  { selector: ".vt-fleet-panel", shrink: true, only: "wide" },
+  { selector: ".vt-fleet-panel", only: "phone" },
   // "HISTORICAL" over the map: nothing lies on it, and it makes way only for what is fixed
   { selector: ".vt-time-axis-badge", move: true, only: "wide" },
   // the simulated clock's chip, when it stands under that badge (alone, it is the badge above)
@@ -155,6 +160,7 @@ export const DATA_PANELS: ArbitratedPanel[] = [
   { selector: ".vt-site-card.vt-card-full:not(.vt-site-card-min)" },
   { selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-card-full)", shrink: true, phone: true, only: "phone" },
   { selector: ".vt-map-fab", hide: true, phone: true, only: "phone" },
+  { selector: ".vt-fleet-fab", hide: true, phone: true, only: "phone" },
   { selector: "[data-vt-nav-fab]", hide: true, phone: true, only: "phone" },
   { selector: ".vt-nav-viewfab", hide: true, phone: true, only: "phone" },
   { selector: '.vt-map-page:not([data-vt-search-open="true"]) .vt-map-search', hide: true, phone: true, only: "phone" },

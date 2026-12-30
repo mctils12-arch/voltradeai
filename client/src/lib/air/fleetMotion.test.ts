@@ -134,7 +134,7 @@ test("a plane first seen when its report is already too old is drawn where it wa
 
 test("wiring: the page flies the fleet, steps it on the existing tick, and leaves the worldwide view alone", () => {
   const page = readFileSync(new URL("../../pages/datamap.tsx", import.meta.url), "utf8");
-  assert.match(page, /transformData: \(d\) => flyFleet\(applyAirlineFilter\(d, airFilter\)\)/);
+  assert.match(page, /transformData: \(d\) => flyFleet\(onlyFleet\(applyAirlineFilter\(d, airFilter\), fleetOnly\)\)/, "what the filters leave is what flies"); // 2026-12-30: the account's own fleet can be all that shows
   assert.match(page, /if \(!d \|\| d\.global === true[^\n]+fleet\.clear\(\); return d; \}/);
   assert.match(page, /g == null \? null : g \+ 1 - mslOf\(1, lon, lat\)/, "the field is compared in heights as sent");
   assert.match(page, /glideRepaintTick\(fleet\.size \? stepFleet : undefined\)/);
