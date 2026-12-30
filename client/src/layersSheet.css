@@ -44,6 +44,7 @@
   .vt-layer-panel .vt-layer-row .vt-kind-badge { padding: 0; border: 0; background: none; font-size: 12.5px; font-weight: 400; letter-spacing: 0; }
   .vt-layer-panel .vt-layer-row .vt-kind-badge.raw { color: var(--text-secondary); }
   .vt-layer-panel .vt-layer-status { font-family: var(--font-body); font-size: 12.5px; }
+  .vt-layer-panel .vt-layer-status i { flex: none; }
   .vt-layer-panel .vt-layer-row:has([role="switch"][aria-checked="false"]) .vt-layer-status.vt-is-off { display: none; }
   .vt-layer-panel .vt-layer-group-head { min-height: 48px; padding: 0 16px; font-family: var(--font-body); font-size: 15px; font-weight: 500; letter-spacing: 0; text-transform: none; }
   .vt-layer-panel .vt-layer-group-head span, .vt-layer-panel .vt-layer-onnow-head { font-family: var(--font-body); font-size: 15px; letter-spacing: 0; text-transform: none; }
