@@ -139,7 +139,7 @@ export class FleetMarks implements CustomLayerInterface {
   render(_gl: unknown, args: CustomRenderMethodInput): void {
     const map = this.map;
     if (!map || !this.marks.length) return;
-    const pd = args.defaultProjectionData, c = map.getCanvas(), w = c.clientWidth || 1, h = c.clientHeight || 1, now = Date.now(), dpr = window.devicePixelRatio || 1;
+    const pd = args.defaultProjectionData, c = map.getCanvas(), w = c.clientWidth || 1, h = c.clientHeight || 1, now = Date.now(), dpr = map.getPixelRatio();
     this.frame.capture(inDoubles(map, pd), customLayerTransition(map, pd));
     const cx = lonLatToMercator(map.getCenter().lng, 0).x, sel = this.d.selected(), hidden = (map as unknown as { transform?: { isLocationOccluded?: (l: { lng: number; lat: number }) => boolean } }).transform;
     const places: (MarkPlace | null)[] = [];

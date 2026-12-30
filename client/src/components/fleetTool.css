@@ -27,7 +27,7 @@
 .vt-fleet-panel h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
 .vt-fleet-panel header p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-secondary); }
 .vt-fleet-panel .txt { background: none; border: 0; padding: 0 8px; min-height: 36px; font-size: 13px; font-weight: 600; color: var(--accent-bright); }
-.vt-fleet-panel .vt-icon-btn { min-width: 36px; min-height: 36px; }
+.vt-fleet-panel .vt-fleet-x { min-width: 36px; min-height: 36px; }
 .vt-fleet-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px 8px; }
 .vt-fleet-panel form { display: flex; gap: 8px; padding: 0 8px 8px; }
 .vt-fleet-panel input {
@@ -115,12 +115,12 @@
   .vt-fleet-panel[data-vt-sheet-held] { height: var(--vt-sheet-h); }
   .vt-fleet-panel > header { padding-top: 16px; touch-action: none; }
   .vt-fleet-grip { position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--text-tertiary); }
-  .vt-fleet-panel :is(.txt, .vt-icon-btn, .acts button) { min-height: 44px; }
-  .vt-fleet-panel .vt-icon-btn { min-width: 44px; }
+  .vt-fleet-panel :is(.txt, .vt-fleet-x, .acts button) { min-height: 44px; }
+  .vt-fleet-panel .vt-fleet-x { min-width: 44px; }
   .vt-fleet-panel :is(input, form button) { height: 44px; }
   .vt-fleet-panel input { font-size: 16px; } /* smaller and the phone zooms the page */
   .vt-fleet-mark .tag::after { content: ""; position: absolute; inset: -12px; }
   /* the round map buttons lie under the sheet */
-  .vt-map-page:has(.vt-fleet-panel) :is([data-vt-nav-fab], .vt-nav-viewfab, .vt-legend-float, .vt-map-statusbar) { visibility: hidden; }
+  .vt-map-page:has(.vt-fleet-panel) :is([data-vt-nav-fab], .vt-nav-viewfab, [data-vt-legend-float], .vt-map-statusbar) { visibility: hidden; }
 }
 @media (prefers-reduced-motion: reduce) { .vt-fleet-panel [role="switch"] i::after { transition: none; } }

@@ -48,7 +48,7 @@ export function FleetPanel(p: FleetPanelProps) {
         {p.phone && <i className="vt-fleet-grip" aria-hidden="true" />}
         <div><h2>My fleet</h2>{p.planes.length > 0 && <p>{headWords(p.planes)}</p>}</div>
         {p.planes.length > 0 && <button type="button" className="txt" aria-pressed={edit} onClick={() => setEdit(!edit)}>{edit ? "Done" : "Edit"}</button>}
-        <button type="button" className="vt-icon-btn" aria-label="Close fleet" onClick={p.onClose}><X size={18} /></button>
+        <button type="button" className="vt-icon-btn vt-fleet-x" aria-label="Close fleet" onClick={p.onClose}><X size={18} /></button>
       </header>
       <div className="vt-fleet-scroll om-sb">
         <form onSubmit={add}>

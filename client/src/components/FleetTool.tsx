@@ -13,6 +13,7 @@ import { FleetPanel } from "@/components/FleetPanel";
 import { httpGet } from "@/planeapp/api";
 import { filedAhead, legOf, type Filed, type Leg, type MyPlane } from "@/planeapp/myFleet";
 import { pollWhenVisible } from "@/lib/tabResume";
+import { M_PER_FT } from "@/lib/units";
 import { SHEET_PCT } from "@/lib/cardSheet";
 import { fleetBounds, fleetPlanes, headWords, readFleet, type FleetAnswer } from "@/lib/fleet/fleetView";
 import { FleetMarks, coast, type FleetMark } from "@/lib/fleet/fleetMarks";
@@ -35,7 +36,7 @@ export interface FleetToolProps {
   keepLayer: (layer: FleetMarks | null) => void;
 }
 
-const markOf = (p: MyPlane): FleetMark | null => (p.lat == null || p.lon == null ? null : { hex: p.hex, reg: p.reg, state: p.state, lon: p.lon, lat: p.lat, altM: p.altFt == null ? null : p.altFt * 0.3048, trackDeg: p.trackDeg, gsMs: p.gsMs, seenMs: p.seenMs });
+const markOf = (p: MyPlane): FleetMark | null => (p.lat == null || p.lon == null ? null : { hex: p.hex, reg: p.reg, state: p.state, lon: p.lon, lat: p.lat, altM: p.altFt == null ? null : p.altFt * M_PER_FT, trackDeg: p.trackDeg, gsMs: p.gsMs, seenMs: p.seenMs });
 
 export default function FleetTool(p: FleetToolProps) {
   const [fleet, setFleet] = useState<FleetAnswer | null>(null);
