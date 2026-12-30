@@ -129457,3 +129457,14 @@ STARVED: no. Queued: the list of all layers by cost; the GPS cloud's 2.6 ms of c
 **With v1.0.1994** (transition areas from zoom 6, their sheets in a mesh of their own): kept as it is; both meshes let go of their triangles. The eight views were compared again against 1994, 1280x551 and 384x824: the same shapes, the same taps.
 **Rollback:** revert.
 STARVED: no. Queued: who still reads the page's copies of cameras, sea cables and ships.
+
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The sea cables hold half the memory (v1.0.2021)
+**MEASURED (the site's own page run without a screen, garbage cleared, main memory only):** the cables added 68 MB to a map of 166: the page kept three files of lines (6 MB on disk) twice, MapLibre's helper a third copy and every tile cut from them.
+**After:** 33 MB of the 68. The lines are held once, as one block of whole numbers, in the helper that the controlled airspace already uses (leanShapes.ts, now for open lines too), which cuts a map tile when it is asked for. The page keeps the tables the cards are made from. With every layer on, this and the airspace together: 740 -> 612 MB.
+**The same picture, taps and cards:** the three real files cut both ways and compared corner by corner (every tile of zoom 0 to 4, eight places at zoom 5 to 18): the same. On the page itself, nine views (zoom 1.4 to 12, flat, tilted, globe, date line) in 1280x551, 384x824 and 824x384, against the live build: the same cables at the same points, the same layers, dashes and colors both by service and by type, the same cards with owner and status, the same tap-to-trace. On the narrow phone the cards of the turning globe differ between two runs of the live build too, so they were not counted there.
+**Time a frame (bench, ms while the map moves, live 1994 against this):** cables alone 2.4 and 2.5 at 1280x551, 4.7 and 4.9 at 2560x1440. All 302 layers: 12.5 and 11.7 at 1280x551, 18.4 and 18.3 at 2560x1440, 8.5 and 9.1 at 384x824 (six runs each, 8.0 to 9.1 and 8.3 to 9.7); a fast zoom 46 and 37, 80 and 85, 24 and 25.
+**The picture check:** it read the lines out of the page's copy, which is gone. It now asks the drawn map: halfway along the longest gaps of the files (up to 4,310 km) the cable must run through the middle of the great circle and not through the straight line's.
+**A lost graphics context:** all 459 shapes in view are back, as on the live build.
+**Built on** the airspace draft (v1.0.2020), which it holds.
+**Rollback:** revert.
+STARVED: no. Queued: the cameras' view cones, then the first list MapLibre keeps for live layers.
