@@ -5,7 +5,7 @@ import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
 import {
   GAS_STRIDE, MAX_SIDE_KM, MARK_CORNER, MARK_END, MARK_KIND, MARK_OPEN, NOISE_N, OPEN_FADE_M, OPEN_TOP_M,
-  flatRays, gasBoxes, gasGeometry, gasNoise, gasOrder, globeRays, insideOf, openAbove, runAwayKm, runShows, standOf, type GasShelf,
+  flatRays, gasBoxes, gasGeometry, gasNoise, gasOrder, globeRays, insideOf, openAbove, openFades, runAwayKm, runShows, standOf, type GasShelf,
 } from "./gasModel.ts";
 import { GasMesh, gasMegabytes, spans } from "./gasRenderer.ts";
 
@@ -57,6 +57,18 @@ test("an area the size of a state keeps its shape on a round earth: no side is l
   const walls = new Set([...wall].map((x) => { const [a, b] = x.split(",").map(Number); return `${a},${same(b)}`; }));
   for (const [s, n] of sides) { assert.equal(n, 1); const back = s.split(",").reverse().join(","); assert.ok(sides.has(back) !== walls.has(s), `side ${s}`); }
   assert.equal([...walls].filter((x) => !sides.has(x)).length, 0);
+});
+
+test("areas without a ceiling are gas near the camera and only an outline toward the horizon, where thousands lie one behind another", () => {
+  for (const up of [0, 5, 40, 150, 400]) {
+    const [a, b] = openFades(up);
+    assert.ok(b > a && a >= 30 && a >= 1.29 * up, "all one sees looking straight down is whole");
+    if (up <= 150) { const horizon = Math.sqrt(up * (2 * 6371 + up)); if (horizon > 200) assert.ok(b < horizon * 0.75, `${up} km up: gone at ${b}, horizon ${horizon}`); }
+  }
+  // kept in runs of their own, the ones as wide as a state apart from their small neighbours, so far ones cost nothing
+  const small = shelf({ ceilM: null, floorM: 213 }), wideOne = shelf({ ceilM: null, floorM: 213, rings: [box(35.2, -80.9, 2.5)] }), g = gasGeometry(gasOrder([shelf(), small, wideOne]));
+  assert.deepEqual(g.runs.map((r) => r.open), [false, true, true]);
+  assert.ok(g.runs[1].km < 60 && g.runs[2].km > 200); assert.ok(Math.abs(g.runs[1].topKm - (0.213 + OPEN_TOP_M / 1000)) < 1e-6);
 });
 
 test("open shelves: no ceiling is drawn as one; the gas over the floor adds up to what it thins to", () => {
