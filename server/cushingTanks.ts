@@ -13,7 +13,7 @@
  * The volume copy is used while it is of the same method and at least as far along.
  *
  * LIGHT ON THE SERVER. A new clear picture comes about once a week. A day without one lists two folders and
- * reads EIA's file: a few seconds. A picture takes about 15 s and under 250 MB in a process of its own
+ * reads EIA's file: a few seconds. A picture takes about 30 s and 125 MB in a process of its own
  * at the lowest priority, outside market hours. The parsed file is kept only while someone uses it.
  *
  * NOT a trading signal: ladder gate 2 has not been run. Nothing here is read by the bot.

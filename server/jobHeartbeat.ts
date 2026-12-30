@@ -449,7 +449,7 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
   {
     // cushingTanks.ts bootCushingTanks (2026-12-29): 20-min tick, one run per ET day
     // started inside 05:00-07:30 (cushing_tanks.py: lists two folders of free satellite
-    // pictures, reads a new clear one in about 15 s, reads EIA's weekly file). A day whose
+    // pictures, reads a new clear one in about 30 s, reads EIA's weekly file). A day whose
     // run finished before a restart is not run again.
     id: "cushing_tanks_daily", label: "Oil tank levels at Cushing from satellite pictures (daily, 05:00-07:30 ET)",
     source: "server/cushingTanks.ts", kind: "daily", tz: "America/New_York", dueMin: 5 * 60,

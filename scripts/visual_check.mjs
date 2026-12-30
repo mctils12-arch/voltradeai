@@ -16485,6 +16485,111 @@ async function main() {
                    tti: null, perf: {}, failures: rfFailures, warnings: [], info: { refineries: rfInfo } });
   }
 
+  // ── OIL TANK LEVELS battery (2026-12-29; the tank_fill layer, lib/cushingTanks.ts, GET /api/data/cushing-tanks) ──
+  // The shipped readings through the server's own code. Off: nothing asked, nothing drawn. On: far out one hub symbol,
+  // close in the tanks at their size with the oil in them; a tank with a level opens a card with its %, the picture's
+  // date, how sure it is and its year; the hub's card has the total beside EIA's count; a closed roof has no number.
+  // At 1440, 768, 390, 360 and 412 wide. `--page tanks` runs it alone; VT_TANK_TILES=<dir of z/y/x.jpg> gives it a backdrop.
+  if (!only || only === "data" || only === "tanks") {
+    const failures = [], info = {};
+    const fail = (m) => failures.push("tanks: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    page.on("pageerror", (e) => fail("pageerror: " + e.message));
+    const { execFileSync } = await import("node:child_process");
+    const say = (code) => execFileSync("npx", ["tsx", "-e", `import { loadCushingTanks, cushingTanksPayload, tankHistory } from "./server/cushingTanks.ts"; const { readings, tanks } = loadCushingTanks({ DATA_DIR: "/nonexistent" }); ${code}`], { cwd: ROOT, encoding: "utf8", maxBuffer: 64e6 });
+    const [all, hist] = JSON.parse(say(`console.log(JSON.stringify([cushingTanksPayload(readings, tanks), Object.fromEntries(tanks.map((t) => [t.id, tankHistory(readings, tanks, t.id)]))]))`));
+    const asked = [];
+    await page.route("**/api/data/cushing-tanks*", (route) => {
+      const id = new URL(route.request().url()).searchParams.get("tank");
+      asked.push(id ?? "all");
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(id ? hist[id] : all) });
+    });
+    const dir = process.env.VT_TANK_TILES;
+    if (dir) await page.route("**/World_Imagery/MapServer/tile/**", (route) => {
+      const f = path.join(dir, `${/tile\/(\d+\/\d+\/\d+)/.exec(route.request().url())?.[1]}.jpg`);
+      return existsSync(f) ? route.fulfill({ contentType: "image/jpeg", headers: { "access-control-allow-origin": "*" }, body: readFileSync(f) }) : route.abort();
+    });
+    const drawn = () => page.evaluate(() => { const m = window.__vtMap; return ["cushing-tanks-oil", "cushing-tanks-shell", "cushing-tanks-label", "cushing-hub"].filter((l) => m.getLayer(l)).length + ["cushing-tanks", "cushing-tanks-at", "cushing-hub"].filter((s) => m.getSource(s)).length; });
+    const shot = (name) => page.screenshot({ path: path.join(OUT, `tanks-${name}.png`) }).catch(() => {});
+    const view = async (v) => {
+      await page.evaluate((o) => window.__vtMap.jumpTo({ bearing: 0, pitch: 0, ...o }), v);
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(250); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.areTilesLoaded())) break; }
+      await page.waitForTimeout(500);
+    };
+    const card = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]'); if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return { title: c.getAttribute("aria-label"), text: c.innerText, chart: !!c.querySelector(".vt-tanks-chart path"), buttons: [...c.querySelectorAll("button")].map((b) => b.innerText.trim()).filter(Boolean),
+        out: r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1, over: document.documentElement.scrollWidth - innerWidth, wide: [...c.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > r.right + 1 && !e.closest(".vt-tanks-tables,svg")).length };
+    });
+    const openAt = async (what, w) => {
+      const spot = await page.evaluate(([kind]) => {
+        const m = window.__vtMap, rect = m.getContainer().getBoundingClientRect();
+        const list = m.queryRenderedFeatures({ layers: [kind === "hub" ? "cushing-hub" : "cushing-tanks-shell"] });
+        let best = null;
+        for (const f of list) {
+          if (kind !== "hub" && f.properties.k !== kind) continue;
+          const g = f.geometry.type === "Point" ? f.geometry.coordinates : f.geometry.coordinates[0].slice(0, -1).reduce((a, p, _, q) => [a[0] + p[0] / q.length, a[1] + p[1] / q.length], [0, 0]);
+          const p = m.project(g), x = rect.left + p.x, y = rect.top + p.y, top = document.elementFromPoint(x, y);
+          if (!top?.closest("canvas.maplibregl-canvas")) continue;
+          const d = Math.hypot(p.x - rect.width / 2, p.y - rect.height * 0.35);
+          if (!best || d < best.d) best = { d, x, y, id: f.properties.id };
+        }
+        return best;
+      }, [what]);
+      if (!spot) { fail(`${w}: nothing of kind ${what} in view`); return null; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: a tap on ${what} opened no card`); return null; }
+      await page.waitForTimeout(700);
+      await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(600);
+      return { ...(await card()), id: spot.id };
+    };
+    const close = async () => { await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {}); await page.keyboard.press("Escape").catch(() => {}); await page.waitForTimeout(300); };
+    const fits = (c, w) => { if (c && (c.out || c.over > 1 || c.wide)) fail(`${w}: the card runs out of its frame ${JSON.stringify({ out: c.out, over: c.over, wide: c.wide })}`); if (/NaN|undefined|\bnull\b/.test(c?.text ?? "")) fail(`${w}: filler on the card`); };
+    const HUB = { center: [-96.7545, 35.938], zoom: 14.6 };
+    try {
+      if (await drawn() || asked.length) fail("drawn or asked for before it is switched on");
+      if (!(await flip("tank_fill", true))) fail("the switch never landed");
+      for (let i = 0; i < 40 && (await drawn()) < 7; i++) await page.waitForTimeout(250);
+      if ((await drawn()) !== 7) fail(`${await drawn()} of 7 layers and sources`);
+      if (asked.length !== 1) fail(`${asked.length} requests to draw it once`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(300);
+      info.legend = await page.evaluate(() => document.querySelectorAll("[data-vt-tank-level]").length);
+      if (info.legend !== 6) fail(`${info.legend} colours in the legend, not 6`);
+      await view({ center: [-96.7545, 35.938], zoom: 14.2 }); await shot("1440-legend");
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844], [360, 780], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(900);
+        if (w < 1000 && (await page.locator(".vt-layer-panel").count())) await page.click('.vt-map-fab, [aria-label="Close layers"]', { timeout: 1500 }).catch(() => {});
+        await view({ center: [-96.755, 35.945], zoom: 6 }); await shot(`${w}-far`);
+        let c = await openAt("hub", w); fits(c, w); await shot(`${w}-hub`);
+        if (c && (!/Government's count/i.test(c.text) || !/week ending/.test(c.text) || !/million barrels off/.test(c.text) || !c.chart)) fail(`${w}: the hub's card lacks the count, its week, the error or the chart`);
+        if (c && !c.buttons.some((b) => /Go to the tanks/i.test(b))) fail(`${w}: no way from the hub to the tanks`);
+        await close();
+        await view({ ...HUB, pitch: 55, bearing: -20 }); await shot(`${w}-tilted`);
+        await view(HUB); await shot(`${w}-flat`);
+        c = await openAt("r", w); fits(c, w); await shot(`${w}-tank`);
+        if (c && (!/% full/i.test(c.text) || !/20\d\d/.test(c.text) || !/more than 20 points off/.test(c.text) || !/not a trading signal/i.test(c.text) || !c.chart)) fail(`${w}: the tank's card lacks its level, date, error, chart or the no-signal line`);
+        await close();
+        c = await openAt("f", w); fits(c, w);
+        if (c && (/% full/.test(c.text) || !/closed roof/.test(c.text))) fail(`${w}: a closed-roof tank must say so and carry no level`);
+        await close();
+        info[w] = { ok: true };
+      }
+      await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(600);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      if (!(await flip("tank_fill", false))) fail("it would not switch off");
+      await page.waitForTimeout(600);
+      if (await drawn()) fail("switched off, something is left on the map");
+      info.asked = [...new Set(asked)].length;
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    console.log("\n[OIL TANKS] " + JSON.stringify(info) + (failures.length ? "\n  ✗ " + failures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-tanks", width: 1440, label: "oil tanks", screenshot: path.join(OUT, "tanks-1440-flat.png"), tti: null, perf: {}, failures, warnings: [], info: { tanks: info } });
+  }
+
   // ── WIND TURBINES battery ([PIPELINE] 2026-12-16; the /data map's wind_turbines layer, PMTiles
   // client/public/tiles/wind_turbines.pmtiles + wind_turbines.meta.json via lib/windTurbines.ts) ─────────────
   // Real map, real committed tiles: nothing fetched or drawn while off; switched on, ONE symbol layer on a vector
