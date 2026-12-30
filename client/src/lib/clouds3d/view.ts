@@ -30,7 +30,7 @@ export const maxFeatures = 1;
 /** MB: the largest set of pictures (a computer's) */
 export const vramBudget = Math.ceil(megabytes(BUDGET.wide));
 
-const FADE_MS = 160, SETTLE_MS = 170, REFRESH_MS = 10 * 60_000, SWAP_MS = 260;
+const FADE_MS = 160, SETTLE_MS = 170, REFRESH_MS = 10 * 60_000, SWAP_MS = 260, DRAG_MS = 700;
 /** from this height down one gets the satellites' full sharpness where one looks */
 const CLOSE_KM = 3400;
 /** the sun moves a quarter of a degree a minute: light worked out again this often at most */
@@ -84,7 +84,7 @@ export class CloudView implements CustomLayerInterface {
   private sun: V3 = [1, 0, 0]; private sunAt = -1e15;
   private askedAt = -1e15; private rainAskedAt = -1e15;
   private frame: Frame | null = null; private frameAtLonLat: [number, number] = [0, 0];
-  private rainFor = ""; private due = false;
+  private rainFor = ""; private due = false; private aimedAt = -1e9;
   private spots = new Map<number, (r: SpotReading | null) => void>(); private spotId = 0;
   private disposed = false;
   readonly times: CloudTimes = { skyMs: null, modelMs: null, close: null, rainMs: null, rainLevels: 0, basesMs: null, stations: 0, failed: {} };
@@ -144,8 +144,9 @@ export class CloudView implements CustomLayerInterface {
   }
   private askClose(): void { this.due = true; const [lon, lat] = this.frameAtLonLat; this.o.worker.postMessage({ type: "close", atMs: this.now(), frame: this.frame!, lon, lat, n: this.budget.close }); }
 
-  /** at rest: is another close-up due for where we look? */
-  private aim(): void {
+  /** Is another close-up due for where we look? Asked at rest, and now and then on a long drag, so its edge is never reached. */
+  private aim(moving = false): void {
+    this.aimedAt = performance.now();
     const p = this.pose!, here = under(p), eye = dirOf(here[0], here[1]);
     let at: V3 | null = null;
     // the middle of the ground in view: a low camera looking far ahead keeps the ground before it, not the horizon
@@ -154,6 +155,7 @@ export class CloudView implements CustomLayerInterface {
     const half = Math.min(1300, Math.max(330, p.heightKm * 0.95)), d = kmBetween(at, eye), most = half * 0.55;
     if (d > most) { const k = most / d; at = [0, 1, 2].map((i) => eye[i] + (at![i] - eye[i]) * k) as unknown as V3; const l = Math.hypot(at[0], at[1], at[2]); at = [at[0] / l, at[1] / l, at[2] / l]; }
     const [lon, lat] = lonLatOf(at), was = this.frame, halfWas = was ? was.halfX * EARTH_KM : 0;
+    if (moving && (!was || this.due || p.heightKm > CLOSE_KM || kmBetween(at, was.c) < halfWas * 0.45)) return;
     if (p.heightKm > CLOSE_KM) { if (was) { this.frame = null; this.r?.drop("close"); this.r?.drop("rainNear"); this.times.close = null; this.redraw(); this.said(); } }
     else if (!was || kmBetween(at, was.c) > halfWas * 0.3 || half > halfWas * 1.5 || half < halfWas * 0.55) { this.frame = frameAt(lon, lat, half); this.frameAtLonLat = [lon, lat]; this.askClose(); }
     this.aimRain(lon, lat, p.heightKm);
@@ -211,7 +213,8 @@ export class CloudView implements CustomLayerInterface {
     if (this.disposed || this.o.hidden?.()) return;
     const raw = args.defaultProjectionData, globe = customLayerTransition(this.map, raw), pd = inDoubles(this.map, raw), flat = globe < 0.5, m = flat ? (globe > 0 || raw.projectionTransition > 0 ? pd.fallbackMatrix : pd.mainMatrix) : pd.mainMatrix;
     const el = this.map.getContainer();
-    let key = `${el.clientWidth},${el.clientHeight},${flat}`;
+    const taller = Math.max(0, ((this.map as unknown as { getTerrain?: () => { exaggeration?: number } | null }).getTerrain?.()?.exaggeration ?? 1) - 1);
+    let key = `${el.clientWidth},${el.clientHeight},${flat},${taller}`;
     for (let i = 0; i < 16; i++) key += `,${m[i]}`;
     if (key !== this.key) {
       this.key = key;
@@ -224,7 +227,7 @@ export class CloudView implements CustomLayerInterface {
       if ("texStorage3D" in gl) { this.r = new CloudRenderer(gl, this.budget); this.error = this.r.error; } else this.error = "no WebGL2";
       if (this.error) { console.warn("[VT] 3D clouds:", this.error); this.said(); return; }
     }
-    this.r!.low = Math.min(1, Math.max(0, (1 - globe) / 0.04));
+    this.r!.taller = taller; this.r!.low = Math.min(1, Math.max(0, (1 - globe) / 0.04));
     if (this.inbox.length) this.unload(this.r!);
     if (!this.pose || !this.r!.ready) return;
     if (this.r!.made(this.pose.flat)) this.work(this.r!);
@@ -274,6 +277,7 @@ export class CloudView implements CustomLayerInterface {
     if (this.alpha !== on) { this.alpha = Math.abs(this.alpha - on) < 0.004 ? on : lerpTowards(this.alpha, on, FADE_MS, dt); again = true; }
     if (now - this.swapAt < SWAP_MS + 40) again = true;
     if (!this.sharp && this.pose && now - this.movedAt > SETTLE_MS) { this.sharp = true; this.pass = 0; again = true; this.aim(); }
+    else if (!this.sharp && this.pose && this.frame && now - this.aimedAt > DRAG_MS) this.aim(true);
     if (now - this.askedAt > REFRESH_MS && !this.o.hidden?.()) this.ask();
     if (this.sharp && this.pose && this.rainFor === "" && now - this.rainAskedAt > 20_000) this.aim();
     if (this.sharp && this.now() - this.sunAt > SUN_MS) this.redraw();

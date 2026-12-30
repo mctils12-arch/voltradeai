@@ -207,13 +207,15 @@ export function worldFace(sky: Sky, face: number, n: number): Uint8Array {
   mend(out, n, 2);
   return out;
 }
-/** One face of the small cube beside it: where low cloud starts, the ground, the height where it freezes. */
+/** One face of the small cube beside it: where low cloud starts, the ground, the height where it freezes, and how high the hills around reach (the model's ground is a mean: its peaks stand a fifth higher). */
 export function lowFace(sky: Sky, face: number, n: number): Uint8Array {
   const out = new Uint8Array(n * n * 4);
   for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o += 4) {
     const [lon, lat] = lonLatOf(cubeDir(face, ((x + 0.5) / n) * 2 - 1, ((y + 0.5) / n) * 2 - 1)), u = sky.under(lon, lat);
     [u.base, u.ground, sky.heightOf(lon, lat, 273.15)].forEach((v, i) => { out[o + i] = Math.min(255, Math.max(0, Math.round(v / M_STEP))); });
-    out[o + 3] = 255;
+    let peaks = u.ground;
+    for (const [a, b] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) peaks = Math.max(peaks, sampleGrid(sky.air.fields.ground, lon + a, Math.max(-90, Math.min(90, lat + b))));
+    out[o + 3] = Math.min(255, Math.round((peaks * 1.2) / M_STEP));
   }
   return out;
 }
@@ -264,6 +266,13 @@ const patchAt = (p: Patch, a: readonly [number, number]): number => {
   const x = Math.floor((a[0] + 0.151872) / p.step) - p.x0, y = Math.floor((0.151872 - a[1]) / p.step) - p.y0;
   return x < 0 || y < 0 || x >= p.w || y >= p.h ? 65535 : p.v[y * p.w + x];
 };
+/** How much of the spot is cloud, 0..1, read between the four dots around it: a lone dot is a small round cloud, not a brick. */
+const coverAt = (p: Patch, a: readonly [number, number]): number => {
+  const x = (a[0] + 0.151872) / p.step - 0.5 - p.x0, y = (0.151872 - a[1]) / p.step - 0.5 - p.y0, x0 = Math.floor(x), y0 = Math.floor(y), fx = x - x0, fy = y - y0;
+  if (x0 < 0 || y0 < 0 || x0 >= p.w - 1 || y0 >= p.h - 1) return 1;
+  const o = y0 * p.w + x0, on = (i: number): number => (p.v[i] === 65535 ? 0 : 1);
+  return (on(o) * (1 - fx) + on(o + 1) * fx) * (1 - fy) + (on(o + p.w) * (1 - fx) + on(o + p.w + 1) * fx) * fy;
+};
 /** metres and optical depth per stored step, as NOAA fixes them for these files */
 export const HT_STEP = 0.3052037, COD_STEP = 0.00244163;
 
@@ -303,7 +312,7 @@ export function closeColumn(sky: Sky, c: CloseUp | null, bases: BaseField | null
     // from the ground up to where the cloud stands: three looks settle on the dot that really is over this spot
     for (let i = 0; i < 3; i++) { at = scanOf(c.subLon, lon, lat, h); const v = at ? patchAt(c.height, at) : 65535; if (v === 65535) break; raw = v; h = v * HT_STEP; }
     if (at) {
-      modelled = false; chance = raw === 65535 ? 0 : 1;
+      modelled = false; chance = raw === 65535 ? 0 : 0.3 + 0.8 * coverAt(c.height, at); // half as dense on a dot's edge, its corners cut
       if (raw !== 65535) { const d = depthAt(c.depth, at); top = raw * HT_STEP; if (d > 0) depth = Math.max(0.3, d < depth && top > 7000 ? (d + depth) / 2 : d); }
     }
   }

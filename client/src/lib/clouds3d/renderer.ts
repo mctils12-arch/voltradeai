@@ -58,6 +58,8 @@ export class CloudRenderer {
   /** 0 on the globe, 1 once it has begun to turn into the flat map, where the map's own sky begins */
   low = 0;
   /** the world's picture comes rough first and fine later, each in its own half of a half: which faces of each are there, and the half that is shown */
+  /** how much taller than life the map's hills are drawn, less one */
+  taller = 0;
   private faces: number[] = []; private half = -1;
   private seed = 0;
   /** pictures in half floats: a mean of eight in bytes would show bands */
@@ -218,7 +220,7 @@ export class CloudRenderer {
     this.rays(p, { ...wide, fwd: wide.fwd.map((x, i) => x + wide.right[i] * jx + wide.up[i] * jy) as unknown as V3 });
     this.v3(p, "sun", sun); this.v3(p, "sunRay", pose.flat ? sunOnFlat(pose, sun) : sun);
     gl.uniform1i(p.at("steps"), Math.round((sharp ? b.steps : b.movingSteps) * effort.steps));
-    gl.uniform1i(p.at("quick"), sharp ? 0 : 1); gl.uniform1f(p.at("rough"), Math.max(0, this.half));
+    gl.uniform1i(p.at("quick"), sharp ? 0 : 1); gl.uniform1f(p.at("taller"), this.taller); gl.uniform1f(p.at("rough"), Math.max(0, this.half));
     gl.uniform1f(p.at("grain"), sharp ? 0.09 : 0.35);
     gl.uniform1f(p.at("pixel"), (2 * Math.hypot(wide.up[0], wide.up[1], wide.up[2])) / ph);
     gl.uniform1f(p.at("nearKm"), Math.min(5, Math.max(0.8, pose.heightKm * 0.8)));
@@ -261,7 +263,7 @@ export class CloudRenderer {
   private behind(pose: CloudPose, vw: number, vh: number, alpha: number, sun: V3): void {
     const gl = this.gl, p = this.air[pose.flat ? 1 : 0];
     this.begin(true); gl.blendFunc(gl.ONE_MINUS_DST_ALPHA, gl.ONE);
-    gl.useProgram(p.program); this.rays(p, pose); this.v3(p, "sunRay", sun); gl.uniform1f(p.at("alpha"), alpha);
+    gl.useProgram(p.program); this.rays(p, pose); this.v3(p, "sunRay", pose.flat ? sunOnFlat(pose, sun) : sun); gl.uniform1f(p.at("alpha"), alpha);
     this.v3(p, "horizon", this.horizon); gl.uniform1f(p.at("low"), this.low); gl.uniform1i(p.at("haze"), 0);
     gl.viewport(0, 0, vw, vh); gl.drawArrays(gl.TRIANGLES, 0, 3);
     if (pose.flat || this.low > 0) { gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA); gl.uniform1i(p.at("haze"), 1); gl.drawArrays(gl.TRIANGLES, 0, 3); }
