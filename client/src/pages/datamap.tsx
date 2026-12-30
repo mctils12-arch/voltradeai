@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Ship, MapPin, Satellite, Zap, TrainFront, Maximize2, Minimize2, Wind, Flame, TrendingUp, Database as DatabaseIcon, Map as FlatMapIcon, Moon, Leaf, Droplet, ChevronLeft, ChevronRight, Clock, Activity, Waves, Eye, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Building2, Megaphone, Repeat, ArrowLeftRight, Truck, Star, Pause, RotateCcw } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Ship, MapPin, Satellite, Zap, TrainFront, Maximize2, Minimize2, Wind, Flame, TrendingUp, Database as DatabaseIcon, Map as FlatMapIcon, Moon, Leaf, Droplet, ChevronLeft, ChevronRight, Clock, Activity, Waves, Eye, Gauge, Shield, Orbit, Sparkles, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Building2, Megaphone, Repeat, ArrowLeftRight, Truck, Star, Pause, RotateCcw } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -164,6 +164,8 @@ import MapNavCluster from "@/components/MapNavCluster";
 import type { GlobeSupport } from "@/lib/viewSwitch";
 import { useCableDepth } from "@/hooks/useCableDepth"; // cables on the 3D sea floor, under clear water (lib/cableDepth/)
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
+import { useClouds3d } from "@/hooks/useClouds3d"; // clouds and rain as real 3D gas (lib/clouds3d/)
+import type { CloudCard } from "@/lib/clouds3d/cloudCard";
 import { useRadiationBelts } from "@/hooks/useRadiationBelts"; // space radiation as a gas cloud at true scale (lib/beltCloud/)
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
@@ -303,7 +305,8 @@ import {
   LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE,
 } from "@/lib/celestial/lunarMissions";
 import { OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
-import { bodyCard, moonSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
+import { bodyCard, surfaceSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
+import { MARS_SITES, marsSite } from "@/lib/celestial/marsMissions";
 import type { SpaceCaption, SpaceView } from "@/lib/celestial/spaceFrame";
 import { SpaceCredits } from "@/components/SpaceCredits";
 // the pref keeps its original storage key (vt.celestial.apolloSites) — renaming
@@ -788,11 +791,11 @@ interface DetailAction { label: string; primary?: boolean; view?: CardView; run:
 /** a card that opens this long after the map click is still that click's card (its handler may fetch first) */
 const CLICK_CARD_MS = 4000;
 /** cards whose object has a camera of its own (or no place on the map) */
-const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk", "coverage", "celestial", "spaceweather", "moonsite", "spacebody"]);
+const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk", "coverage", "celestial", "spaceweather", "weather"]); // a weather reading is any tap on open ground: the map stays put
 /** cards of places off the Earth: they go when the space view does */
 const SPACE_KINDS = new Set<string>(["moonsite", "spacebody"]);
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent" | "moonsite" | "spacebody";
+  kind: "site" | "weather" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent" | "moonsite" | "spacebody";
   /** a place off the Earth: which one, and its own symbol (lib/celestial/spaceCards.ts) */
   spaceId?: string;
   symbolUrl?: string;
@@ -1256,7 +1259,7 @@ const PANEL_GROUPS = [
 const SOIL_LATENCY_DAYS = 7;
 const LAYER_GROUP: Record<string, string> = {
   imagery: "base", terrain: "base", seafloor: "base", seafloor_confidence: "base", daynight: "base", weather: "base",
-  weather_temp: "base", weather_wind: "base", boundaries: "base", boundaries_admin1: "base", places: "base",
+  weather_temp: "base", weather_wind: "base", clouds_3d: "base", boundaries: "base", boundaries_admin1: "base", places: "base",
   // [REPAIR 2026-08-12] timezones shipped #774 with wiring + registry entry
   // but no LAYER_GROUP entry — the R15 defect exactly (permanent "reload to
   // enable", dead toggle; found when the human asked where the toggle was).
@@ -2241,7 +2244,7 @@ const LegendPanel = memo(function LegendPanel({
                     {SHEET_KIND_ORDER.map((k) => (
                       <span key={k} className="vt-legend-chip" data-vt-class-airspace-sheet-legend={k}><i style={{ borderRadius: 1, height: 3, alignSelf: "center", background: SHEET_COLOR[k] }} /> {SHEET_LABEL[k]}</span>
                     ))}
-                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. A Class E area that rises 'to the overlying airspace' has no published ceiling, so it is outlined only. A transition area (Class E from 700 or 1,200 ft above the ground) is a thin level sheet at its floor, from the median ground under it; the real floor follows the ground, and the card gives the range. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
+                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. A Class E area that rises 'to the overlying airspace' has no published ceiling, so it is outlined only. A transition area (Class E from 700 or 1,200 ft above the ground) is a thin level sheet at its floor, from the median ground under it; the real floor follows the ground, and the card gives the range. Transition areas show from a regional view in, and their sheets only from close enough for their height to be seen. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
                   </>
                 )}
                 {enabled.gnss_cloud && (
@@ -2530,7 +2533,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-note">OpenStreetMap contributors, DeFlock (ODbL). {READER_VOLUNTEER_NOTE} {READER_LOCATION_ONLY_NOTE} Zoomed out you see a sample, from zoom {PLATE_READERS_ALL_FROM_ZOOM} all of them.</div>
             </div>
           )}
-          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.radiation_belts || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.clouds_3d || enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.radiation_belts || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2680,6 +2683,15 @@ const LegendPanel = memo(function LegendPanel({
                         <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
                       ))}
                     <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation; {AURORA_HEIGHT_NOTE}</span>
+                  </>
+                )}
+                {enabled.clouds_3d && (
+                  <>
+                    {([["Light rain", "#1fc6e4"], ["Rain", "#f5b93d"], ["Heavy rain", "#ff5a24"], ["Hail possible", "#db4bb8"]] as const)
+                      .map(([t, c]) => (
+                        <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
+                      ))}
+                    <span className="vt-legend-note">clouds from weather satellites, at true height. A flat, sharp base was measured by an airport; a soft one is an estimate. Rain is US radar only. Tap a cloud to see which is which. Not for flying.</span>
                   </>
                 )}
                 {enabled.radiation_belts && (
@@ -3584,11 +3596,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const spaceId = `${kind}:${id}`;
     if (detailRef.current?.spaceId === spaceId) { setDetailMin(false); return; } // it is open: show it again, whatever view was asked for
     const read = () => {
-      if (kind === "moonsite") return moonSiteCard(id);
+      if (kind === "moonsite") return surfaceSiteCard(id);
       const b = spaceHandleRef.current?.getBodyCard(id);
       return b ? bodyCard(b) : null;
     };
-    const card = read(), site = kind === "moonsite" ? LUNAR_SITES.find((x) => x.id === id) : null;
+    const card = read(), site = kind === "moonsite" ? LUNAR_SITES.find((x) => x.id === id) ?? marsSite(id) : null;
     if (!card) return;
     clearTrail();
     setDetailMin(false);
@@ -3771,6 +3783,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   useEffect(() => {
     // a phone's full card would cover the filed route the search just drew: it opens folded, the bar says route and ETA
     setDetailMin(!!(cardFull && detail?.noSignal?.seed));
+    // so does a weather reading on a phone, which any tap on open ground brings up
+    if (detail?.kind === "weather" && isPhoneViewport()) setDetailMin(true);
     // compact-or-expanded is chosen while rendering (detailsOpenKey above);
     // deps stay title/kind so async enrichments — dossier/trail merges —
     // never move the dragged position out from the user
@@ -4497,7 +4511,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // the confidence classes ARE the content, not a backdrop — a faint tint
   // would defeat the honesty-display purpose of the layer.
   // ocean_salinity covers only open water, and its colours are the reading: 85 too.
-  const FIELD_OPACITY_DEFAULT: Record<string, number> = { seafloor: 100, seafloor_confidence: 85, ocean_salinity: 85 };
+  const FIELD_OPACITY_DEFAULT: Record<string, number> = { seafloor: 100, seafloor_confidence: 85, ocean_salinity: 85, clouds_3d: 100 };
   const [fieldOpacity, setFieldOpacityState] = useState<Record<string, number>>(() => {
     try { return JSON.parse(sessionStorage.getItem("vt-field-opacity") || "{}"); } catch { return {}; }
   });
@@ -4527,7 +4541,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         for (const r of SEAFLOOR_V2_REGIONS) {
           mapRef.current?.setPaintProperty(`seafloor-confidence-relief-${r.name}`, "color-relief-opacity", v / 100);
         }
-      } else if (id !== "ocean_salinity") { // that one eases off over a coast: useSalinity follows the slider
+      } else if (id !== "ocean_salinity" && id !== "clouds_3d") { // that one eases off over a coast: useSalinity follows the slider
         mapRef.current?.setPaintProperty(FIELD_MAP_LAYER[id], FIELD_OPACITY_PROP[id] ?? "raster-opacity", v / 100);
       }
     } catch {}
@@ -9241,6 +9255,18 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     pct: opacityOf("ocean_salinity"), setStatus, claim: claimSalinityTap,
   });
   useEffect(() => { if (!enabled.ocean_salinity && detailRef.current?.kind === "salinity") setDetail(null); }, [enabled.ocean_salinity, setDetail]);
+  // ── clouds and rain in 3D (RAW; NOAA's satellites and radar, read by the browser itself; lib/clouds3d) ──
+  const claimCloudTap = useCallback((e: MapMouseEvent) => {
+    const oe = e.originalEvent as (MouseEvent & PickedEvent) | undefined;
+    if (taken(oe) || spaceActiveRef.current) return null;
+    // a selected plane, ship or place keeps its card; open ground only folds it
+    if (detailRef.current && detailRef.current.kind !== "weather") return null;
+    if (oe) oe.__vtFeatClaim = true;
+    setDetail((d) => d); // an open reading is replaced, not folded (the new one arrives a moment later)
+    return (card: CloudCard) => setDetail(card);
+  }, [setDetail]);
+  useClouds3d({ mapRef, mapReady, enabled: !!enabled.clouds_3d, pct: opacityOf("clouds_3d"), spaceActiveRef, units: unitSystem, clock: timeMode, setStatus, claim: claimCloudTap });
+  useEffect(() => { if (!enabled.clouds_3d && detailRef.current?.kind === "weather") { setDetail(null); setDetailMin(false); } }, [enabled.clouds_3d, setDetail]);
   const tooFar = useTooFar(mapReady ? mapRef.current : null); // the station layers are hidden: their rows say so
 
   // ── tropospheric NO2 (RAW; worldview_globe.md Phase G2g — NASA GIBS TROPOMI
@@ -19968,11 +19994,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                       status: celOrbits
                         ? "on — full ellipses Mercury–Neptune + 9 moons, real ephemeris"
                         : "off — orbit ellipses hidden" },
-                    { key: "apollo", name: "Lunar surface missions", icon: <Flag size={15} />,
+                    { key: "apollo", name: "Missions on the Moon and Mars", icon: <Flag size={15} />,
                       on: celApollo, toggle: () => setApolloSitesPref(!celApollo),
                       status: celApollo
-                        ? `on — ${LUNAR_SITES.length} sites, 1959–2025 (Apollo · Luna/Lunokhod · Surveyor · Chang'e · Chandrayaan-3 · SLIM · commercial landers · deliberate impacts) at published coordinates; click one for the mission card + fly-to. Visible only when the Moon fills enough of the view — ${LUNAR_SIDE_NOTE}`
-                        : "off — lunar mission markers hidden" },
+                        ? `on — ${LUNAR_SITES.length} sites, 1959–2025 (Apollo · Luna/Lunokhod · Surveyor · Chang'e · Chandrayaan-3 · SLIM · commercial landers · deliberate impacts) at published coordinates; click one for the mission card + fly-to. Visible only when the Moon fills enough of the view — ${LUNAR_SIDE_NOTE}. On Mars: ${MARS_SITES.length}, with the rovers where NASA last reported them`
+                        : "off. Mission markers hidden" },
                     // B6 REALISTIC LIGHTING (2026-08-13 report: "i want this
                     // feature to work on all planets... the missions are on the
                     // dark side and you would not be able to see them, that's
@@ -20081,6 +20107,23 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                           </span>
                         );
                       })}
+                      <span style={{ display: "block", marginBottom: 6 }}>
+                        <span className="vt-card-fact-l" style={{ display: "block", marginBottom: 3 }}>On Mars</span>
+                        <span style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {MARS_SITES.map((site) => (
+                            <button
+                              key={site.id}
+                              className="vt-preset-pill"
+                              data-vt-mars-flyto={site.id}
+                              aria-label={`Fly to the ${site.mission} site on Mars`}
+                              title={`${site.region}. ${site.status}`}
+                              style={{ borderColor: countryColor(site.country) }}
+                              onClick={() => spaceHandleRef.current?.flyToSite(site.id)}>
+                              {site.mission}
+                            </button>
+                          ))}
+                        </span>
+                      </span>
                       <span className="vt-field-note">
                         Click a mission to fly to its site — {LUNAR_SIDE_NOTE}.
                       </span>
@@ -20099,7 +20142,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                       </span>
                       <span className="vt-field-note">
                         Shape = mission type · colour = country (
-                        {["USA", "USSR", "China", "India", "Japan", "Israel"].map((c, i) => (
+                        {["USA", "USSR", "China", "India", "Japan", "Israel", "Europe"].map((c, i) => (
                           <span key={c}>{i ? " · " : ""}<span style={{ color: countryColor(c) }}>{c}</span></span>
                         ))}
                         ) · struck through = crashed · dashed ring = position never surveyed.
