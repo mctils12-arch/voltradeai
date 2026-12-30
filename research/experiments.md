@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 [PIPELINE] — A FAILED CHECK IN THE PAGE SERVER'S TEST NO LONGER HOLDS UP THE WHOLE TEST JOB (server/pageRelease.test.ts) (v1.0.1995)
+TESTS ONLY, no restart. The closing part of #2361.
+SEEN: the test job stood still after its last line and was cut off at 25 minutes (#2352, #2363, main at 1.0.1993).
+WHY: "when anything goes wrong ..." looks again at once. Under load that look can meet the failed look's other download, still writing into the same folder, and fails too. The failed check left the test's small servers open, so the process never ended.
+NOW: every server a test opened is closed when it ends, also when it fails. No check is changed.
+MEASURED on Node 22.24, 16 at a time: 10 of 160 runs stood still before, 0 of 160 now. The check itself still fails now and then under that load (7 of 160): it then says so within seconds. #2361 also lets that one check look again for up to a second (0 of 160 fail); left out here because it asks less of the check. The cause is in server/pageRelease.ts, #2362.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner, on a phone, 18:29 ET, locked on a satellite with the ground spot on: "i scroll around on the ground point, it like messes up ... almost switches it up") [REPAIR] — A SWIPE PAST STRAIGHT DOWN NO LONGER STANDS THE PICTURE ON ITS HEAD (client/src/lib/orbital/craftCamera.ts, client/src/components/MapNavCluster.tsx) (v1.0.1995)
 TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1988 (the full turn).
 BEFORE: since v1.0.1988 a drag went on over the top wherever it ran past straight down. A followed satellite opens on a view straight down, so any swipe down the screen did it at once: the picture upside down, the ground spot above the satellite instead of below it, and the next sideways drag turning the other way.
