@@ -238,7 +238,7 @@ const INVENTORY = [
   "camdplant", "faaairport", "flightrestriction", "borderwait", "coalminefeature", "coalterminal", "ironoremine",
   "ironsteelplant", "chemicalplant", "lngshipyard", "steelrawmaterials", "spaceweather", "nrcreactor",
   "cancercounty", "meteor", "cable", "platform", "datacenter", "pipeline", "windturbine", "dam", "commtower", "platereader", "boundary", "timezone", "line", "oceansensor", "gnsscloud", "classairspace", "airmonitor", "snowstation",
-  "space_junk", "infraevent", "salinity",
+  "space_junk", "infraevent", "salinity", "moonsite", "spacebody",
 ];
 
 test("every inventoried layer kind opens the one shared card", () => {
@@ -251,7 +251,7 @@ test("every inventoried layer kind opens the one shared card", () => {
   assert.doesNotMatch(page, /new maplibregl\.Popup|new Popup\(/, "no cramped map popups — features open the card");
 });
 
-// ── the card's sub-lists and the space cards (no dropdowns on a phone; finger-sized) ──
+// ── the card's sub-lists and the cards of places in space (no dropdowns on a phone; finger-sized) ──
 
 const planChanges = readFileSync(new URL("../components/PlanChanges.tsx", import.meta.url), "utf-8");
 const airportTraffic = readFileSync(new URL("../components/AirportTraffic.tsx", import.meta.url), "utf-8");
@@ -266,10 +266,10 @@ for (const [name, src] of [["Plan changes", planChanges], ["Traffic", airportTra
   });
 }
 
-test("space cards on a phone: finger-sized controls, no drag-only chrome, readable type", () => {
-  const i = css.indexOf(".vt-map-page .vt-site-card.vt-space-card .vt-icon-btn {");
-  assert.ok(i > 0);
-  assert.match(css.slice(i, css.indexOf("}", i)), /width:\s*44px;\s*height:\s*44px/);
-  assert.match(css, /\.vt-site-card\.vt-space-card a\[href\] \{[^}]*min-height:\s*44px/);
-  assert.match(css, /\.vt-site-card\.vt-space-card \.vt-lock-btn,[^{]*\{\s*display:\s*none/);
+test("OWNER 2026-12-29: a landing site or a body in space opens the shared card, not one of its own", () => {
+  assert.doesNotMatch(page, /data-vt-apollo-card|data-vt-space-card|vt-space-card/, "no second card");
+  assert.doesNotMatch(css, /\.vt-site-card\.vt-space-card/, "and no second set of styles");
+  assert.match(page, /onFocusBody: \(id\) => \{ if \(id\) openSpaceCardRef\.current\("spacebody", id\); \}/);
+  assert.match(page, /onFocusSite: \(id\) => \{ if \(id\) openSpaceCardRef\.current\("moonsite", id\); \}/);
+  assert.match(page, /setDetail\(\(d\) => \(d && SPACE_KINDS\.has\(d\.kind\) \? null : d\)\)/, "it goes when the space view does");
 });

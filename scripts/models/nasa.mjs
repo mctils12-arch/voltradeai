@@ -9,7 +9,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { Builder, FLAG, MAT, writeVtm2 } from "./meshkit.mjs";
+import { Builder, FLAG, MAT, hex, writeVtm2 } from "./meshkit.mjs";
 
 const [, , SRC, TOOLS, only] = process.argv;
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../client/public/models");
@@ -58,7 +58,7 @@ async function convert(id, o) {
       let T = await texel(m?.getBaseColorTexture()); if (T && o.flat) { const a = [0, 0, 0]; for (let i = 0; i < T.data.length; i += 4) for (let k = 0; k < 3; k++) a[k] += T.data[i + k] / (T.data.length / 4); T = { w: 1, h: 1, data: a }; }
       const uv = pr.getAttribute(`TEXCOORD_${m?.getBaseColorTextureInfo()?.getTexCoord() ?? 0}`), vc = pr.getAttribute("COLOR_0");
       const I = pr.getIndices(), n = I ? I.getCount() : P.getCount(), idx = (k) => (I ? I.getScalar(k) : k);
-      const metal = (m?.getMetallicFactor() ?? 0) > 0.6 && !m?.getMetallicRoughnessTexture();
+      const metal = (m?.getMetallicFactor() ?? 0) > 0.6 && !m?.getMetallicRoughnessTexture(), cells = o.cells && [m?.getName(), node.getName()].some((n) => new RegExp(o.cells[0]).test(n ?? "")); // "cells": solar panels, by the name of the part or its material, in one colour; the shader draws their lines
       const to = (v) => (v <= 0.0031308 ? v * 12.92 : 1.055 * v ** (1 / 2.4) - 0.055), a = [], fac = f.slice(0, 3).map(to);
       for (let k = 0; k < n; k += 3) {
         const q = [idx(k), idx(k + 1), idx(k + 2)]; if (det < 0) q.reverse();
@@ -70,7 +70,8 @@ async function convert(id, o) {
           pos.push(...mul4(M, P.getElement(i, [])));
           let c = [...fac]; if (vc) { const e = vc.getElement(i, []); c = c.map((v, t) => v * to(e[t])); }
           if (U) { const u = U[j].map((v, t) => v * 0.7 + uc[t] * 0.3), x = Math.min(T.w - 1, Math.floor((u[0] - Math.floor(u[0])) * T.w)), y = Math.min(T.h - 1, Math.floor((u[1] - Math.floor(u[1])) * T.h)), p = (y * T.w + x) * 4; c = c.map((v, t) => (v * T.data[p + t]) / 255); }
-          col.push(...c); mat.push(metal ? MAT.METAL : MAT.PAINT);
+          const leaf = o.foil && c[0] > 0.4 && c[1] > c[0] * 0.4 && c[2] < c[0] * 0.5; // "foil": NASA's flat yellow is the gold film of the real craft
+          col.push(...(cells ? hex(o.cells[1]) : leaf ? hex(o.foil) : c)); mat.push(cells ? MAT.CELLS : leaf ? MAT.FOIL : metal ? MAT.METAL : MAT.PAINT);
         });
         tri.push(base, base + 1, base + 2);
       }
@@ -101,7 +102,7 @@ async function convert(id, o) {
     let idx = I0;
     for (const min of [0, 0.006, 0.012, 0.02, 0.035, 0.06]) {
       const I = min ? keep(min) : I0; if (I.length <= target * 3) { idx = I; break; }
-      for (const e of [0.004, 0.012, 0.03]) { idx = MeshoptSimplifier.simplifyWithAttributes(I, Pf, 3, Cf, 3, [0.5, 0.5, 0.5], null, target * 3, e, ["Prune"])[0]; if (idx.length <= target * 3.6) break; }
+      for (const e of o.fine ? [0.0006, 0.0012, 0.0025, 0.004, 0.012, 0.03] : [0.004, 0.012, 0.03]) { idx = MeshoptSimplifier.simplifyWithAttributes(I, Pf, 3, Cf, 3, [0.5, 0.5, 0.5], null, target * 3, e, ["Prune"])[0]; if (idx.length <= target * 3.6) break; }
       if (idx.length <= target * 3.6) break;
     }
     if (idx.length > target * 3.6) idx = MeshoptSimplifier.simplify(keep(0.02), Pf, 3, target * 3, 0.1, ["Prune"])[0];
@@ -116,10 +117,12 @@ async function convert(id, o) {
     }
     return b;
   };
+  // fine: looked at from arm's length, so round things have to stay round: the smallest error that fits the count is tried first
+  // aoMin: open shells; a face turned inward by the simplifier would be a black hole
   let target = o.tris ?? 9000, hi, r;
-  for (;;) { hi = make(target); const lo = make(900); hi.bakeAO({ rays: 24, strength: 0.85 }); lo.bakeAO({ rays: 8, strength: 0.85 }); r = writeVtm2(path.join(OUT, `nasa_${id}.vtm`), hi, lo, { lengthM: 0 }); if (r.bytes < (o.maxBytes ?? 200e3) || target < 3000) break; target *= 0.7; }
+  for (;;) { hi = make(target); const lo = make(900); hi.bakeAO({ rays: 24, strength: 0.85 }); lo.bakeAO({ rays: 8, strength: 0.85 }); if (o.aoMin) for (const m of [hi, lo]) for (const v of m.v) v.ao = Math.max(v.ao, o.aoMin); r = writeVtm2(path.join(OUT, `nasa_${id}.vtm`), hi, lo, { lengthM: 0 }); if (r.bytes < (o.maxBytes ?? 200e3) || target < 3000) break; target *= 0.7; }
   console.log(id, I0.length / 3, "->", r.tHi, r.tLo, r.bytes, r.mx.map((v, k) => (v - r.mn[k]).toFixed(1)).join("x"));
-  return { id: `nasa_${id}`, kind: "satellite", name: o.name, shape: o.general ? "general" : "type", source: `NASA 3D Resources: ${o.src}`, licence: "public domain (US government work); credit NASA, no endorsement implied", paidSite: true, sizeM: r.mx.map((v, k) => +(v - r.mn[k]).toFixed(2)), triangles: [r.tHi, r.tLo], bytes: r.bytes };
+  return { id: `nasa_${id}`, kind: o.kind ?? "satellite", name: o.name, shape: o.general ? "general" : "type", source: `NASA 3D Resources: ${o.src}`, licence: "public domain (US government work); credit NASA, no endorsement implied", paidSite: true, sizeM: r.mx.map((v, k) => +(v - r.mn[k]).toFixed(2)), triangles: [r.tHi, r.tLo], bytes: r.bytes };
 }
 fs.mkdirSync(OUT, { recursive: true });
 const ids = Object.keys(NASA).filter((i) => !only || only.split(",").includes(i)), rows = [];

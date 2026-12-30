@@ -99,12 +99,23 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 "celestialSky.ts",
                 "fleetReplayLayer.ts",
                 "flightTrackLayer.ts",
+                # 2026-12-29: the target of the satellite's ground spot
+                # (lib/orbital/groundDotLayer.ts), one square of a few pixels in
+                # the map's own context. No buffers; declares maxFeatures /
+                # vramBudget, dispose() frees its program
+                "groundDotLayer.ts",
                 # 2026-12-28: the lit landing runway and the FAA airport diagram
                 # under it (lib/air/landingRunwayLayer.ts): one line and one
                 # 1400 px picture. Declares maxFeatures / vramBudget, dispose()
                 # frees sources, layers and the frame hook; the caller frees
                 # the picture
                 "landingRunwayLayer.ts",
+                # 2026-12-29: the GPU Mars (lib/celestial/marsGlobe.ts), drawn
+                # through the kit it shares with the Moon (globeKit.ts, which
+                # owns no layer of its own). Declares maxFeatures / vramBudget;
+                # dispose() frees every texture, buffer and program, aborts
+                # its loads and ends its worker
+                "marsGlobe.ts",
                 "modelLayer.ts",
                 # 2026-12-27: the GPU Moon (lib/celestial/moonGlobe.ts), an
                 # offscreen WebGL2 canvas spaceFrame.ts composites. Declares

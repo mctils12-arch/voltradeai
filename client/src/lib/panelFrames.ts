@@ -31,8 +31,7 @@ export const LAYERS_MAX_W = 560;
 export interface PanelFrame { id: string; selector: string; edges: string }
 
 export const PANEL_FRAMES: PanelFrame[] = [
-  { id: "space-card", selector: ".vt-site-card.vt-space-card", edges: "nesw" },
-  { id: "site-card", selector: ".vt-site-card:not(.vt-site-card-min):not(.vt-space-card)", edges: "nesw" },
+  { id: "site-card", selector: ".vt-site-card:not(.vt-site-card-min)", edges: "nesw" },
   { id: "legend-float", selector: ".vt-legend-float", edges: "nesw" },
   { id: "time-machine", selector: ".vt-timescrub-panel", edges: "nesw" },
   { id: "analyst", selector: ".vt-analyst-panel", edges: "nesw" },

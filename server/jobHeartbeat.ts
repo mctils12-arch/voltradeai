@@ -205,6 +205,16 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     enabledWhen: (env) => Boolean(env.ALPACA_KEY && env.ALPACA_SECRET),
     disabledReason: "ALPACA_KEY/ALPACA_SECRET unset (bootOiArchive no-ops)",
   },
+  {
+    // optionsPaperLog.ts bootPaperLog: once per trading day, after the chain
+    // archive publishes (or after its window closes); places no orders.
+    id: "options_paper_log", label: "Options log-only test, no orders (trading days, after 16:30 ET)",
+    source: "server/optionsPaperLog.ts", kind: "daily", tz: "America/New_York", dueMin: 16 * 60 + 30,
+    graceMs: 180 * MIN, maxRunMs: 30 * MIN, tradingDaysOnly: true,
+    enabledWhen: (env) => Boolean(env.ALPACA_KEY && env.ALPACA_SECRET && env.FINNHUB_KEY) &&
+      !["off", "0", "false", "no"].includes(String(env.VOLTRADE_OPTIONS_PAPER_LOG || "").trim().toLowerCase()),
+    disabledReason: "VOLTRADE_OPTIONS_PAPER_LOG=off, or an Alpaca / Finnhub key is unset (bootPaperLog no-ops)",
+  },
   // (overnight_research — the 20:00-04:00 ET overnight research engine — was
   // removed 2026-11-06 with the engine: it never ran, so this entry read
   // "missing" every night; rule call "overnight research window off".)

@@ -57,7 +57,7 @@ test("the layers sheet's width leaves half the map", () => {
 });
 
 test("every box the user opens has a frame, and what stands beside the layers sheet follows its width", () => {
-  assert.deepEqual(PANEL_FRAMES.map((f) => f.id), ["space-card", "site-card", "legend-float", "time-machine", "analyst", "layers-panel"]);
+  assert.deepEqual(PANEL_FRAMES.map((f) => f.id), ["site-card", "legend-float", "time-machine", "analyst", "layers-panel"]);
   const css = readFileSync(new URL("../index.css", import.meta.url), "utf8");
   for (const [sel, off] of [[".vt-nav-cluster", 28], [".vt-flight-profile", 188]] as const) {
     assert.ok(css.includes(`.vt-map-page[data-vt-panel-open="true"] ${sel} { right: calc(var(--vt-layers-w, 320px) + ${off}px); }`), sel);

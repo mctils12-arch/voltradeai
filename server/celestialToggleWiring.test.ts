@@ -162,15 +162,15 @@ test("RATCHET: a site fly-to claims the click and suppresses the body card", () 
     "the site card is the one card a marker click opens");
 });
 
-test("RATCHET: space cards step aside for the open layers panel (nothing covers anything)", () => {
+test("RATCHET: a place in space opens the page's one card on the left, clear of the layers panel (nothing covers anything)", () => {
+  // (the two space cards stood on the panel's own edge and had to step aside for it; since 2026-12-29 there is one card)
+  const src = datamap();
+  const i = src.indexOf("const openSpaceCard = ");
+  assert.ok(i > 0, "openSpaceCard not found");
+  const open = src.slice(i, i + 1600);
+  assert.ok(/setDetail\(\{/.test(open), "a site or a body must open the shared detail card");
+  assert.ok(!/vt-space-card/.test(src), "a card of its own on the panel's edge must not come back");
   const css = fs.readFileSync(path.join(here, "..", "client", "src", "index.css"), "utf8");
-  const i = css.indexOf('.vt-map-page[data-vt-panel-open="true"] .vt-site-card.vt-space-card');
-  assert.ok(i > 0,
-    "the space cards are right-anchored on the same edge the layers panel owns — they must shift when it opens (the nav cluster and flight profile already do)");
-  const rule = css.slice(i, i + 260);
-  // the panel can be resized since 2026-12-27: the shift is its live width and a gap, not a fixed number
-  assert.ok(/right:\s*calc\(var\(--vt-layers-w, 3\d\dpx\) \+ \d+px\)/.test(rule),
-    "shift must clear the panel width");
-  assert.ok(/:not\(\[style\*="left:"\]\)/.test(css.slice(i - 120, i + 260)),
-    "a card the user dragged carries an inline left/top — their placement must win over ours");
+  assert.ok(/\.vt-map-page\[data-vt-panel-open="true"\] \.vt-space-credits \{ right: calc\(var\(--vt-layers-w, 320px\) \+ \d+px\)/.test(css),
+    "the credit line stands on that edge: it must clear the panel's live width");
 });
