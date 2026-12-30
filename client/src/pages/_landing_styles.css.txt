@@ -123,11 +123,30 @@
 /* darkens the map under the words, and fades its edges into the page */
 .vt-landing-root .markets-earth::after { content: ""; position: absolute; inset: 0; background:
   linear-gradient(90deg, rgba(6,13,25,0.8) 0%, rgba(6,13,25,0.62) 30%, rgba(6,13,25,0) 56%) top / 100% 60% no-repeat,
-  linear-gradient(180deg, #060d19 0%, rgba(6,13,25,0) 22%, rgba(6,13,25,0) 52%, rgba(6,13,25,0.93) 74%, #060d19 100%); }
-.vt-landing-root .markets .plan-list { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0 32px; margin-top: clamp(170px, 19vw, 300px); }
-.vt-landing-root .markets .plan-list li { border-bottom: 0; }
+  linear-gradient(180deg, #060d19 0%, rgba(6,13,25,0) 22%, rgba(6,13,25,0) 42%, rgba(6,13,25,0.9) 64%, #060d19 92%); }
+.vt-landing-root .stock-list { list-style: none; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 0 40px; margin-top: clamp(170px, 19vw, 300px); }
+.vt-landing-root .stock-list li { padding: 18px 0 24px; border-top: 1px solid rgba(140,170,210,0.2); font-size: 16px; line-height: 1.6; color: var(--ink-2); }
 .vt-landing-root .markets .lede { max-width: 46ch; }
-.vt-landing-root .markets-note { margin-top: 18px; font-size: 14px; color: var(--muted); }
+/* the trading side wears the stock page's look (client/src/stock/stock.css): hairlines, no boxes, a lighter weight, colour only for state */
+.vt-landing-root .stock-list strong { display: block; margin-bottom: 5px; color: var(--ink); font-size: 18px; font-weight: 500; letter-spacing: -0.015em; }
+.vt-landing-root .stock-day { --sp-line: rgba(140,170,210,0.14); --sp-quiet: #8296b0; }
+.vt-landing-root .stock-day .lede { max-width: 56ch; }
+.vt-landing-root .stock-two { display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr); gap: 48px 72px; align-items: center; margin-top: 48px; }
+.vt-landing-root .stock-two img { display: block; width: 100%; height: auto; border-radius: 14px; }
+.vt-landing-root .stock-id { font-size: 15px; color: var(--sp-quiet); }
+.vt-landing-root .stock-id b { margin-right: 10px; font-size: 17px; font-weight: 500; color: var(--ink); }
+.vt-landing-root .stock-day h3 { margin-top: 28px; padding-bottom: 14px; border-bottom: 1px solid var(--sp-line); font-size: 19px; font-weight: 500; letter-spacing: -0.015em; }
+.vt-landing-root .stock-line { margin-top: 17px; font-size: 17px; line-height: 1.5; color: var(--ink); }
+.vt-landing-root .stock-src { margin-top: 4px; font-size: 14px; color: var(--sp-quiet); }
+.vt-landing-root .stock-day dl { margin-top: 28px; }
+.vt-landing-root .stock-day dl > div { display: flex; justify-content: space-between; align-items: baseline; gap: 20px; padding: 14px 0; border-top: 1px solid var(--sp-line); }
+.vt-landing-root .stock-day dt { font-size: 16px; color: var(--ink-2); }
+.vt-landing-root .stock-day dd { flex: none; white-space: nowrap; font-size: 20px; letter-spacing: -0.015em; color: var(--ink); font-variant-numeric: tabular-nums; }
+.vt-landing-root .stock-key { display: flex; flex-wrap: wrap; gap: 4px 22px; padding-top: 16px; border-top: 1px solid var(--sp-line); font-size: 14px; color: var(--sp-quiet); }
+.vt-landing-root .stock-key i { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: #a9bdd8; }
+.vt-landing-root .stock-key .k-down { background: #d8687e; }
+.vt-landing-root .stock-day .credit { max-width: 92ch; }
+.vt-landing-root .stock-day .credit + .credit { margin-top: 10px; }
 .vt-landing-root .access-form { display: grid; gap: 14px; padding: 28px; border: 1px solid var(--hairline-2); border-radius: 14px; background: var(--bg); }
 .vt-landing-root .access-form label { font-size: 20px; font-weight: 600; letter-spacing: -0.02em; }
 .vt-landing-root .access-form input { width: 100%; min-height: 52px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--hairline-2); background: var(--bg-2); color: var(--ink); font: 400 16px var(--sans); }
@@ -201,7 +220,8 @@
   /* the map gets its own band between the words and the list, its edges running under both */
   .vt-landing-root .markets-earth { position: relative; inset: auto; height: clamp(400px, 62vw, 540px); margin: -20px 0 -44px; }
   .vt-landing-root .markets-earth::after { background: linear-gradient(180deg, #060d19 0%, rgba(6,13,25,0) 18%, rgba(6,13,25,0) 74%, #060d19 100%); }
-  .vt-landing-root .markets .plan-list { margin-top: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vt-landing-root .stock-list { margin-top: 0; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .vt-landing-root .stock-two { grid-template-columns: minmax(0, 1fr); gap: 32px; margin-top: 36px; }
 }
 @media (max-width: 640px) {
   .vt-landing-root .container { padding: 0 20px; }
@@ -217,8 +237,8 @@
   .vt-landing-root .nav-cta .btn { padding: 0 14px; }
   .vt-landing-root .hero-cta .btn, #data-intel .di-links .btn { flex: 1 1 100%; }
   .vt-landing-root .access-form { padding: 22px; }
-  .vt-landing-root .markets .plan-list { grid-template-columns: minmax(0, 1fr); }
-  .vt-landing-root .markets .plan-list li + li { border-top: 1px solid var(--hairline); }
+  .vt-landing-root .stock-list { grid-template-columns: minmax(0, 1fr); }
+  .vt-landing-root .stock-list li { padding: 15px 0 18px; }
   #data-intel .dataintel-num { font-size: 32px; line-height: 51.2px; }
   #data-intel .dataintel-num[data-state="pending"],
   #data-intel .dataintel-num[data-state="retrying"],

@@ -127,3 +127,36 @@ test("space junk: a real screen, light, and honest about what is missing (owner,
   assert.match(part, /loading="lazy"/);
   assert.ok(fs.statSync(path.join(here, "../../public/landing/space-junk.webp")).size <= 180_000, "a phone downloads this");
 });
+
+const trading = () => body.slice(body.indexOf('id="markets"'), body.indexOf('id="api"')).replace(/<!--[\s\S]*?-->/g, "").replace(/<[^>]+>/g, " ");
+
+test("the trading side offers what an ordinary account gets, and promises nothing (owner, 2026-12-29)", () => {
+  assert.ok(!/only a picture|not live trades|bright land/i.test(visible), "the caption under the map is gone, on the owner's word");
+  for (const re of [/your own broker/, /What to know today/, /Who&rsquo;s buying/, /Trade planner/, /Tax estimate/, /For information only/]) assert.match(trading(), re);
+  for (const re of [/\b(AI|engine|forecast|dossier|signal)s?\b/i, /beat the market|outperform|guarantee|winning|our returns/i, /\b(you should|time to) (buy|sell)\b/i]) {
+    assert.ok(!re.test(trading()), `the trading side must not match ${re}`);
+  }
+  // the stock page asks for prices, options and headlines only for the owner; until that changes, the page says so
+  const stock = read("../stock/StockPage.tsx"), home = read("home.tsx");
+  assert.match(stock, /prices=\{isOwner\}/);
+  assert.match(trading(), /doesn&rsquo;t show prices or options to every account yet/);
+  assert.ok(!/live price|chart|puts|calls|spread|headline|news/i.test(trading()), "nothing here offers what a visitor can't open");
+  for (const tab of ["stock", "watchlist", "planner", "taxes"]) {
+    assert.ok(!/requiresOwner/.test(new RegExp(`id: "${tab}",.*`).exec(home)?.[0] ?? "requiresOwner"), `${tab} is open to any account`);
+  }
+});
+
+test("the example on the trading side is the stock page's own reading of a real report", async () => {
+  const { sitesOf, fleetOf, whatToKnow } = await import("../stock/facts");
+  // plants and reactor power in this file are real (NRC, 2026-12-29); its prices, people and storm are samples and stay out
+  const ceg = JSON.parse(read("../../../scripts/fixtures/stock_pages.json")).CEG;
+  const sites = sitesOf("CEG", ceg.graph, ceg.reactors.plants, []), fleet = fleetOf(sites);
+  const notes = whatToKnow({ nowMs: Date.parse("2026-12-29T18:00:00Z"), sites, reactorDay: ceg.reactors.date, insiders: [], report: null, avgMove: null, move: null, headlines: [] });
+  const shown = trading().replace(/&rsquo;/g, "\u2019");
+  assert.ok(shown.includes(notes[0].text) && shown.includes(notes[0].source));
+  assert.ok(shown.includes(`${fleet.running} of ${fleet.total}`) && new RegExp(`Sites we follow\\s+${sites.length}\\s`).test(shown));
+  const map = JSON.parse(read("../../../datacore/entity_map.json"));
+  const tickers = new Set(map.entities.map((e: { ticker: string | null }) => e.ticker).filter(Boolean));
+  assert.ok(shown.includes(`sites for ${tickers.size} companies`), `${tickers.size} companies are matched to sites`);
+  for (const f of ["stock-sites", "stock-sites-phone"]) assert.ok(fs.statSync(path.join(here, `../../public/landing/${f}.webp`)).size <= 60_000);
+});

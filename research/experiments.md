@@ -129371,3 +129371,15 @@ STARVED: yes. Queued: a count by function of placing labels and of each source's
 
 **Rollback:** revert. The older trading panels are unchanged.
 STARVED: no.
+
+## 2026-12-29 [PRODUCT] — The front page explains the trading side (client/src/pages/_landing_body.html.txt, _landing_styles.css.txt)
+VERSION: set when it is released.
+TERRITORY: T-CLIENT, the front page. No bot code, no server file, no new request.
+BACKTEST: N/A.
+WHY (owner, 2026-12-29, on the caption "Bright land is where it's daytime now. The moving lines are only a picture, not live trades."): "i wouldnt say this but explain more on the trading side". Held until the new stock page (#2353, v1.0.1992) was live, then rewritten to match it.
+CHANGED: the caption is gone. "Look into a stock before you trade it" says what one look-up gives: what to know today, results, who's buying, a trade planner, a tax estimate and a list. A second part shows an example in the stock page's own look: Constellation Energy's plants with the reactor report of 2026-12-29. The buttons open the stock page.
+LEFT OUT ON PURPOSE: options, the chart, prices and headlines, which the live section still offers in part. The stock page shows them only to the owner, because the market data plan is for personal use, and the section says so.
+THE PICTURE: drawn by the stock page's own usMap.ts and facts.ts from scripts/fixtures/stock_pages.json (plants and reactor power there are real; the sample storm, people and prices are not used). 38 KB at each size, one of the two loaded, on scroll.
+FALSIFIED BY: a line on the page that an ordinary account can't open; the stock page opening prices to every account while the section still says it doesn't (the test fails then).
+ROLLBACK: revert.
+STARVED: no.
