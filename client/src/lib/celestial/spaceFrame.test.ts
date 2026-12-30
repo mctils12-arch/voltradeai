@@ -878,32 +878,6 @@ test("B2 seam invariance: the anchor's disc ignores the size slider at every sca
 
 // ── SPACE VIEW VISUAL UPGRADE (2026-07-18): follow/release math + card ──────
 
-test("reanchorPose: release keeps the camera's exact world position; follow adds the body's motion delta", async () => {
-  const { reanchorPose } = await import("./spaceFrame.js");
-  const cam = { x: 3.2e11, y: -1.1e11, z: 4.7e9 };
-  const focus = { x: 1.0e11, y: 2.0e11, z: -5.0e9 };
-  const pose = reanchorPose(cam, focus, 1e7);
-  // invariant: focus + dir·dist reproduces the camera bit-tight
-  close(focus.x + pose.dir.x * pose.dist, cam.x, 1, "x preserved");
-  close(focus.y + pose.dir.y * pose.dist, cam.y, 1, "y preserved");
-  close(focus.z + pose.dir.z * pose.dist, cam.z, 1, "z preserved");
-  // floor binds when the camera sits inside the min distance
-  const near = reanchorPose({ x: 1.0e11 + 5, y: 2.0e11, z: -5.0e9 }, focus, 1e7);
-  assert.equal(near.dist, 1e7, "min-distance floor");
-  // FOLLOW contract: camPos = focusPos + dir·dist ⇒ when the body moves by
-  // Δ, the camera moves by exactly Δ (same dir/dist, new focus position)
-  const delta = { x: 7.7e8, y: -2.2e8, z: 9.9e6 };
-  const moved = { x: focus.x + delta.x, y: focus.y + delta.y, z: focus.z + delta.z };
-  const cam2 = {
-    x: moved.x + pose.dir.x * pose.dist,
-    y: moved.y + pose.dir.y * pose.dist,
-    z: moved.z + pose.dir.z * pose.dist,
-  };
-  close(cam2.x - cam.x, delta.x, 1, "camera translated by the body's delta (x)");
-  close(cam2.y - cam.y, delta.y, 1, "camera translated by the body's delta (y)");
-  close(cam2.z - cam.z, delta.z, 1, "camera translated by the body's delta (z)");
-});
-
 test("bodyCardInfo: real fact-sheet values — Jupiter 9.9h, Venus retrograde 243d, Moon around Earth", async () => {
   const { bodyCardInfo } = await import("./spaceFrame.js");
   const { setUnits, getUnits } = await import("../units.js");

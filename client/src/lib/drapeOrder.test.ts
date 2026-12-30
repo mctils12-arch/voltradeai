@@ -12,6 +12,7 @@ import {
   drapeStackCount,
   drapeSinkPlan,
   sinkDrapedLayers,
+  settleOnDrape,
   DRAPED_TYPES,
   type OrderedLayer,
 } from './drapeOrder.js';
@@ -207,4 +208,24 @@ test('installDrapeOrderGuard: a draped layer added above icons sinks; customs st
   assert.equal(drapeStackCount(fullLayerOrder(map as any)), 1, 'one stack with 57 layers');
   assert.deepEqual(buriedCustomIds(fullLayerOrder(map as any)), [], 'no custom layer under a draped one');
   off();
+});
+
+test('settleOnDrape: a cloud stays over the ground and under craft and names, with the guard, whichever hears first', async () => {
+  for (const first of ['guard', 'cloud']) {
+    const { map, state } = fakeMap([L('bg', 'background'), L('cloud', 'custom'), L('names', 'symbol'), L('craft', 'custom')]);
+    const settle = (): void => { settleOnDrape(map as any, 'cloud'); };
+    if (first === 'cloud') map.on('styledata', settle);
+    installDrapeOrderGuard(map as any);
+    if (first === 'guard') map.on('styledata', settle);
+    for (const l of [L('borders', 'line'), L('planes', 'symbol')]) { state.layers[l.id] = { ...l }; state.order.push(l.id); }
+    (map as any).emit('styledata');
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(state.order.slice(0, 3), ['bg', 'borders', 'cloud'], first);
+    assert.equal(drapeStackCount(fullLayerOrder(map as any)), 1);
+    const moves = state.moved.length;
+    (map as any).emit('styledata'); await new Promise((r) => setTimeout(r, 5));
+    assert.equal(state.moved.length, moves, 'settled: nothing moves again');
+  }
+  const alone = fakeMap([L('bg', 'background'), L('cloud', 'custom')]);
+  assert.equal(settleOnDrape(alone.map as any, 'cloud'), false); assert.equal(settleOnDrape(alone.map as any, 'gone'), false); assert.equal(settleOnDrape({} as any, 'x'), false);
 });
