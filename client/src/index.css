@@ -4833,6 +4833,9 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   color: var(--flight-ink-dim); white-space: nowrap;
 }
 .vt-nav-wide:hover { color: var(--flight-ink); }
+/* a button that stands alone keeps its card's dark ground: over cloud or snow its words were pale on pale */
+.vt-nav-btn.vt-nav-card { background: var(--flight-panel); }
+.vt-nav-btn.vt-nav-card:hover { background: linear-gradient(var(--flight-accent-soft), var(--flight-accent-soft)), var(--flight-panel); }
 .vt-nav-dpad {
   display: grid; grid-template-columns: repeat(3, 38px); grid-template-rows: repeat(3, 38px);
   gap: 4px; padding: 8px;
