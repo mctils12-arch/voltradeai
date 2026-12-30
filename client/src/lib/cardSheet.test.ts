@@ -44,6 +44,8 @@ test("the page: every new card opens as the part, and the view is fitted to it",
   const src = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
   const reset = src.slice(src.indexOf("if (detailsOpenKey !== detailOpenKey) {"));
   assert.match(reset.slice(0, 400), /setCardPage\(false\)/);
+  assert.match(src, /padFitRef\.current = fit;/);
+  assert.match(src, /if \(flightInRef\.current === go\) padFitRef\.current\?\.\(\);/, "Inspect reads the middle again: a Legend folded by hand left the ship small, near the top");
   assert.match(src, /\}, \[detail, detailMin, cardPage, sheetPct, cardFull, spaceActive, mapReady, profileShown, tripReplay, legendTucked\]\);/);
 });
 

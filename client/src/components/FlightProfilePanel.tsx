@@ -96,14 +96,16 @@ export function gridStepM(yMaxM: number, baseStepM: number, maxLines = 4): numbe
 }
 
 const halfOf = (text: string) => (text.length * 6.7) / 2;
-/** where a name stands: over its mark, and whole at the chart's ends (a border crossed right after takeoff) */
-const tzLeft = (x: number, text: string) => `clamp(${halfOf(text).toFixed(0)}px, ${x / (CW / 100)}%, calc(100% - ${halfOf(text).toFixed(0)}px))`;
+/** the height names stand at the chart's left end ("30k ft", 11 px type, 6 px in) */
+const HEIGHT_NAMES_PX = 54;
+/** where a name stands: over its mark, beside the height names and whole at the right end (a border crossed right after takeoff) */
+const tzLeft = (x: number, text: string) => `clamp(${(HEIGHT_NAMES_PX + halfOf(text)).toFixed(0)}px, ${x / (CW / 100)}%, calc(100% - ${halfOf(text).toFixed(0)}px))`;
 /** Which time-zone names have room: each beside the last one shown. A flight that goes back and forth over a border
  *  printed them on top of each other; the marks all stay. `at` = middles, px; 11 px monospace, centered. */
 export function labelsWithRoom(at: number[], text: string[], wide = Infinity): boolean[] {
   let end = -Infinity;
   return at.map((mark, i) => {
-    const half = halfOf(text[i]), x = Math.max(half, Math.min(wide - half, mark));
+    const half = halfOf(text[i]), x = Math.max(HEIGHT_NAMES_PX + half, Math.min(wide - half, mark));
     if (x - half < end + 6) return false;
     end = x + half;
     return true;

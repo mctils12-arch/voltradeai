@@ -62,4 +62,6 @@ test("time-zone names that would print over each other: the first one stays, the
   // at the chart's ends the names are held inside it, so two marks near one end can meet there
   assert.deepEqual(labelsWithRoom([280, 330], [l, l], 336), [true, false]);
   assert.deepEqual(labelsWithRoom([200, 330], [l, l], 336), [true, true]);
+  // and right of the height names at its left end: one crossed at takeoff lay over "30k ft" (seen Dec 29)
+  assert.deepEqual(labelsWithRoom([4, 90], [l, l], 336), [true, false]);
 });

@@ -3039,7 +3039,7 @@ const LegendPanel = memo(function LegendPanel({
 let placesWaterData: PlacesWaterData | null = null;
 
 /** a map this low has no room for the Legend beside an inspected craft */
-const SHORT_MAP_PX = 640;
+const SHORT_MAP_PX = 860;
 /** a held ship that sailed at least this far on the screen takes the view along */
 const SHIP_STEP_PX = 4;
 
@@ -5581,6 +5581,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const releaseToFreeLookRef = useRef<() => void>(() => {});
   const centreHoldRef = useRef<CentreHold | null>(null);
   const viewPadRef = useRef<Pad>(NO_PAD);
+  const padFitRef = useRef<(() => void) | null>(null); // reads the middle again
   const padSlideRef = useRef(false); // the view is sliding to its new middle
   const seenWholeRef = useRef<{ v: { center: [number, number]; zoom: number }; see: () => void } | null>(null); // the past flight as it was framed
   const flightInRef = useRef<(() => void) | null>(null); // the click's flight, waiting for its card
@@ -6085,7 +6086,10 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     };
     // the Legend or the phone's card folds with this press: the flight leaves once, for the middle of what is then free
     flightInRef.current = go;
-    window.setTimeout(() => { if (flightInRef.current === go) { flightInRef.current = null; go(); } }, 40);
+    window.setTimeout(() => {
+      if (flightInRef.current === go) padFitRef.current?.(); // the Legend may have been folded or opened by hand since the middle was last read
+      if (flightInRef.current === go) { flightInRef.current = null; go(); }
+    }, 40);
   };
   // another pick, or none, ends it; the ship layer draws the open card's ship large
   const pickedId = detail?.kind === "aircraft" || detail?.kind === "vessel" ? String(detail.trailId ?? "") : "";
@@ -6270,6 +6274,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       if (padSlideRef.current) map.once("moveend", () => { padSlideRef.current = false; });
     };
     fit();
+    padFitRef.current = fit;
     const ro = dock && typeof ResizeObserver !== "undefined" ? new ResizeObserver(fit) : null;
     if (dock) ro?.observe(dock);
     // the arbiter puts the Legend in its place a frame after the card is up

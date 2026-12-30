@@ -43,6 +43,9 @@ test("two records, one list: newest first, one row for a flight both hold, the w
   assert.equal(flightMissing(rows[0]), "End not recorded");
   assert.equal(flightMissing(rows[2]), "Start not recorded");
   assert.equal(flightRows([own(T, 60)], null).length, 1, "without the daily record ours stands alone");
+  const seconds = { ...own(T, 1), duration_s: 20, end_t: T + 20 };
+  assert.equal(flightRows([{ ...seconds, from_airport: null, to_airport: null }], null).length, 0, "a flight only just picked up is no past flight");
+  assert.equal(flightRows([{ ...seconds, from_airport: ap("KCLT"), to_airport: null }], null).length, 1, "a hop with an airport stays");
 });
 
 const answer = {

@@ -94,7 +94,9 @@ export function flightRows(own: OwnTrip[], recorded: PastFlightsAnswer | null | 
   // a plane is in one flight at a time: ten shared minutes, or half of a short one, are the same flight. Ours often ends
   // long after the landing, so its own length says little
   const same = (o: FlightRow) => rec.some((r) => Math.min(o.end_t, r.end_t) - Math.max(o.start_t, r.start_t) > Math.min(600, 0.5 * Math.min(o.end_t - o.start_t, r.end_t - r.start_t)));
-  return own.filter((t) => t.is_flight !== false).map(ownRow).filter((o) => !same(o)).concat(rec).sort((a, b) => b.start_t - a.start_t);
+  // a flight our own record has only just picked up read "0 min, start and end not recorded"
+  const scrap = (o: FlightRow) => o.duration_s < 120 && !airportCode(o.from) && !airportCode(o.to);
+  return own.filter((t) => t.is_flight !== false).map(ownRow).filter((o) => !scrap(o) && !same(o)).concat(rec).sort((a, b) => b.start_t - a.start_t);
 }
 
 // ── the flight itself ──────────────────────────────────────────────────────
