@@ -83,7 +83,7 @@ const LAYER_SYMBOL: Readonly<Record<string, MapSymbol>> = {
   seafloor_confidence: { icon: "vt-row-sonar", color: "#2dd4bf" },
   daynight: { icon: "vt-row-daynight", color: "#fde047" },
   weather: { icon: "vt-row-rain", color: BLUE },
-  clouds_3d: { icon: "vt-row-rain", color: "#93c5fd" },
+  clouds_3d: { icon: "vt-row-cloud", color: "#93c5fd" },
   weather_temp: { icon: "vt-row-thermo", color: RED },
   weather_wind: { icon: "vt-row-wind", color: "#67e8f9" },
   boundaries: { icon: "vt-row-flag", color: ORANGE },
