@@ -35,7 +35,7 @@ export const FRESH_ALARM: readonly FreshStatus[] = ["dead", "stale", "late"];
 export const FRESH_ORDER: readonly FreshStatus[] = ["dead", "stale", "late", "idle", "fresh", "off", "event", "session"];
 
 export const FRESH_LABEL: Record<FreshStatus, string> = {
-  fresh: "fresh", late: "late", stale: "stale", dead: "no record", idle: "not loaded",
+  fresh: "fresh", late: "late", stale: "stale", dead: "no record", idle: "not judged yet",
   event: "on events", session: "session-run", off: "out of season",
 };
 export const FRESH_COLOR: Record<FreshStatus, string> = {
@@ -48,7 +48,7 @@ export const FRESH_COLOR: Record<FreshStatus, string> = {
   session: "var(--text-tertiary)",
   off: "var(--text-tertiary)",
 };
-export const FRESH_GROUP_LABEL: Record<FreshRow["group"], string> = { archive: "archive", faa: "FAA cycle", job: "scheduled job", dataset: "built map dataset", serving: "serving (5xx share)" };
+export const FRESH_GROUP_LABEL: Record<FreshRow["group"] | "feed", string> = { feed: "live map feed", archive: "archive", faa: "FAA cycle", job: "scheduled job", dataset: "built map dataset", serving: "serving (5xx share)" };
 
 /** an age or a cadence in hours, read at a glance */
 export function fmtHours(h: number | null): string {

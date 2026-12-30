@@ -4,11 +4,11 @@
 //
 // Rule (owner directive 2026-12-15, "nothing pretends to be live when it
 // isn't"): a layer whose source is late, stale or has no record says so on its
-// own row, with its age, and its row is dimmed. A layer the server cannot judge
-// (browser-fetched, static, base) shows no verdict chip here; the Data quality
-// page lists why.
+// own row, with its age, and its row is dimmed. Every live layer is judged
+// (2026-12-30: also the ones the browser reads itself, server/liveFeeds.ts); the
+// base map and what the page works out have no feed, and their row says that.
 
-export type LayerVerdict = "fresh" | "late" | "stale" | "dead" | "idle" | "event" | "session" | "off" | "unjudged";
+export type LayerVerdict = "fresh" | "late" | "stale" | "dead" | "idle" | "event" | "session" | "off" | "unjudged" | "base" | "planned";
 export interface LayerContractLite {
   source: string;
   row: string | null;
@@ -40,7 +40,8 @@ export function contractChip(c: LayerContractLite | null | undefined): ContractC
     case "dead": return { text: "no data", tone: "alarm", title };
     case "stale": return { text: age ? `stale · ${age} old` : "stale", tone: "alarm", title };
     case "late": return { text: age ? `late · ${age} old` : "late", tone: "warn", title };
-    case "fresh": return { text: age ? `${age} old` : "fresh", tone: "ok", title };
+    case "fresh": return { text: age ? `${age} old` : c.row?.startsWith("feed:") ? "source answers" : "fresh", tone: "ok", title };
+    case "base": return { text: "no live feed", tone: "quiet", title };
     case "off": return { text: "out of season", tone: "quiet", title };
     case "event": return { text: age ? `last event ${age} ago` : "on events", tone: "quiet", title };
     case "session": return { text: age ? `built ${age} ago` : "session-built", tone: "quiet", title };
@@ -54,14 +55,17 @@ export interface LayerHealthEntry extends LayerContractLite { id: string; name: 
 
 export const SOURCE_LABEL: Record<string, string> = {
   row: "judged by the server", client: "fetched by the browser", "server-live": "served live, no record yet",
-  static: "bundled reference", base: "basemap / computed", planned: "not wired",
+  static: "bundled reference", base: "base map or worked out in the page", planned: "not on the map yet",
 };
+/** what feeds a layer, for the Data quality list: the table row's name, or plain words where no archive keeps it */
+export const fedBy = (l: Pick<LayerContractLite, "row" | "source">): string =>
+  l.row?.startsWith("feed:") ? "read live from its source" : l.row ?? SOURCE_LABEL[l.source] ?? l.source;
 
-/** "261 layers: 3 flagged (2 stale, 1 no data) · 210 judged current · 48 the server cannot judge (14 browser-fetched …)" */
+/** "304 layers: 3 flagged (2 stale, 1 no data) · 295 judged current or quiet by design · 6 with no feed (5 base map …, 1 not on the map yet)" */
 export function layerHealthSummary(list: readonly LayerHealthEntry[]): string {
   const flagged = list.filter((e) => e.alarm);
-  const judged = list.filter((e) => e.status !== "unjudged" && !e.alarm);
-  const unjudged = list.filter((e) => e.status === "unjudged");
+  const judged = list.filter((e) => !["unjudged", "base", "planned"].includes(e.status) && !e.alarm);
+  const unjudged = list.filter((e) => e.status === "unjudged"), feedless = list.filter((e) => e.status === "base" || e.status === "planned");
   const by = (xs: readonly LayerHealthEntry[], key: (e: LayerHealthEntry) => string) => {
     const m = new Map<string, number>();
     for (const e of xs) m.set(key(e), (m.get(key(e)) ?? 0) + 1);
@@ -70,7 +74,8 @@ export function layerHealthSummary(list: readonly LayerHealthEntry[]): string {
   const lab = (s: string) => (s === "dead" ? "no data" : s);
   return `${list.length} layers: ${flagged.length} flagged${flagged.length ? ` (${by(flagged, (e) => lab(e.status))})` : ""}` +
     ` · ${judged.length} judged current or quiet by design` +
-    ` · ${unjudged.length} the server cannot judge${unjudged.length ? ` (${by(unjudged, (e) => SOURCE_LABEL[e.source] ?? e.source)})` : ""}`;
+    (feedless.length ? ` · ${feedless.length} with no feed (${by(feedless, (e) => SOURCE_LABEL[e.source] ?? e.source)})` : "") +
+    (unjudged.length || !feedless.length ? ` · ${unjudged.length} the server cannot judge${unjudged.length ? ` (${by(unjudged, (e) => SOURCE_LABEL[e.source] ?? e.source)})` : ""}` : "");
 }
 
 /** what the Data quality page shows by default: every flagged layer, then the first few others */

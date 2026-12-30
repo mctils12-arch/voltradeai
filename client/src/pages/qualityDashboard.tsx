@@ -10,7 +10,7 @@
 // panel's contract chip, server/layerContract.ts).
 // Mobile-first (390px primary). DESIGN.md-governed: reuses the
 // .vt-filings-* shell + theme tokens only.
-import { fmtAgeH, layerHealthSummary, shownLayerRows, SOURCE_LABEL, type LayerHealthEntry } from "@/lib/layerContractView";
+import { fmtAgeH, layerHealthSummary, shownLayerRows, fedBy, type LayerHealthEntry } from "@/lib/layerContractView";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ShieldCheck, RefreshCw, Database } from "lucide-react";
 import { firesCheckLines, type FiresCheck } from "@/lib/archiveChecks";
@@ -287,10 +287,10 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                                   {(l.alarm || l.status === "unjudged") && <div className="vt-filings-sub" style={{ maxWidth: "60ch" }}>{l.note}</div>}
                                 </div>
                               </td>
-                              <td data-l="Fed by">{l.row ?? SOURCE_LABEL[l.source] ?? l.source}</td>
+                              <td data-l="Fed by">{fedBy(l)}</td>
                               <td data-l="Age" className="num" style={{ whiteSpace: "nowrap" }}>{fmtAgeH(l.age_h) || "—"}</td>
-                              <td data-l="Status" style={{ whiteSpace: "nowrap", color: l.status === "unjudged" ? "var(--text-tertiary)" : FRESH_COLOR[l.status as keyof typeof FRESH_COLOR] }}>
-                                {l.status === "unjudged" ? "not judged" : FRESH_LABEL[l.status as keyof typeof FRESH_LABEL] ?? l.status}
+                              <td data-l="Status" style={{ whiteSpace: "nowrap", color: FRESH_COLOR[l.status as keyof typeof FRESH_COLOR] ?? "var(--text-tertiary)" }}>
+                                {l.status === "unjudged" ? "not judged" : l.status === "base" || l.status === "planned" ? "no feed" : FRESH_LABEL[l.status as keyof typeof FRESH_LABEL] ?? l.status}
                               </td>
                             </tr>
                           );
@@ -304,9 +304,9 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                     </button>
                   )}
                   <div className="vt-filings-sub vt-streams-foot">
-                    A layer is judged by the freshness row of the archive, dataset or FAA cycle that feeds it; a flagged layer is
-                    also dimmed and labelled on its row in the layers panel. A layer the browser fetches straight from its provider,
-                    a bundled reference file, or the basemap is listed as not judged, with its provider named, rather than shown as fresh.
+                    A layer is judged by the archive, dataset, FAA cycle or live source that feeds it. For a live source that is the
+                    worse of two ages: when it last answered our server, and how old its newest record is. A flagged layer is
+                    also dimmed and labelled on its row in the layers panel. The base map and what the page works out itself have no feed.
                   </div>
                 </section>
               );

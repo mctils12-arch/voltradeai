@@ -9,7 +9,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { fetchLayerRegistry, parseLayerRegistry } from "./layerRegistry.ts";
+import { fetchLayerAges, fetchLayerRegistry, parseLayerRegistry } from "./layerRegistry.ts";
 import { runResilientLoad } from "./resilientLoad.ts";
 
 const GOOD = { layers: [{ id: "imagery" }, { id: "aircraft" }], server_version: "1.0.1065" };
@@ -88,4 +88,22 @@ test("datamap.tsx loads the registry through the retry loop, never a bare one-sh
   assert.match(src, /runResilientLoad\(async \(signal\) => \{\s*const reg = await fetchLayerRegistry/);
   // a failed load is visible, not silent
   assert.match(src, /data-vt-registry-retry/);
+});
+
+test("layer ages: every verdict by id; a failure throws, so the rows keep what they had", async () => {
+  const urls: string[] = [];
+  const ok = (body: unknown) => async (u: string) => { urls.push(u); return { ok: true, status: 200, json: async () => body }; };
+  assert.deepEqual(await fetchLayerAges(ok({ layers: [{ id: "weather", status: "stale" }, { status: "x" }] })), { weather: { id: "weather", status: "stale" } });
+  assert.deepEqual(urls, ["/api/data/freshness?layers=1"]);
+  await assert.rejects(fetchLayerAges(ok({ rows: [] })), /no list/);
+  await assert.rejects(fetchLayerAges(async () => ({ ok: false, status: 502, json: async () => ({}) })), /HTTP 502/);
+});
+
+test("the map asks for ages only while the Layers panel is open, and never through the layer list", () => {
+  const src = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
+  const at = src.indexOf("const [layerAges, setLayerAges]"), body = src.slice(at, src.indexOf("overnight-tab version re-check", at));
+  assert.match(body, /if \(!panelOpen\) return;/);
+  assert.match(body, /pollWhenVisible\(load, LAYER_AGES_MS\)/);
+  assert.doesNotMatch(body, /setLayers\(/);
+  assert.match(src, /const contract = layerAges\?\.\[l\.id\] \?\? l\.contract;/);
 });

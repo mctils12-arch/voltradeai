@@ -420,7 +420,7 @@ import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxi
 // left them spinning or dead until a manual toggle. runResilientLoad adds a hard
 // timeout + auto-retry backoff so a transient blip self-heals.
 import { runResilientLoad } from "@/lib/resilientLoad";
-import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
+import { fetchLayerAges, fetchLayerRegistry, LAYER_AGES_MS, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
 import { Crosshair, Plus } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
@@ -4713,10 +4713,25 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (signal.aborted) return;
     setLayers(planes ? planesOnly(reg.layers) : reg.layers);
     setRegistryRetry(0);
+    agesAtRef.current = Date.now(); setLayerAges(null); // the registry's own verdicts are the newest now
     if (isVersionSkew(reg.serverVersion)) {
       setVersionSkew(reg.serverVersion);
     }
   }, (failures) => setRegistryRetry(failures + 1)), [registryNonce]);
+  // How old each layer's data is, kept current while the Layers panel is open. In a state of its own:
+  // the layer list must keep its identity (vessels and fires remount when it changes).
+  const [layerAges, setLayerAges] = useState<Record<string, LayerContractLite> | null>(null);
+  const agesAtRef = useRef(0);
+  useEffect(() => {
+    if (!panelOpen) return;
+    const load = () => {
+      if (!agesAtRef.current) return; // the registry is not here yet and brings its own
+      agesAtRef.current = Date.now();
+      fetchLayerAges<LayerContractLite>(fetch, timeoutSignal(LIVE_FETCH_TIMEOUT_MS)).then(setLayerAges).catch(() => { /* the rows keep the ages they had; the next round asks again */ });
+    };
+    if (agesAtRef.current && Date.now() - agesAtRef.current >= LAYER_AGES_MS) load();
+    return pollWhenVisible(load, LAYER_AGES_MS);
+  }, [panelOpen]);
   // overnight-tab version re-check (repair 2026-10-14, lib/tabResume.ts)
   useEffect(() => onTabResume(({ awayMs }) => {
     if (awayMs < VERSION_RECHECK_AWAY_MS) return;
@@ -18173,6 +18188,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     activeCostWeight <= 14 ? "light" : activeCostWeight <= 26 ? "moderate" : "heavy";
 
   const renderLayerRow = (l: LayerMeta) => {
+    const contract = layerAges?.[l.id] ?? l.contract;
     const st = statusFor(l);
     const on = !!enabled[l.id] && toggleable(l);
     const descIsOpen = !!descOpen[l.id];
@@ -18183,7 +18199,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const unwired = !(l.id in LAYER_GROUP) && l.kind !== "signal" && l.status !== "planned";
     return (
       <div key={l.id}>
-        <div className={`vt-layer-row${toggleable(l) ? "" : " vt-layer-row-disabled"}${l.contract?.alarm ? " vt-layer-row-stale" : ""}`} data-vt-layer={l.id}
+        <div className={`vt-layer-row${toggleable(l) ? "" : " vt-layer-row-disabled"}${contract?.alarm ? " vt-layer-row-stale" : ""}`} data-vt-layer={l.id}
              data-vt-rt={runtime[l.id]?.status || "none"} data-vt-since={statusAtRef.current[l.id] || 0}>
           <span className="vt-layer-ic">{layerIcon(l.id)}</span>
           <span className="vt-layer-name">
@@ -18197,7 +18213,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
               <i style={{ background: st.dot }} /> {unwired ? "reload to enable" : st.text}
             </span>
             {toggleable(l) && !unwired && (() => {
-              const chip = contractChip(l.contract);
+              const chip = contractChip(contract);
               return chip ? (
                 <span className={`vt-layer-contract vt-layer-contract-${chip.tone}`}
                       data-testid={`layer-contract-${l.id}`} title={chip.title}>

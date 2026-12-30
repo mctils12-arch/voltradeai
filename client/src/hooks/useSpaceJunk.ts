@@ -13,6 +13,7 @@ import { simNow } from "@/lib/celestial/simClock";
 import { catalogPlan, idbGetCatalog, idbSetCatalog } from "@/lib/orbital/gpCache";
 import type { SatcatRecord } from "@/lib/orbital/tle";
 import { runResilientLoad } from "@/lib/resilientLoad";
+import { tellFeedSeen } from "@/lib/feedSeen";
 import { cameraAltitudeKmFromMap, type LodEnvelope } from "@/lib/lod";
 import { fmtKm } from "@/lib/units";
 import { ownPick, registerOwnPicker, type PickedEvent } from "@/lib/tapPick";
@@ -41,10 +42,12 @@ async function loadJunk(signal: AbortSignal): Promise<{ at: number; recs: JunkRe
   if (held && catalogPlan(Date.now(), held.at, JUNK_TTL_MS) === "use-cached") return { ...held, stale: false };
   try {
     const recs = await fetchJunkOffThread(signal);
+    tellFeedSeen(ID, recs);
     held = { at: Date.now(), recs };
     void idbSetCatalog(CACHE_KEY, recs, held.at);
     return { ...held, stale: false };
   } catch (e) {
+    if (!signal.aborted) tellFeedSeen(ID, null);
     if (held && !signal.aborted) return { ...held, stale: true };
     throw e;
   }

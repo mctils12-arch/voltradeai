@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-30 (owner, Dec 29: "that's what I want for you for like every data piece that we add ... how are you going to know if the data is still working?") [PRODUCT] - EVERY LAYER'S ROW AND THE DATA QUALITY PAGE ARE READY TO SHOW EVERY LIVE LAYER'S AGE (client/src/lib/{layerContractView,freshnessView,layerRegistry,feedSeen}.ts, hooks/useSpaceJunk.ts, qualityDashboard.tsx, datamap.tsx) (v1.0.2031)
+TERRITORY: T-CLIENT, page part. The server part follows as its own release; this page works with either server.
+BEFORE: 53 of 304 layers had no age anywhere: "fetched by the browser" or "served live, no record yet". The ages the Layers rows did show were read once when the map opened and then stood still.
+NOW: words for the new "live map feed" rows and for layers with no feed (base map, not on the map yet). While the Layers panel is open the ages are asked again every 10 minutes, one small answer, nothing while it is closed or the tab is hidden. When the page has read the space junk list from CelesTrak (which refuses our server), it tells our server the newest record's date: a feed's name, a date and yes or no, nothing about the visitor, and no extra request to CelesTrak.
+TESTED: the words, the summary line, the ages by id, a failed answer keeps the old ages, the layer list itself is never replaced (vessels and fires would remount).
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-30 (found by the first check of every layer's source; owner, Dec 29: "how are you going to know if the data is still working?") [REPAIR] - THE FLOOD LAYER SHOWS NASA'S CURRENT PICTURE AGAIN (client/src/lib/floodExtent.ts, datamap.tsx, fullCoverageLayers.ts) (v1.0.2030)
 TERRITORY: T-CLIENT, one layer. ONE CHANGE.
 BEFORE: the layer read NASA's MODIS 3-day flood picture. NASA ended it: the last day is 2026-12-16 (the Terra satellite stopped on Dec 1) and its notice names VIIRS as the successor. The layer had shown the same two-week-old picture since, under a plain "active".

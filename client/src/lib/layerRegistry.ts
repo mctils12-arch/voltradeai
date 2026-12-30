@@ -46,6 +46,20 @@ type FetchLike = (url: string, init?: { signal?: AbortSignal }) => Promise<{
   ok: boolean; status: number; json: () => Promise<unknown>;
 }>;
 
+/** How often an open Layers panel asks again how old each layer's data is. */
+export const LAYER_AGES_MS = 10 * 60_000;
+
+/** The current verdict of every layer by id (GET /api/data/freshness?layers=1). The registry
+ *  is read once per visit, so without this the ages on its rows stand still. Throws on any
+ *  failure: the rows then keep what they had. */
+export async function fetchLayerAges<C>(fetchFn: FetchLike, signal?: AbortSignal): Promise<Record<string, C>> {
+  const r = await fetchFn("/api/data/freshness?layers=1", { signal });
+  if (!r.ok) throw new Error(`layer ages: HTTP ${r.status}`);
+  const list = ((await r.json()) as { layers?: unknown } | null)?.layers;
+  if (!Array.isArray(list) || !list.length) throw new Error("layer ages: no list");
+  return Object.fromEntries((list as Array<C & { id?: unknown }>).filter((l) => typeof l?.id === "string").map((l) => [l.id as string, l]));
+}
+
 /** One attempt: fetch + status check + parse. Throws on every failure mode
  *  so runResilientLoad's backoff takes over. */
 export async function fetchLayerRegistry<T = unknown>(
