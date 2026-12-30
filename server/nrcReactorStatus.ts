@@ -419,6 +419,82 @@ function registryNuclearPlants(): RegistryNuclearPlant[] {
   return registryNuclearMemo;
 }
 
+// ── Shutdowns over the years (the stock page's chart, 2026-12-29) ───────────
+// NRC keeps one file a year. Each is read once, one at a time, and only its runs of days at 0 percent are kept, so ten
+// years stay small in memory. A year that doesn't load is asked for again later, and what is served starts at the
+// first day that was read without a gap behind it: a missing year never reads as "no shutdowns".
+
+export interface ShutdownRun { unit: string; from: string; to: string }
+export interface ShutdownYear { first: string; last: string; runs: ShutdownRun[] }
+export const SHUTDOWNS_FROM_YEAR = 2016; // the chart's own first year
+
+/** Days at 0 percent, joined into runs over consecutive REPORT days (a day with no report for anyone breaks nothing). */
+export function shutdownYear(rows: readonly ReactorStatusRow[]): ShutdownYear | null {
+  const days = [...new Set(rows.map((r) => r.date))].sort();
+  if (!days.length) return null;
+  const at = new Map(days.map((d, i) => [d, i]));
+  const byUnit = new Map<string, number[]>();
+  for (const r of rows) if (r.power !== null && r.power <= 0) (byUnit.get(r.unit) ?? byUnit.set(r.unit, []).get(r.unit)!).push(at.get(r.date)!);
+  const runs: ShutdownRun[] = [];
+  for (const [unit, list] of byUnit) {
+    list.sort((a, b) => a - b);
+    let from = list[0], prev = list[0];
+    for (const d of [...list.slice(1), Infinity]) {
+      if (d === prev || d === prev + 1) { prev = d; continue; }
+      runs.push({ unit, from: days[from], to: days[prev] });
+      from = prev = d;
+    }
+  }
+  return { first: days[0], last: days[days.length - 1], runs };
+}
+
+/** The unbroken years up to the newest, with a run that crosses New Year joined into one. */
+export function joinShutdownYears(years: ReadonlyMap<number, ShutdownYear>, units: ReadonlySet<string>): { from: string; through: string; runs: ShutdownRun[] } | null {
+  const have = [...years.keys()].sort((a, b) => b - a);
+  if (!have.length) return null;
+  const span: ShutdownYear[] = [];
+  for (let y = have[0]; years.has(y); y--) span.unshift(years.get(y)!);
+  const runs: ShutdownRun[] = [];
+  span.forEach((y, i) => {
+    for (const r of y.runs) {
+      if (!units.has(r.unit)) continue;
+      const before = i > 0 && r.from === y.first ? runs.find((x) => x.unit === r.unit && x.to === span[i - 1].last) : undefined;
+      if (before) before.to = r.to; else runs.push({ ...r });
+    }
+  });
+  runs.sort((a, b) => (a.from < b.from ? -1 : a.from > b.from ? 1 : 0));
+  return { from: span[0].first, through: span[span.length - 1].last, runs };
+}
+
+const shutdownYears = new Map<number, ShutdownYear>();
+let shutdownsAt = 0, shutdownsBusy: Promise<void> | null = null;
+export function _resetShutdownsForTests(): void { shutdownYears.clear(); shutdownsAt = 0; shutdownsBusy = null; }
+
+/** Reads what is missing, newest year first; the current year again after six hours. One reader at a time. */
+export function refreshShutdowns(fetchImpl: FetchFn = fetch as unknown as FetchFn, nowMs: number = Date.now()): Promise<void> {
+  if (shutdownsBusy) return shutdownsBusy;
+  const thisYear = new Date(nowMs).getUTCFullYear(), stale = nowMs - shutdownsAt > 6 * 3600_000;
+  const need: number[] = [];
+  for (let y = thisYear; y >= SHUTDOWNS_FROM_YEAR; y--) if (!shutdownYears.has(y) || (y === thisYear && stale)) need.push(y);
+  if (!need.length || !stale) return Promise.resolve(); // a year that failed waits for the next round
+  shutdownsAt = nowMs;
+  shutdownsBusy = (async () => {
+    for (const y of need) {
+      try {
+        const r = await fetchImpl(reactorStatusUrl(y), { headers: { "User-Agent": "voltradeai-datacore/1.0 (+https://voltradeai.com)" }, signal: AbortSignal.timeout(30000) });
+        if (!r.ok) { console.error(`[datacore] nrc shutdowns ${y} -> ${r.status}`); continue; }
+        const year = shutdownYear(parseReactorStatus(await r.text()));
+        if (year) shutdownYears.set(y, year);
+      } catch (e: unknown) { console.error(`[datacore] nrc shutdowns ${y}:`, e instanceof Error ? e.message : e); }
+    }
+  })().finally(() => { shutdownsBusy = null; });
+  return shutdownsBusy;
+}
+/** What has been read so far for these units; `reading` while older years are still coming in. */
+export function shutdownsFor(units: ReadonlySet<string>) {
+  return { ...(joinShutdownYears(shutdownYears, units) ?? { from: null, through: null, runs: [] as ShutdownRun[] }), reading: shutdownsBusy !== null };
+}
+
 let cache: { at: number; date: string; rows: ReactorStatusRow[]; plants: PlantReactorStatus[] } | null = null;
 let polling = false;
 

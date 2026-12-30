@@ -166,7 +166,7 @@ import { bootCropConditionsPoll, latestConditions, cropConditionsEnabled, lookup
 import { bootOccPoll, latestOcc } from "./occVolume";
 import { bootCboeVixPoll, latestCboeVix } from "./cboeVix";
 import { bootSqueezeGexPoll } from "./squeezeGex";
-import { bootReactorStatusPoll, latestReactorStatus } from "./nrcReactorStatus";
+import { bootReactorStatusPoll, latestReactorStatus, refreshShutdowns, shutdownsFor } from "./nrcReactorStatus";
 import { bootAttentionPoll, latestAttention, lastAttentionCycle, lookupTickerHistory, readAggregateHistory, ARTICLES as WIKI_ARTICLES } from "./wikiAttention";
 import { computeWikiAttentionSignal } from "./wikiAttentionSignal";
 import { buildSignalProducts, gnssReading, wikiReading } from "./signalProducts";
@@ -3783,6 +3783,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // gate-2-locked (research/open_questions.md POWER-PLANT SIGNAL
   // HYPOTHESES).
   bootReactorStatusPoll();
+  // Days each named unit reported 0 percent, as runs (NRC's own yearly files, public domain). A fact about the past,
+  // drawn on the stock page's chart; no claim about prices.
+  app.get("/api/data/nrc-reactor-status/shutdowns", async (req, res) => {
+    const asked = ([] as unknown[]).concat(req.query.unit ?? []).filter((u): u is string => typeof u === "string" && u.length > 0 && u.length <= 60).slice(0, 60);
+    if (!asked.length) return res.status(400).json({ error: "name at least one unit" });
+    const work = refreshShutdowns();
+    await Promise.race([work, new Promise((r) => setTimeout(r, 8_000))]); // older years keep loading; the page asks again
+    res.json({ kind: "raw", source: "U.S. NRC Power Reactor Status Reports (public domain, US government data)", ...shutdownsFor(new Set(asked)) });
+  });
+
   app.get("/api/data/nrc-reactor-status", (_req, res) => {
     const hit = latestReactorStatus();
     if (!hit) {

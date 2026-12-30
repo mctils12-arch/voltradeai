@@ -5,7 +5,8 @@
 // Alpaca error bodies instead of treating them as data.
 import test from "node:test";
 import assert from "node:assert/strict";
-import { resolveAlpacaFeed, resolveHistoricalBarsFeed, BARS_FALLBACK_FEED, alpacaErrorBody } from "./alpacaFeed";
+import { readFileSync } from "node:fs";
+import { resolveAlpacaFeed, resolveHistoricalBarsFeed, BARS_FALLBACK_FEED, alpacaErrorBody, barsStartParam } from "./alpacaFeed";
 
 test("defaults to delayed_sip (subscription-permitted, full-tape volumes)", () => {
   assert.equal(resolveAlpacaFeed(undefined), "delayed_sip");
@@ -86,4 +87,11 @@ test("RATCHET: no server file that requests stock bars resolves its feed through
   // and the gate job really takes its feed from the bars resolver
   const g = readFileSync("server/githubGate2.ts", "utf8");
   assert.ok(g.includes("resolveHistoricalBarsFeed(deps.env.ALPACA_DATA_FEED)"));
+});
+
+test("bars start: a real day is passed on; anything else changes nothing", () => {
+  assert.equal(barsStartParam("2025-12-29"), "&start=2025-12-29");
+  for (const bad of [undefined, "", "2025-13-01", "2025-02-30", "yesterday", "2025-12-29&feed=sip", ["2025-12-29"]]) assert.equal(barsStartParam(bad), "", String(bad));
+  const bot = readFileSync(new URL("./bot.ts", import.meta.url), "utf8");
+  assert.match(bot, /chartBarsQueries\(tf, limit, req\.query\.start, /);
 });
