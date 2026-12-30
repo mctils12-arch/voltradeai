@@ -18975,6 +18975,18 @@ async function main() {
         if (m.cut.length) ppFailures.push(`${at}: text cut: ${m.cut.join("; ")}`);
         if (m.broken.length) ppFailures.push(`${at}: a word broken in the middle: ${m.broken.join("; ")}`);
         await page.screenshot({ path: path.join(OUT, `phonepages-${name}-${w}x${h}.png`) });
+        // a data page: one scroll, the way back still there at the end of it, and a cut note opens and closes on a tap
+        if (w < 640 && (await page.locator(".vt-filings-page").count())) {
+          const cut = await page.evaluate(() => { const n = [...document.querySelectorAll(".vt-shortvol-body > .vt-filings-sub")].find((x) => x.scrollHeight > x.clientHeight + 6); n?.scrollIntoView({ block: "center" }); const r = n?.getBoundingClientRect(); window.__note = n; return r ? [r.left + 12, r.top + 10, r.height] : null; });
+          if (cut) {
+            const tall = () => page.evaluate(() => Math.round(window.__note.getBoundingClientRect().height));
+            await page.touchscreen.tap(cut[0], cut[1]); const open = await tall(); await page.touchscreen.tap(cut[0], cut[1]); const shut = await tall();
+            if (!(open > cut[2]) || Math.abs(shut - cut[2]) > 1) ppFailures.push(`${at}: a long note does not open and close on a tap (${Math.round(cut[2])}, ${open}, ${shut}px)`);
+          }
+          const end = await page.evaluate(() => { const p = document.querySelector(".vt-filings-page"); p.scrollTop = 1e6; const inner = [...p.querySelectorAll("*")].filter((e) => /auto|scroll/.test(getComputedStyle(e).overflowY) && e.scrollHeight > e.clientHeight + 1 && !e.closest("pre")).length, b = p.querySelector(".vt-filings-head > .vt-icon-btn"), r = b?.getBoundingClientRect(); return { inner, back: !b || b.contains(document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2)) }; });
+          if (end.inner) ppFailures.push(`${at}: ${end.inner} scroll boxes inside the page's own scroll`);
+          if (!end.back) ppFailures.push(`${at}: the way back is not in reach at the end of the page`);
+        }
       } catch (e) { ppFailures.push(`${at}: harness: ${String(e.message || e).split("\n")[0]}`); }
       await ctx.close();
     }

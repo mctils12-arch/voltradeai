@@ -45,7 +45,7 @@
   .vt-filings-page select option { background: var(--bg-secondary); }
   .vt-filings-page .vt-earnings-search { width: auto; min-width: 0; flex: 1 1 0; }
   .vt-filings-page .vt-filings-filters .vt-earnings-search { flex-basis: 100%; }
-  .vt-filings-page input::placeholder { text-overflow: ellipsis; }
+  .vt-filings-page input, .vt-filings-page input::placeholder { text-overflow: ellipsis; }
   .vt-filings-page .vt-filings-filters:has(> .vt-earnings-search:first-child + :is(button, .vt-filings-count):last-child) { flex-wrap: nowrap; }
   .vt-filings-page .vt-filings-filters > .vt-earnings-search:has(+ :is(button, .vt-filings-count):last-child) { flex-basis: 0; }
   .vt-filings-page form button[type="submit"].vt-filings-filter { color: var(--accent); }

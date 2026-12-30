@@ -9,7 +9,7 @@ export function foldTap(target: Element | null, selected: string): boolean {
   const note = target.closest(FOLD_NOTES);
   if (!note) return false;
   if (note.hasAttribute("data-open")) note.removeAttribute("data-open");
-  else if (note.scrollHeight > note.clientHeight + 1) note.setAttribute("data-open", "");
+  else if (note.scrollHeight > note.clientHeight + 6) note.setAttribute("data-open", "");
   else return false;
   return true;
 }
