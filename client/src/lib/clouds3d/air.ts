@@ -55,30 +55,35 @@ export function idxRange(idx: string, param: string, level: string): [number, nu
   return null;
 }
 
+/** what the model says at the ground and of its own clouds: a third of the bytes, there first */
+export type Ground = Pick<Air, "runMs" | "validMs"> & { fields: Omit<Air["fields"], "z500"> };
+/** `levels`: the line for the rest, the air's temperature at every height; `ground` is told as soon as it is there */
+export interface Early { levels: FetchLike; ground: (g: Ground) => void }
+
 /** null: the newest answer is the one that is already held. */
-export async function loadAir(atMs: number, get: FetchLike, nowMs = Date.now(), had?: { runMs: number; validMs: number } | null): Promise<Air | null> {
+export async function loadAir(atMs: number, get: FetchLike, nowMs = Date.now(), had?: { runMs: number; validMs: number } | null, soon?: Early): Promise<Air | null> {
   let last: unknown = null;
   for (const { runMs, fhour } of gfsRuns(atMs, nowMs)) {
     if (had && had.runMs === runMs && had.validMs === runMs + fhour * HOUR) return null;
-    try { return await readRun(runMs, fhour, get); } catch (e) { last = e; if ((e as Error)?.name === "AbortError") throw e; }
+    try { return await readRun(runMs, fhour, get, soon); } catch (e) { last = e; if ((e as Error)?.name === "AbortError") throw e; }
   }
   throw last instanceof Error ? last : new Error("NOAA's forecast model did not answer");
 }
 
-async function readRun(runMs: number, fhour: number, get: FetchLike): Promise<Air> {
+async function readRun(runMs: number, fhour: number, get: FetchLike, soon?: Early): Promise<Air> {
   const url = gfsUrl(runMs, fhour), ir = await get(`${url}.idx`);
   if (!ir.ok) throw new Error(`GFS index: HTTP ${ir.status}`);
-  const idx = await ir.text(), names = Object.keys(FIELDS) as AirField[];
-  const want: Array<readonly [string, string]> = [...AIR_LEVELS.map((p) => ["TMP", `${p} mb`] as const), ...names.map((n) => FIELDS[n])];
-  const grids = await pool(want, 6, async ([param, level]) => {
+  const idx = await ir.text(), names = (Object.keys(FIELDS) as AirField[]).filter((n) => n !== "z500"), validMs = runMs + fhour * HOUR;
+  const read = (want: ReadonlyArray<readonly [string, string]>, by: FetchLike): Promise<Float32Array[]> => pool(want, 6, async ([param, level]) => {
     const r = idxRange(idx, param, level);
     if (!r) throw new Error(`GFS index has no ${param} at ${level}`);
-    const g = decodeGrib2(await readRange(url, r[0], r[1], get));
+    const g = decodeGrib2(await readRange(url, r[0], r[1], by));
     if (g.ni !== NX || g.nj !== NY || !g.northFirst) throw new Error("GFS grid is not the one expected");
     return g.values;
   });
-  const t = grids.slice(0, AIR_LEVELS.length), fields = Object.fromEntries(names.map((n, i) => [n, grids[AIR_LEVELS.length + i]])) as Record<AirField, Float32Array>;
-  return { runMs, validMs: runMs + fhour * HOUR, t, z: heights(t, fields.z500), fields };
+  const ground = read(names.map((n) => FIELDS[n]), get).then((g) => { const fields = Object.fromEntries(names.map((n, i) => [n, g[i]])) as Ground["fields"]; soon?.ground({ runMs, validMs, fields }); return fields; });
+  const [fields, up] = await Promise.all([ground, read([FIELDS.z500, ...AIR_LEVELS.map((p) => ["TMP", `${p} mb`] as const)], soon?.levels ?? get)]), t = up.slice(1);
+  return { runMs, validMs, t, z: heights(t, up[0]), fields: { ...fields, z500: up[0] } };
 }
 
 /** Height of every pressure level, from the 500 hPa one and the air's own temperature between levels (hydrostatic balance). */

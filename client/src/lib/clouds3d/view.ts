@@ -16,10 +16,11 @@ import { setGauge } from "../../render/perfMetrics.ts";
 import { subsolarPoint } from "../celestial/ephemeris.ts";
 import { customLayerTransition, inDoubles } from "../glElev.ts";
 import { flatPose, globePose, groundAt, under, type CloudPose } from "./camera.ts";
-import { EARTH_KM, dirOf, frameAt, kmBetween, lonLatOf, type Frame, type V3 } from "./geo.ts";
+import { EARTH_KM, RAD, dirOf, frameAt, kmBetween, lonLatOf, type Frame, type V3 } from "./geo.ts";
 import { HEIGHTS, GRID } from "./radar.ts";
 import { Pace, type Effort } from "./pace.ts";
 import { BUDGET, CloudRenderer, megabytes, movedKm, type Budget } from "./renderer.ts";
+import type { Look } from "./satellites.ts";
 import type { BaseReport } from "./bases.ts";
 import { RAIN_WIDE, type Ask, type SpotReading, type Told } from "./worker.ts";
 
@@ -123,13 +124,23 @@ export class CloudView implements CustomLayerInterface {
   private ask(again = false): void {
     const t = this.now();
     this.askedAt = performance.now();
-    this.o.worker.postMessage({ type: "world", atMs: t, n: this.budget.world, again });
+    this.o.worker.postMessage({ type: "world", atMs: t, n: this.budget.world, again, look: this.look() });
     void this.o.loadBases?.().then((report) => {
       if (this.disposed || !report) return;
       this.times.basesMs = report.time; this.times.stations = report.rows.length; delete this.times.failed.bases;
       this.o.worker.postMessage({ type: "bases", report, nowMs: t }); this.said();
     }, () => { this.times.failed.bases = "airport reports did not answer"; this.said(); });
     if (this.frame) this.askClose(); this.rainFor = "";
+  }
+  /** where one looks and how far round it one can see: that part is fetched first */
+  private look(): Look | undefined {
+    let lon: number, lat: number, km: number;
+    if (this.pose) { [lon, lat] = under(this.pose); km = this.pose.heightKm; } else {
+      const c = this.map.getCenter?.(), z = this.map.getZoom?.();
+      if (!c || z == null) return undefined;
+      lon = c.lng; lat = c.lat; km = (1.5 * this.map.getContainer().clientHeight * 40_000 * Math.cos(lat * RAD)) / (512 * 2 ** z);
+    }
+    return { lon, lat, deg: Math.min(80, Math.max(18, Math.acos(EARTH_KM / (EARTH_KM + km)) / RAD + 4)) };
   }
   private askClose(): void { this.due = true; const [lon, lat] = this.frameAtLonLat; this.o.worker.postMessage({ type: "close", atMs: this.now(), frame: this.frame!, lon, lat, n: this.budget.close }); }
 
@@ -171,8 +182,8 @@ export class CloudView implements CustomLayerInterface {
       case "rain": if (m.which === "rainNear" && !this.frame) return; this.times.rainMs = m.atMs; this.times.rainLevels = m.levels; delete this.times.failed.rain; this.said(); break;
       default: break;
     }
-    const key = m.type === "face" ? `${m.which}${m.face}` : m.type === "rain" ? m.which : m.type;
-    this.inbox = this.inbox.filter((x) => (x.type === "face" ? `${x.which}${x.face}` : x.type === "rain" ? x.which : x.type) !== key);
+    const name = (x: Told): string => (x.type === "face" ? `${x.which}${x.face},${x.n}` : x.type === "rain" ? x.which : x.type), key = name(m);
+    this.inbox = this.inbox.filter((x) => name(x) !== key);
     this.inbox.push(m);
     this.map.triggerRepaint();
   }

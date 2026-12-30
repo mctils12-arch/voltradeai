@@ -94,6 +94,7 @@ uniform float u_dense;    // seen from close by, a cloud is as solid as from bel
 uniform float u_rim;      // how much darker cloud is at the Earth's edge
 uniform float u_reach;    // the horizon, km: cloud there melts into the air
 uniform samplerCube u_world; // top, density, base, low cloud underneath
+uniform float u_rough;      // halves the world's picture is still short of its full size
 uniform samplerCube u_low;   // where low cloud starts, the ground, the freezing height
 uniform sampler2D u_close;   // the same as u_world, 2 km dots
 uniform sampler2D u_sure;    // how sure a base is there
@@ -113,7 +114,7 @@ const float TOP = ${TOP_KM.toFixed(3)}, TAU = ${TAU_MAX.toFixed(1)};
 
 // the column over a spot: top, density, base (km), low cloud underneath
 vec4 column(vec3 d, float blur) {
-  vec4 w = textureLod(u_world, d, blur);
+  vec4 w = textureLod(u_world, d, max(0.0, blur - u_rough));
   vec3 q = onSquare(u_closeAt, d);
   if (q.z > 0.0) w = mix(w, textureLod(u_close, q.xy, blur), q.z);
   return w * vec4(TOP, TAU, TOP, 1.0);
