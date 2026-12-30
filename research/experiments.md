@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, on a phone, 18:30 ET: "it doesn't look like it's flat ... like had a 90-degree angle to the earth", "the dot should chase the terrain ... it's painting almost like a shadow") [PRODUCT] — THE GROUND SPOT IS PAINTED ON THE GROUND (client/src/lib/orbital/{groundDotLayer,groundMark}.ts) (v1.0.2005)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE.
+BEFORE: since 2026-12-28 the mark under a followed satellite faced the reader. From straight above that is the same as lying flat; at any tilt it stood up on the ground like a sign.
+NOW: shade, ring and dot lie on the ground and move over it with the satellite. With 3D ground on they bend over the mountains: the height is asked at 17 places, five times a second, and eased. At a slant the mark is drawn wider (up to 3 times), so its short side stays about 8 px or more, and no line gets thinner than 1.5 screen px; that is what the flat 5 px dot of July lacked. The part behind the edge of the Earth is left out.
+KEPT: every point is worked out from this frame's own position and matrix, so the mark cannot lag (v1.0.1979); the dashed line stands in its middle; no map source, no worker; off costs nothing.
+COST, whole page at 384x824, 3D ground on: 0.13 ms a frame in place of 0.03 while the mark is on, and the height questions 0.01 ms a frame as before. The map's own frame is unchanged (2.5 ms on the bench).
+TESTED: as flat as the ground itself from 0 to 78 degrees at five zooms and two bearings, no step while tilting, on a slope, at the poles, the date line and the Earth's edge. Looked at in 21 pictures made with the page's own numbers and shader on a software chip, phone and computer size, plains and mountains; the ground in them is drawn from elevation, not the site's photo.
+NOT CHECKED YET: a real phone.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions", then "then what about mars") [PRODUCT] — THE ROVERS AND LANDERS STAND ON MARS IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/marsCraft.ts new, moonCraft.ts, moonLanders.ts, marsGlobe.ts, globeKit.ts, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, spaceCards.ts, scripts/models/{marslanders.mjs,blend2glb.py} new, nasa.mjs, nasa.json, client/public/models/{nasa_*,mars_*}.vtm) (v1.0.1993)
 - **What stands there.** 12 craft at 12 sites. NASA's own models (NASA 3D Resources, public domain): Perseverance, Curiosity, Ingenuity, InSight, Viking 1 and 2, Spirit and Opportunity. Ours, from published sizes and mission photos: Phoenix, Pathfinder with Sojourner on it, Zhurong, Beagle 2. Sources are in MODELS.json. Inspect and Orbit go beside them.
 - **What the card says is not known.** Zhurong's and Sojourner's last places are not published, so each is shown where it landed. Pathfinder's direction is worked out by us; Spirit, Opportunity, Zhurong and Beagle 2 face some way because no source says which. Perseverance, Curiosity and Ingenuity face as NASA's own position data has them.
