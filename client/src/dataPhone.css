@@ -1,0 +1,125 @@
+/* THE DATA PAGES ON A PHONE (owner 2026-12-29: "building out the whole website's phone UI"; "any phone in general").
+   All of them share one shell (.vt-filings-page), so this is their one phone design, in the manner of the stock page:
+   flat, plain type at a readable size, hairlines in place of boxes, one row name and quiet pairs under it. The page is
+   one scroll with the way back always in reach. Upright phones only; from 640 px up nothing here applies. */
+@media (max-width: 639px) {
+  .vt-filings-page {
+    --dp-line: rgba(140, 170, 210, 0.13); --dp-quiet: #8c9fb8;
+    overflow: hidden auto; padding: 0 20px 28px; font-family: var(--font-body); font-size: 15px; line-height: 1.5; letter-spacing: 0; color: var(--text-secondary);
+  }
+  .vt-filings-page > *, .vt-filings-page > .vt-filings-tablewrap { flex: none; }
+
+  /* the way back stays at the top while the page scrolls; the title and what the page is scroll with it */
+  .vt-filings-page > .vt-filings-head { display: contents; }
+  .vt-filings-page > .vt-filings-head > .vt-icon-btn {
+    position: sticky; top: 0; z-index: 4; flex: none; order: -3; width: 44px; height: 44px; margin-left: -13px; background: var(--bg-primary); border-color: transparent;
+  }
+  .vt-filings-page > .vt-filings-head > .vt-icon-btn:first-child::before { content: ""; position: absolute; inset: 0 -100vw 0 -20px; background: var(--bg-primary); pointer-events: none; z-index: -1; }
+  .vt-filings-page > .vt-filings-head > .vt-icon-btn:not(:first-child) { order: -2; align-self: flex-end; margin: -44px -13px 0 0; }
+  .vt-filings-page > .vt-filings-head > svg { display: none; }
+  .vt-filings-page > .vt-filings-head > div { order: -1; padding: 2px 0 18px; }
+  .vt-filings-page .vt-filings-title { font-size: 24px; line-height: 1.22; font-weight: 500; letter-spacing: -0.02em; color: var(--text-primary); text-wrap: balance; margin-bottom: 8px; }
+  .vt-filings-page :is(.vt-filings-sub, .vt-filings-count, .vt-filings-older, .vt-quality-section-sub) { font-family: inherit; font-size: 14px; line-height: 1.5; color: var(--dp-quiet); }
+  .vt-filings-page .vt-filings-sub a svg { display: inline; vertical-align: -1px; margin-left: 2px; }
+  .vt-filings-page .vt-filings-state { padding: 28px 0; font-size: 15px; text-align: left; color: var(--dp-quiet); }
+
+  /* what scrolled inside the page is part of the page */
+  .vt-filings-page :is(.vt-shortvol-body, .vt-streams-body, .vt-graph-body, .vt-filings-tablewrap, .vt-earnings-listwrap) { overflow: visible; padding: 0; flex: none; }
+  .vt-filings-page .vt-shortvol-body { gap: 18px; }
+  .vt-filings-page .vt-streams-body { gap: 26px; }
+
+  /* a long note shows its first lines; a tap opens it (lib/noteFold.ts) */
+  .vt-filings-page :is(.vt-shortvol-body, .vt-streams-body) > .vt-filings-sub:not([data-open]) { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+
+  /* choices: plain words, the picked one underlined by the accent; a field is a line to write on */
+  .vt-filings-page .vt-filings-filters { padding: 0; gap: 4px 22px; }
+  .vt-filings-page .vt-filings-filter { display: inline-flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; padding: 0; min-width: 44px; border: 0; border-radius: 0; background: none; font-size: 15px; color: var(--dp-quiet); box-shadow: none; }
+  .vt-filings-page .vt-filings-filter.active { color: var(--text-primary); box-shadow: inset 0 -2px 0 var(--accent); }
+  .vt-filings-page .vt-filings-older { padding: 10px 0; border-color: var(--dp-line); }
+  .vt-filings-page .vt-filings-older .vt-filings-filter { padding: 0; color: var(--accent); }
+  .vt-filings-page .vt-filings-openfull { background: none; border: 0; border-top: 1px solid var(--dp-line); border-radius: 0; font-size: 15px; text-align: left; }
+  .vt-filings-page :is(input[type="text"], input[type="search"], input:not([type]), select) {
+    min-height: 44px; padding: 0 2px !important; border: 0 !important; border-bottom: 1px solid rgba(140, 170, 210, 0.28) !important; border-radius: 0 !important; background: transparent !important; font-family: inherit; font-size: 16px !important; color: var(--text-primary);
+  }
+  .vt-filings-page :is(input, select):focus { border-bottom-color: var(--accent) !important; outline: none; }
+  .vt-filings-page select option { background: var(--bg-secondary); }
+  .vt-filings-page .vt-earnings-search { width: auto; min-width: 0; flex: 1 1 0; }
+  .vt-filings-page .vt-filings-filters .vt-earnings-search { flex-basis: 100%; }
+  .vt-filings-page input, .vt-filings-page input::placeholder { text-overflow: ellipsis; }
+  .vt-filings-page .vt-filings-filters:has(> .vt-earnings-search:first-child + :is(button, .vt-filings-count):last-child) { flex-wrap: nowrap; }
+  .vt-filings-page .vt-filings-filters > .vt-earnings-search:has(+ :is(button, .vt-filings-count):last-child) { flex-basis: 0; }
+  .vt-filings-page form button[type="submit"].vt-filings-filter { color: var(--accent); }
+  .vt-filings-page label:has(> :is(select, input[type="search"])) { display: flex; align-items: center; justify-content: space-between; gap: 16px; width: 100%; font-size: 14px; color: var(--dp-quiet); }
+  .vt-filings-page label > :is(select, input[type="search"]) { flex: 0 1 60%; min-width: 0; }
+
+  /* a row: what it is, then its facts, name left and value right */
+  .vt-filings-page .vt-filings-table { font-size: 15px; }
+  .vt-filings-page .vt-filings-table tr { padding: 14px 0 12px; border-color: var(--dp-line); }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td { padding: 3px 0; gap: 18px; font-family: inherit; font-variant-numeric: tabular-nums; color: var(--text-primary); text-align: right; align-items: baseline; }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td::before { font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--dp-quiet); padding: 0; text-align: left; flex: 0 0 auto; max-width: 52%; white-space: normal; overflow-wrap: normal; word-break: normal; }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td:last-child:not([data-l=""])::before { content: attr(data-l); }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td > * { min-width: 0; }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td .vt-filings-ticker { font-family: inherit; font-weight: 500; }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td:first-child:not([colspan], [data-l*="ate"], [data-l="Seen"], [data-l="Filed"], [data-l="Period"], [data-l="Week"], [data-l="Event time"], [data-l="Rank"], [data-l="Observed"]) {
+    justify-content: flex-start; flex-wrap: wrap; gap: 0 10px; text-align: left; font-size: 17px; font-weight: 500; line-height: 1.35; margin-bottom: 4px; padding-top: 0; text-wrap: balance; overflow-wrap: anywhere;
+  }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td:first-child:not([colspan], [data-l*="ate"], [data-l="Seen"], [data-l="Filed"], [data-l="Period"], [data-l="Week"], [data-l="Event time"], [data-l="Rank"], [data-l="Observed"])::before { content: none; }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td:first-child > :not(.vt-filings-ticker) { font-weight: 400; }
+  /* a name with its reason: the reason takes the whole width under it, not a column beside it */
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td:has(> .vt-filings-sub) { flex-wrap: wrap; row-gap: 2px; }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td > .vt-filings-sub { flex: 0 0 100%; max-width: none !important; text-align: right; font-weight: 400; }
+  .vt-filings-page .vt-filings-table tr:not(.vt-f4-row) > td:first-child > .vt-filings-sub { text-align: left; }
+  .vt-filings-page .vt-filings-table tr.vt-filings-dayrow { padding: 0; top: 44px; background: var(--bg-primary); }
+  .vt-filings-page .vt-filings-table .vt-filings-dayrow th { padding: 12px 0 8px; background: var(--bg-primary); font-family: inherit; font-size: 14px; letter-spacing: 0; text-transform: none; }
+  .vt-filings-page .vt-filings-table .vt-filings-daybtn { padding: 12px 0 8px; }
+
+  .vt-filings-page .vt-filings-table tr[style] { margin: 0 -10px; padding-inline: 10px; }
+  .vt-filings-page .vt-f4-row td { font-family: inherit; font-size: 15px; font-variant-numeric: tabular-nums; }
+  .vt-filings-page .vt-f4-row .vt-filings-ticker { font-family: inherit; font-size: 17px; font-weight: 500; }
+  .vt-filings-page .vt-f4-row :is(.vt-filings-issuername, .vt-filings-role) { font-size: 13.5px; letter-spacing: 0; text-transform: none; color: var(--dp-quiet); }
+  .vt-filings-page .vt-f4-row .vt-filings-kindtag { font-size: 13.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+
+  /* the figure a page leads with, and its tiles: numbers on the page, a hairline between */
+  .vt-filings-page .vt-shortvol-snapshot { display: block; padding: 0 0 18px; border: 0; border-bottom: 1px solid var(--dp-line); border-radius: 0; background: none; }
+  .vt-filings-page .vt-shortvol-snapshot > * + * { margin-top: 18px; }
+  .vt-filings-page :is(.vt-shortvol-statlabel, .vt-gridstress-tile-label, .vt-quality-tile-label, .vt-rail-tile-l) { margin: 0; font-size: 14px; letter-spacing: 0; text-transform: none; color: var(--dp-quiet); }
+  .vt-filings-page .vt-shortvol-statval { font-family: inherit; font-size: 40px; line-height: 1.15; font-weight: 400; letter-spacing: -0.03em; font-variant-numeric: tabular-nums; }
+  .vt-filings-page .vt-shortvol-spark { width: 100%; height: auto; }
+  .vt-filings-page :is(.vt-shortvol-trendnote, .vt-gridstress-tile-sub, .vt-quality-tile-pct, .vt-hist-note, .vt-hist-foot, .vt-hist-last, .vt-cropcond-note, .vt-cropcond-commodity-gpe, .vt-pua-alert-meta) { font-family: inherit; font-size: 13px; line-height: 1.45; color: var(--dp-quiet); }
+  .vt-filings-page :is(.vt-gridstress-grid, .vt-quality-grid, .vt-rail-tiles) { grid-template-columns: 1fr 1fr; gap: 0 24px; }
+  .vt-filings-page :is(.vt-gridstress-tile, .vt-quality-tile, .vt-rail-tile) { padding: 14px 0; border: 0; border-top: 1px solid var(--dp-line); border-radius: 0; background: none; }
+  .vt-filings-page :is(.vt-gridstress-tile-value, .vt-quality-tile-value, .vt-rail-tile-v) { font-family: inherit; font-size: 24px; font-weight: 400; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; margin: 2px 0 4px; }
+  .vt-filings-page .vt-gridstress-composite { padding: 14px 0; border: 0; border-top: 1px solid var(--dp-line); border-bottom: 1px solid var(--dp-line); border-radius: 0; background: none; }
+  .vt-filings-page .vt-gridstress-composite-label { font-size: 15px; }
+  .vt-filings-page .vt-gridstress-composite-value { font-family: inherit; font-size: 17px; font-weight: 500; }
+
+  /* sections, charts and cards: a heading, space and a hairline */
+  .vt-filings-page :is(.vt-quality-section-head, .vt-hist-heading) { font-size: 19px; line-height: 1.3; font-weight: 500; letter-spacing: -0.015em; color: var(--text-primary); }
+  .vt-filings-page .vt-quality-section { gap: 12px; }
+  .vt-filings-page .vt-hist-grid { grid-template-columns: 1fr; gap: 0; }
+  .vt-filings-page :is(.vt-hist, .vt-cropcond-commodity, .vt-quality-check, .vt-streams-card, .vt-pua-alert, .vt-ladder-row, .vt-sigprod-card, .vt-graph-center, .vt-earnings-card) { padding: 18px 0; border: 0; border-top: 1px solid var(--dp-line); border-radius: 0; background: none; box-shadow: none; }
+  .vt-filings-page :is(.vt-hist-title, .vt-cropcond-commodity-name, .vt-quality-check-name, .vt-pua-alert-name, .vt-ladder-row-name, .vt-streams-name, .vt-sigprod-name, .vt-job-name, .vt-earnings-company) { font-family: inherit; font-size: 17px; font-weight: 500; line-height: 1.35; }
+  .vt-filings-page .vt-hist-svg { height: 96px; }
+  .vt-filings-page .vt-cropcond-body, .vt-filings-page .vt-streams-list, .vt-filings-page .vt-ladder-list, .vt-filings-page .vt-streams-feeds, .vt-filings-page .vt-sigprod-grid, .vt-filings-page .vt-earnings-list { gap: 0; }
+  .vt-filings-page :is(.vt-cropcond-legend-item, .vt-cropcond-legend-val) { font-family: inherit; font-size: 13.5px; }
+  .vt-filings-page :is(.vt-quality-check-lines, .vt-ladder-row-note, .vt-streams-detail, .vt-sigprod-text, .vt-job-cause, .vt-earnings-text) { font-size: 15px; line-height: 1.5; }
+  .vt-filings-page :is(.vt-streams-meta, .vt-streams-attr, .vt-streams-age, .vt-job-meta, .vt-ladder-row-foot, .vt-ladder-row-src, .vt-sigprod-research, .vt-sigprod-age, .vt-earnings-date) { font-family: inherit; font-size: 13.5px; color: var(--dp-quiet); }
+  .vt-filings-page .vt-streams-cardhead { min-height: 44px; }
+  .vt-filings-page .vt-job { padding: 14px 0; border-color: var(--dp-line); }
+  .vt-filings-page :is(.vt-quality-kind-row, .vt-ladder-funnel-label, .vt-ladder-funnel-count) { font-family: inherit; font-size: 14px; }
+  .vt-filings-page .vt-ladder-cat-chips { gap: 4px 20px; }
+  .vt-filings-page .vt-ladder-cat-chip { padding: 0; border: 0; border-radius: 0; background: none; font-family: inherit; font-size: 15px; color: var(--dp-quiet); min-height: 44px; }
+  .vt-filings-page .vt-ladder-cat-chip-on { color: var(--text-primary); box-shadow: inset 0 -2px 0 var(--accent); }
+  /* a state is a word in its colour */
+  .vt-filings-page :is(.vt-streams-chip, .vt-ladder-badge, .vt-sigprod-chip, .vt-earnings-itemtag) { padding: 0; border: 0; background: none; font-family: inherit; font-size: 13.5px; font-weight: 500; letter-spacing: 0; text-transform: none; }
+  .vt-filings-page :is(.vt-gridstress-banner, .vt-sigprod-banner) { padding: 0 0 18px; border: 0; border-radius: 0; background: none; font-size: 15px; line-height: 1.5; color: var(--text-secondary); }
+  .vt-filings-page .vt-sigprod-label { font-size: 13.5px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--dp-quiet); }
+  .vt-filings-page .vt-sigprod-live { padding: 0; border: 0; background: none; font-family: inherit; font-size: 15px; }
+  .vt-filings-page .vt-earnings-actions { gap: 4px 22px; }
+  .vt-filings-page :is(.vt-earnings-linkbtn, .vt-earnings-expandbtn) { min-height: 44px; padding: 0; border: 0; background: none; font-family: inherit; font-size: 15px; }
+  .vt-filings-page .vt-filings-count { white-space: nowrap; }
+  .vt-filings-page .vt-graph-counts { padding: 0 0 14px; gap: 6px 20px; border: 0; border-bottom: 1px solid var(--dp-line); border-radius: 0; background: none; font-family: inherit; font-size: 15px; }
+  .vt-filings-page .vt-graph-conn-row { padding: 12px 0; border: 0; border-top: 1px solid var(--dp-line); border-radius: 0; background: none; }
+  .vt-filings-page .vt-graph-conn-label { font-size: 16px; font-weight: 500; }
+  .vt-filings-page :is(.vt-graph-conn-rel, .vt-graph-conn-meta) { font-family: inherit; font-size: 13.5px; }
+}
