@@ -33,6 +33,9 @@
 // GLOBE ONLY: in the flat map these latitudes are off the map. The cap fades
 // with MapLibre's own globeness so the globe→flat morph never pops.
 //
+// The sea around the poles takes the same blue as the photo's (lib/seaTone.ts):
+// the edge row and the baked "map" picture are in Esri's own colours.
+//
 // Projection: unit-sphere positions on the CPU in MapLibre's globe frame
 // (x = sin(lon)·cos(lat), y = sin(lat), z = cos(lon)·cos(lat)), times the
 // layer's main matrix; far-side clipping uses MapLibre's own clipping-plane
@@ -42,6 +45,7 @@
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { beginProgram, takeProgram } from "./models/programCache";
 import { customLayerTransition } from "./glElev";
+import { SEA_GLSL, seaTone, seaUniforms, setSea } from "./seaTone";
 import { polarUv, POLAR_IMAGE_HALF_M, type Pole } from "../../../shared/polarStereo";
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -65,6 +69,8 @@ export function polarImageryNote(info: Partial<Record<Pole, PolarImageInfo>>, ni
   return " · Poles above 85°: NASA Blue Marble shaded relief (cloud-free monthly mosaic, polar projection), colour-matched to this imagery at the 85° edge.";
 }
 export type Rgb = [number, number, number];
+/** NASA's sea is matched to Esri's colours by channel, not depth by depth: it lies wider around the scale. */
+const POLAR_SEA_REACH = [30, 70] as const;
 
 /** mercator's latitude limit — where real imagery ends */
 export const MERC_MAX_LAT = 85.05112878;
@@ -245,9 +251,11 @@ in vec4 v_color;
 in vec2 v_uv;
 in float v_texAlpha;
 out vec4 o;
+uniform float u_sea;${SEA_GLSL}
 void main() {
   if (u_hasTex > 0.5) {
-    o = vec4(texture(u_tex, v_uv).rgb, v_texAlpha * u_alpha);
+    vec3 c = texture(u_tex, v_uv).rgb;
+    o = vec4(u_sea > 0.5 ? seaTone(c, c, c) : c, v_texAlpha * u_alpha);
   } else {
     o = vec4(v_color.rgb, v_color.a * u_alpha);
   }
@@ -270,6 +278,10 @@ export class PoleCapLayer implements CustomLayerInterface {
   private uAlpha: WebGLUniformLocation | null = null;
   private uHasTex: WebGLUniformLocation | null = null;
   private uTex: WebGLUniformLocation | null = null;
+  private uSea: WebGLUniformLocation | null = null;
+  private sea: ReturnType<typeof seaUniforms> | null = null;
+  /** poles whose picture is in Esri's colours */
+  private esri: Record<Pole, boolean> = { north: false, south: false };
   private aUv = -1;
   private aTexAlpha = -1;
   /** per-pole baked image: the bitmap waiting for upload, and its GL texture */
@@ -293,16 +305,19 @@ export class PoleCapLayer implements CustomLayerInterface {
 
   /** the imagery's edge rows (from sampleEdgeRows); null keeps the dark cap */
   setEdgeRows(rows: { north: Rgb[]; south: Rgb[] } | null): void {
-    this.sampled = rows;
+    const toned = (row: Rgb[]) => row.map((c) => [...seaTone(c, 0)] as Rgb);
+    this.sampled = rows && { north: toned(rows.north), south: toned(rows.south) };
     this.rebuild();
   }
 
   /**
    * The baked polar image for one pole (server/polarImagery.ts), or null to
    * fall back to the edge-colour cap. Uploaded on the next frame (one
-   * texture upload per pole, never per frame).
+   * texture upload per pole, never per frame). `esri`: it is matched to
+   * Esri's colours, so its sea takes the tone the photo's sea is shown in.
    */
-  setImage(pole: Pole, image: ImageBitmap | null): void {
+  setImage(pole: Pole, image: ImageBitmap | null, esri = false): void {
+    this.esri[pole] = esri;
     const old = this.images[pole];
     if (old && old !== image) old.close?.();
     this.images[pole] = image;
@@ -447,6 +462,7 @@ export class PoleCapLayer implements CustomLayerInterface {
       gl.disable(gl.DEPTH_TEST);
       gl.activeTexture(gl.TEXTURE0);
       gl.uniform1i(this.uTex, 0);
+      if (this.sea) setSea(gl, this.sea, 0, POLAR_SEA_REACH);
       // one draw per pole: each cap samples its own baked image (or falls back)
       const parts: Array<[Pole, number, number]> = [
         ["north", 0, this.northCount],
@@ -455,6 +471,7 @@ export class PoleCapLayer implements CustomLayerInterface {
       for (const [pole, first, count] of parts) {
         const tex = this.dark ? null : this.textures[pole];
         gl.uniform1f(this.uHasTex, tex ? 1 : 0);
+        gl.uniform1f(this.uSea, this.esri[pole] ? 1 : 0);
         gl.bindTexture(gl.TEXTURE_2D, tex);
         gl.drawElements(gl.TRIANGLES, count, gl.UNSIGNED_SHORT, first * 2);
       }
@@ -512,6 +529,8 @@ export class PoleCapLayer implements CustomLayerInterface {
     this.uAlpha = gl.getUniformLocation(p, "u_alpha");
     this.uHasTex = gl.getUniformLocation(p, "u_hasTex");
     this.uTex = gl.getUniformLocation(p, "u_tex");
+    this.uSea = gl.getUniformLocation(p, "u_sea");
+    this.sea = seaUniforms(gl, p);
     this.aUv = gl.getAttribLocation(p, "a_uv");
     this.aTexAlpha = gl.getAttribLocation(p, "a_texAlpha");
   }

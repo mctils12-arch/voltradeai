@@ -7,7 +7,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 
 import type { PhotoManagerLike, TileIDLike } from "./groundFill.ts";
-import { createMatcher, CURVE, installPhotoTone, toneCurve, type TonedTile } from "./photoTone.ts";
+import { createMatcher, CURVE, installPhotoTone, toneCurve, tonePinned, type TonedTile } from "./photoTone.ts";
 
 const ML = join(dirname(createRequire(import.meta.url).resolve("maplibre-gl/package.json")), "src");
 const ml = (p: string) => readFileSync(join(ML, p), "utf8");
@@ -86,6 +86,35 @@ test("a tile given up while it waits is not drawn into: its picture is somebody 
   assert.equal(w.t.state, "unloaded");
 });
 
+test("the painted sea is toned as a tile arrives, before anyone takes a tone from it, and what is kept goes with the tile", async () => {
+  const log: string[] = [], tiles = new Map<string, TonedTile>();
+  const source = { minzoom: 0, loadTile: async () => {}, unloadTile: async (t: TonedTile) => { log.push(`unload ${t.tileID.key}`); } };
+  const match = Object.assign((t: TonedTile, up: TonedTile) => { log.push(`${t.tileID.key} from ${up.tileID.key}`); return true; },
+    { sea: (t: TonedTile) => { log.push(`sea ${t.tileID.key}`); return true; }, drop: (t: TonedTile) => { log.push(`drop ${t.tileID.key}`); } });
+  const undo = installPhotoTone({ _source: source, getTile: (i: TileIDLike) => tiles.get(i.key) } as unknown as PhotoManagerLike, match)!;
+  const add = async (z: number, x: number, y: number, ok = true) => { const t: TonedTile = { tileID: id(z, x, y), hasData: () => ok }; tiles.set(t.tileID.key, t); await (source.loadTile as (t: TonedTile) => Promise<void>)(t); return t; };
+  const nine = await add(9, 1, 2); await add(12, 8, 16); await add(7, 0, 0, false);
+  assert.deepEqual(log, ["sea 9/1/2", "sea 12/8/16", "12/8/16 from 9/1/2"], "a tile without a picture is left alone");
+  await source.unloadTile(nine);
+  assert.deepEqual(log.slice(-2), ["drop 9/1/2", "unload 9/1/2"]);
+  undo(); log.length = 0; await source.unloadTile(nine);
+  assert.deepEqual(log, ["unload 9/1/2"]);
+});
+
+test("the copy under the photo gets the same tone, also after a new style", async () => {
+  let asked = 0, load: (() => void) | undefined; const seen: string[] = [];
+  const mk = () => ({ _source: { minzoom: 0, loadTile: async () => {} } });
+  const map = { style: { tileManagers: {} as Record<string, ReturnType<typeof mk>> }, on: (_e: string, f: () => void) => { load = f; } };
+  tonePinned(map, "imagery-pin", () => { asked++; return Object.assign(() => true, { sea: (t: TonedTile) => { seen.push(t.tileID.key); return true; } }); });
+  assert.equal(asked, 0, "no such source yet");
+  for (const n of [1, 2]) {
+    map.style.tileManagers["imagery-pin"] = mk(); load!(); load!();
+    assert.equal(asked, n, "once for each");
+    await (map.style.tileManagers["imagery-pin"]._source.loadTile as (t: unknown) => Promise<void>)({ tileID: id(5, n, 0), hasData: () => true });
+  }
+  assert.deepEqual(seen, ["5/1/0", "5/2/0"]);
+});
+
 test("undo gives the source its own functions back", () => {
   const r = rig();
   const patched = r.source.loadTile;
@@ -97,7 +126,7 @@ test("undo gives the source its own functions back", () => {
 
 test("the draw: reads the same ground in both tiles, and leaves no state behind", () => {
   const calls: [string, unknown[]][] = [];
-  const gl = new Proxy({} as Record<string, unknown>, { get: (_t, k: string) => /^[A-Z0-9_]+$/.test(k) ? k : (...a: unknown[]) => { calls.push([k, a]); return k === "isContextLost" ? false : k === "getProgramParameter" ? true : k === "getUniformLocation" ? a[1] : {}; } });
+  const gl = new Proxy({} as Record<string, unknown>, { get: (_t, k: string) => /^[A-Z0-9_]+$/.test(k) ? k : (...a: unknown[]) => { calls.push([k, a]); return k === "isContextLost" ? false : k === "getProgramParameter" ? true : k === "getUniformLocation" ? a[1] : k === "checkFramebufferStatus" ? "FRAMEBUFFER_COMPLETE" : {}; } });
   gl.TEXTURE0; let dirty = 0;
   const match = createMatcher({ gl: gl as unknown as WebGL2RenderingContext, setDirty: () => { dirty++; } })!;
   const tex = () => ({ texture: {} as WebGLTexture, size: [256, 256] as [number, number] });
@@ -109,6 +138,17 @@ test("the draw: reads the same ground in both tiles, and leaves no state behind"
   assert.deepEqual(last("bindFramebuffer"), ["FRAMEBUFFER", null]);
   assert.equal(calls.at(-1)![0], "bindFramebuffer"); assert.equal(dirty, 1);
   assert.equal(match(t(14, 35, 66, null), t(12, 8, 16)), false, "no picture");
+  // the sea: level 9 keeps a copy of itself first, and level 12 reads that copy, two halvings smaller
+  const nine = t(9, 1, 2); calls.length = 0;
+  assert.equal(match.sea!(nine), true);
+  assert.ok(calls.findIndex((c) => c[0] === "copyTexSubImage2D" && c[1][6] === 64) < calls.findIndex((c) => c[0] === "drawArrays"), "copied before it is drawn over");
+  assert.equal(match(t(12, 8, 16), nine), true);
+  assert.deepEqual(last("uniform1f"), ["lod", 1]);
+  calls.length = 0; match.drop!(nine); match.drop!(nine);
+  assert.deepEqual(calls.map((c) => c[0]), ["deleteTexture"]);
+  assert.equal(match(t(12, 8, 16), nine), true);
+  assert.deepEqual(last("uniform1f"), ["lod", 3]);
+  assert.equal(match.sea!(t(12, 8, 16)), false, "from level 12 on it is real photo");
   assert.equal(match(t(12, 8, 16), t(12, 8, 16)), false, "not coarser");
   assert.equal(createMatcher(null), null);
 });

@@ -3,6 +3,20 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (seen on the owner's screen, 20:40 ET: a hard straight line across the sea off the US East Coast) [REPAIR] — THE SEA HAS ONE BLUE FROM FAR TO NEAR (client/src/lib/seaTone.ts new, photoTone.ts, poleCapLayer.ts, pages/datamap.tsx) (v1.0.2025)
+TERRITORY: T-CLIENT, page only. Not a trading change: no backtest.
+- **Before.** In a tilted view a straight line crossed the open sea, the water below it a quarter darker, ending at the coast. Every coast had it, between zoom 5 and 9.
+- **Cause.** Esri paints the open sea into its satellite photo and paints it darker at each level from 6 to 11. Green at one place off South Carolina: 116, 88, 66, 45, 36, 30. A tilted map takes near ground from a finer level than far ground, so two blues met at the edge of a row of tiles (32 N is an edge of levels 5, 6 and 7). Land is alike in all of them. Not the ocean basemap (it was off), not the clouds, nothing over the planes.
+- **After.** The painted sea of every level up to 9 is shown on one scale of blues, about what zoom 6 to 7 looked like; levels 10 and 11 lead over to the photo's own dark water. **Seen from far out the sea is therefore darker than before.** The other way round, near water made as light as far water, was tried first: it left a hard edge against the real photo of level 12 on.
+- **Left alone.** Lakes, bays, reefs, coasts, land and ice: they are off the painted scale (it is within 2 of 255 on six seas). The copy under the photo and the sea around the poles take the same tone. Land from level 12 on still takes its tone from level 9 as Esri sent it (a quarter-size copy is kept, 22 KB a tile, freed with the tile).
+- **Measured on real tiles, same place in two levels, average step of 255:** 6 to 7: 19 to 1.9 (Mediterranean), 22 to 1.0 (North Sea); 7 to 8: 17 to 1.7; 8 to 9: 14 to 1.7; 9 to 10: 8 to 5; 10 to 11: 4 to 7; 11 to 12: 6 to 7.
+- **Cost.** One small draw when a photo tile arrives, nothing per frame. 32 calls and 0.003 ms of our own code a tile; drawn in software 1.2 ms a tile, where handing the photo over takes 0.7. No extra download, no wait for another tile.
+- **How it was checked.** The view was rebuilt from 28 pictures of the real photo (seven regions, levels 3 to 13): the line stands where the owner saw it, and is gone after. The draw itself ran on a software graphics chip and agrees with the tested function within 1 of 255. Zoom 3 to 10, flat and tilted, computer and phone shape; US East Coast, Bahamas, Italy, Greece, Japan, North Sea, Great Lakes.
+- **Not checked yet:** a real graphics chip and phone, and how the poles join.
+- TESTS: seaTone.test.ts (new), photoTone.test.ts.
+STARVED: no.
+ROLLBACK: revert; or let `match.sea` in photoTone.ts return false.
+
 ## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.1997)
 - A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
 - New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.
