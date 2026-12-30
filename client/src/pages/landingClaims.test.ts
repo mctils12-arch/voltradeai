@@ -82,6 +82,17 @@ test("signed-out buttons and signed-in buttons are both there, and landing.tsx s
   assert.match(landing, /dataset\.account = "in"/);
 });
 
+test("log in is there for a visitor, top and middle; signed in, the page names the account and offers a way out (owner, 2026-12-29)", () => {
+  const css = read("_landing_styles.css.txt");
+  assert.equal((body.match(/<a href="\/login" data-route="\/login"[^>]*data-when="out">Log in<\/a>/g) ?? []).length, 2);
+  assert.match(css, /\.vt-landing-root nav \{ position: fixed/, "the bar with Log in stays while the page scrolls");
+  // hidden only once the server has said who is signed in: the out buttons are never hidden by default or by width
+  assert.ok(![...css.matchAll(/([^{}]*)\{([^{}]*)\}/g)].some(([, sel, rule]) => /data-when="out"/.test(sel) && /display: none/.test(rule) && !/data-account="in"/.test(sel)));
+  assert.ok(body.includes('id="me-email"') && body.includes('id="me-out"') && body.includes('id="me-letter"'));
+  assert.match(landing, /textContent = text/, "the address is put in as text, never as markup");
+  assert.match(landing, /"\/api\/auth\/logout", \{ method: "POST"/);
+});
+
 test("the page reads only what the server leaves open (server/accountGate.ts)", async () => {
   const { needsAccount } = await import("../../../server/accountGate");
   const urls = [...landing.matchAll(/["'`](\/api\/[^"'`?]*)/g)].map((m) => m[1]);

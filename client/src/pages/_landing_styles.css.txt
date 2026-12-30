@@ -139,6 +139,13 @@
 .vt-landing-root [data-when="in"] { display: none; }
 .vt-landing-root[data-account="in"] [data-when="in"] { display: inline-flex; }
 .vt-landing-root[data-account="in"] [data-when="out"] { display: none; }
+/* signed in: whose account it is, and the way out of it, so nobody looks for a missing "Log in" (owner, 2026-12-29) */
+.vt-landing-root .nav-me i { flex: none; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; margin-right: 9px; border-radius: 50%; background: rgba(77,159,255,0.18); color: var(--alpha-bright); font: 600 13px/1 var(--sans); text-transform: uppercase; }
+.vt-landing-root[data-account="in"] .hero-me { display: block; margin-top: 12px; line-height: 44px; font-size: 15px; color: var(--ink-2); }
+.vt-landing-root .hero-me span { display: inline-block; max-width: 100%; margin-right: 16px; line-height: 1.5; }
+.vt-landing-root .hero-me b { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.vt-landing-root .hero-me button { min-height: 44px; padding: 0; border: 0; background: none; color: var(--alpha-bright); font: 500 15px/1 var(--sans); cursor: pointer; text-decoration: underline; text-underline-offset: 4px; }
+.vt-landing-root .hero-me button:focus-visible { outline: 2px solid var(--alpha-bright); outline-offset: 3px; }
 /* api */
 .vt-landing-root .api-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 72px; align-items: center; }
 .vt-landing-root .api-grid .plan-list { margin-top: 0; }
@@ -215,6 +222,10 @@
   .vt-landing-root .junk-globe { width: 116%; max-width: none; margin: 0 -8%; }
   .vt-landing-root .nav-inner { padding: 0 12px 0 20px; }
   .vt-landing-root .nav-cta .btn { padding: 0 14px; }
+  /* the letter alone on a phone: the words stay for a screen reader, and the line under the headline names the account */
+  .vt-landing-root .nav-cta .nav-me { min-width: 44px; padding: 0; }
+  .vt-landing-root .nav-me i { width: 32px; height: 32px; margin: 0; font-size: 14px; }
+  .vt-landing-root .nav-me span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
   .vt-landing-root .hero-cta .btn, #data-intel .di-links .btn { flex: 1 1 100%; }
   .vt-landing-root .access-form { padding: 22px; }
   .vt-landing-root .markets .plan-list { grid-template-columns: minmax(0, 1fr); }
@@ -233,4 +244,5 @@
   .vt-landing-root .nav-inner { padding: 0 10px 0 16px; gap: 8px; }
   .vt-landing-root .nav-cta { gap: 0; }
   .vt-landing-root .nav-cta .btn { padding: 0 10px; font-size: 14px; }
+  .vt-landing-root .nav-cta .nav-me { padding: 0; }
 }
