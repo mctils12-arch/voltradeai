@@ -5,7 +5,7 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { dropShapes, EXTENT, LAST_ZOOM, LeanShapes, MARGIN, SHAPES_LAYER, SHAPES_SCHEME, shapesSource, TOLERANCE, type Shape } from "./leanShapes.ts";
+import { dropShapes, EXTENT, helperSide, LAST_ZOOM, LeanShapes, MARGIN, SHAPES_LAYER, SHAPES_SCHEME, shapesSource, TOLERANCE, type FromHelper, type Shape, type ToHelper } from "./leanShapes.ts";
 import { outlineFeatures, type CaDoc } from "./classAirspace/classAirspaceModel.ts";
 
 const require = createRequire(import.meta.url), of = (name: string, file: string) => import(pathToFileURL(join(dirname(require.resolve("maplibre-gl/package.json")), "..", name, file)).href);
@@ -82,17 +82,36 @@ test("lines, holes, words and numbers of every kind, and a shape across the 180Â
   for (let z = 0; z <= 6; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) same(hi, hl, z, x, y);
 });
 
-test("the protocol: set up once a map library, tiles by name, nothing after the shapes are gone", async () => {
-  let load: ((p: { url: string }) => Promise<{ data: Uint8Array }>) | undefined, added = 0;
-  const lib = { addProtocol: (name: string, f: typeof load) => { assert.equal(name, SHAPES_SCHEME); added++; load = f; } };
-  const one = [{ props: { i: 3 }, rings: [[[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]] }], a = shapesSource(lib, "box", new LeanShapes(one)), b = shapesSource(lib, "box", new LeanShapes(one));
-  assert.equal(added, 1); assert.notEqual(a.tiles[0], b.tiles[0], "new shapes, new addresses: no old tile is taken for a new one");
+type Load = (p: { url: string }) => Promise<{ data: Uint8Array | ArrayBuffer }>;
+const one = (i: number): Shape[] => [{ props: { i }, rings: [[[-1, -1], [1, -1], [1, 1], [-1, 1], [-1, -1]]] }];
+
+test("the protocol: set up once a map library; the page cuts until the helper is there, then the helper does; nothing after the shapes are gone", async () => {
+  let load!: Load, added = 0, started = 0;
+  const lib = { addProtocol: (name: string, f: Load) => { assert.equal(name, SHAPES_SCHEME); added++; load = f; } };
+  const said: string[] = [], port = { onmessage: null as ((e: { data: FromHelper }) => void) | null, take: null as ((m: ToHelper) => void) | null,
+    postMessage(m: ToHelper, move: ArrayBuffer[] = []) { said.push(Object.keys(m)[0]); const got = structuredClone(m, { transfer: move }); setTimeout(() => this.take!(got), 0); } };
+  const start = () => { started++; return port as unknown as Worker; };
+  const ask = async (t: string, at = "0/0/0") => { const d = (await load({ url: t.replace("{z}/{x}/{y}", at) })).data; return read(d instanceof Uint8Array ? d : new Uint8Array(d)).map((f) => f.props); };
+  const first = new LeanShapes(one(3)), a = shapesSource(lib, "box", first, start), b = shapesSource(lib, "box", first, start);
+  assert.deepEqual([added, started], [1, 1]); assert.notEqual(a.tiles[0], b.tiles[0], "new shapes, new addresses: no old tile is taken for a new one");
   assert.deepEqual([b.type, b.minzoom, b.maxzoom], ["vector", 0, LAST_ZOOM]);
-  const ask = (t: string) => load!({ url: t.replace("{z}", "0").replace("{x}", "0").replace("{y}", "0") });
-  assert.deepEqual(read((await ask(b.tiles[0])).data).map((f) => f.props), [{ i: 3 }]);
-  assert.equal((await ask(b.tiles[0].replace("/{z}/{x}/{y}", "/3/0/0"))).data.length, 0, "an empty tile");
-  dropShapes("box");
-  assert.equal((await ask(b.tiles[0])).data.length, 0);
+  assert.deepEqual(await ask(b.tiles[0]), [{ i: 3 }]); assert.deepEqual(said, [], "cut by the page: the helper has not come yet");
+  assert.deepEqual(await ask(b.tiles[0], "3/0/0"), [], "an empty tile");
+  port.take = helperSide((m, move) => { const got = structuredClone(m, { transfer: move }); setTimeout(() => port.onmessage!({ data: got }), 0); });
+  await new Promise((r) => setTimeout(r, 5));
+  assert.deepEqual(said, ["take"]); assert.equal(first.bytes, 0, "moved, not copied: the page holds none of it");
+  const [p, q] = await Promise.all([ask(b.tiles[0]), ask(b.tiles[0], "3/0/0")]);
+  assert.deepEqual([p, q], [[{ i: 3 }], []]); assert.deepEqual(said, ["take", "cut", "cut"]);
+  const c = shapesSource(lib, "box", new LeanShapes(one(4)), start);
+  assert.deepEqual(await ask(c.tiles[0]), [{ i: 4 }]);
+  dropShapes("box"); dropShapes("nobody");
+  assert.deepEqual(await ask(c.tiles[0]), []);
+  assert.deepEqual([said.slice(3), started], [["take", "cut", "drop"], 1]);
+});
+
+test("the helper gives the very bytes the page would", () => {
+  const lean = new LeanShapes(shapes), copy = LeanShapes.from(structuredClone(lean.parts()));
+  for (const [z, x, y] of [[0, 0, 0], [5, 8, 12], [9, 141, 202], [12, 1127, 1616]]) assert.equal(Buffer.compare(Buffer.from(copy.tile(z, x, y)), Buffer.from(lean.tile(z, x, y))), 0);
 });
 
 test("contract with the installed maplibre-gl: the settings its GeoJSON source cuts with", () => {

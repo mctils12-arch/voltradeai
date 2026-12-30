@@ -7,7 +7,7 @@
 // WHAT THIS DOES. The corners are kept in one block, on the map's own flat square and in steps of the finest dot of the
 // last zoom (8 bytes each, 2 cm on the ground), with one number beside each: how far it stands out, which decides from
 // which zoom on it is drawn. A map tile is cut from that block when MapLibre asks for it, over a protocol of its own, as
-// the .pmtiles layers do it.
+// the .pmtiles layers do it, and in a helper of its own (shapesWorker.ts), so a fast zoom never waits for the cutting.
 //
 // THE PICTURE IS THE SAME. The rules are those of MapLibre's own helper (@maplibre/geojson-vt with the settings of its
 // GeoJSON source): the same projection, the same simplification, the same margin around a tile, the same rounding. The
@@ -89,6 +89,10 @@ function valueBytes(v: string | number): Uint8Array {
   return b.done();
 }
 
+/** all that LeanShapes holds, to move it to the helper without a copy */
+export interface LeanParts { corners: Int32Array; weight: Float32Array; ringAt: Uint32Array; shapeAt: Uint32Array; size: Float64Array; box: Float64Array; tags: Uint32Array; tagAt: Uint32Array; names: Uint8Array[]; values: (string | number)[]; count: number; closed: boolean }
+const buffersOf = (p: LeanParts): ArrayBuffer[] => [p.corners, p.weight, p.ringAt, p.shapeAt, p.size, p.box, p.tags, p.tagAt].map((a) => a.buffer as ArrayBuffer);
+
 export class LeanShapes {
   /** corners as x, y from the middle of the flat world, in FINEST steps */
   private readonly corners: Int32Array;
@@ -154,6 +158,12 @@ export class LeanShapes {
     for (const name of names.keys()) this.names.push(TEXT.encode(name));
     this.values = [...values.keys()];
   }
+
+  parts(): LeanParts {
+    const { corners, weight, ringAt, shapeAt, size, box, tags, tagAt, names, values, count, closed } = this;
+    return { corners, weight, ringAt, shapeAt, size, box, tags, tagAt, names, values, count, closed };
+  }
+  static from(p: LeanParts): LeanShapes { return Object.assign(Object.create(LeanShapes.prototype) as LeanShapes, p); }
 
   /** bytes it holds */
   get bytes(): number { return this.corners.byteLength + this.weight.byteLength + this.ringAt.byteLength + this.shapeAt.byteLength + this.size.byteLength + this.box.byteLength + this.tags.byteLength + this.tagAt.byteLength; }
@@ -259,20 +269,63 @@ function draw(geo: Bytes, pen: Pen, len: number, closed: boolean, outer: boolean
   if (closed) geo.int((1 << 3) | 7);
 }
 
-interface ProtocolHost { addProtocol(name: string, load: (p: { url: string }) => Promise<{ data: Uint8Array }>): void }
-const held = new Map<string, LeanShapes>(), hosts = new WeakSet<object>();
-let edition = 0;
+interface ProtocolHost { addProtocol(name: string, load: (p: { url: string }, stop?: AbortController) => Promise<{ data: Uint8Array | ArrayBuffer }>): void }
+/** what the page and the helper (shapesWorker.ts) say to each other */
+export type ToHelper = { take: string; parts: LeanParts } | { drop: string } | { cut: string; id: number; z: number; x: number; y: number };
+export type FromHelper = { ready: true } | { id: number; data: ArrayBuffer };
+
+const held = new Map<string, LeanShapes | "helper">(), hosts = new WeakSet<object>(), waiting = new Map<number, (d: ArrayBuffer) => void>();
+let edition = 0, asked = 0, helper: Worker | null = null, ready = false;
+
+/** The helper cuts the tiles away from the page. Until it says it is there the page cuts them, and goes on if it never comes. */
+function callHelper(start: () => Worker): void {
+  if (helper) return;
+  try { helper = start(); } catch { return; }
+  helper.onmessage = ({ data }: MessageEvent<FromHelper>) => {
+    if ("ready" in data) { ready = true; for (const [name, s] of held) if (s !== "helper") handOver(name, s); return; }
+    waiting.get(data.id)?.(data.data);
+    waiting.delete(data.id);
+  };
+}
+function handOver(name: string, s: LeanShapes): void {
+  const parts = s.parts();
+  helper!.postMessage({ take: name, parts } satisfies ToHelper, buffersOf(parts));
+  held.set(name, "helper");
+}
 
 /** A map source that draws these shapes. `name` says whose they are; the shapes are let go of with dropShapes(name). */
-export function shapesSource(maplibre: ProtocolHost, name: string, shapes: LeanShapes): { type: "vector"; tiles: string[]; minzoom: number; maxzoom: number } {
+export function shapesSource(maplibre: ProtocolHost, name: string, shapes: LeanShapes,
+  start = (): Worker => new Worker(new URL("./shapesWorker.ts", import.meta.url), { type: "module" })): { type: "vector"; tiles: string[]; minzoom: number; maxzoom: number } {
   if (!hosts.has(maplibre)) {
     hosts.add(maplibre);
     maplibre.addProtocol(SHAPES_SCHEME, async ({ url }) => {
       const m = /^vt-shapes:\/\/([^/]+)\/\d+\/(\d+)\/(\d+)\/(\d+)$/.exec(url), s = m && held.get(m[1]);
-      return { data: s ? s.tile(+m[2], +m[3], +m[4]) : new Uint8Array(0) };
+      if (!s) return { data: new Uint8Array(0) };
+      if (s !== "helper") return { data: s.tile(+m[2], +m[3], +m[4]) };
+      const id = ++asked;
+      return { data: await new Promise<ArrayBuffer>((done) => { waiting.set(id, done); helper!.postMessage({ cut: m[1], id, z: +m[2], x: +m[3], y: +m[4] } satisfies ToHelper); }) };
     });
   }
-  held.set(name, shapes);
+  callHelper(start);
+  if (ready) handOver(name, shapes); else held.set(name, shapes);
   return { type: "vector", tiles: [`${SHAPES_SCHEME}://${name}/${++edition}/{z}/{x}/{y}`], minzoom: 0, maxzoom: LAST_ZOOM };
 }
-export function dropShapes(name: string): void { held.delete(name); }
+export function dropShapes(name: string): void {
+  if (held.get(name) === "helper") helper!.postMessage({ drop: name } satisfies ToHelper);
+  held.delete(name);
+}
+
+/** The helper's side: what it does with a message, and what it answers. */
+export function helperSide(answer: (m: FromHelper, move: ArrayBuffer[]) => void): (m: ToHelper) => void {
+  const mine = new Map<string, LeanShapes>();
+  answer({ ready: true }, []);
+  return (m) => {
+    if ("take" in m) mine.set(m.take, LeanShapes.from(m.parts));
+    else if ("drop" in m) mine.delete(m.drop);
+    else {
+      let data = new ArrayBuffer(0);
+      try { data = (mine.get(m.cut)?.tile(m.z, m.x, m.y).buffer as ArrayBuffer | undefined) ?? data; } catch { /* an empty tile, rather than one the map waits for for ever */ }
+      answer({ id: m.id, data }, [data]);
+    }
+  };
+}
