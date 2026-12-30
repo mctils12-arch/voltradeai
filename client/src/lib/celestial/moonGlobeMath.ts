@@ -208,11 +208,16 @@ export function selectTiles(view: MoonView, opts: {
   /** finest level the GROUND is cut to when the pictures end before it: beside a lander one piece of a 5 km tile is 166 m
    *  long, and the ground between its corners is metres off the elevation. The picture is then the coarser one's part. */
   groundTo?: number;
+  /** a piece of that is cut again while it is longer than this many times its distance from the eye. */
+  groundCut?: number;
+  /** another body than the Moon: its radius, its highest ground, and how far its pictures go. */
+  body?: { radiusM: number; maxM: number; canSplit: (t: TileId) => boolean };
 } = {}): DrawTile[] {
+  const RM = opts.body?.radiusM ?? MOON_RADIUS_M, maxH = opts.body ? opts.body.maxM / RM : MAX_H, splits = opts.body?.canSplit ?? canSplit;
   // Work on the ground really under the eye, not the mean sphere. The seas lie 2 to 3 km below it, so a camera low over
   // Hadley or Tranquility is INSIDE the mean sphere, and every distance and horizon below came out as nonsense: the
   // sharpest pictures at the Apollo sites loaded and were then never drawn.
-  const s = 1 / (1 + (opts.groundM ?? 0) / MOON_RADIUS_M);
+  const s = 1 / (1 + (opts.groundM ?? 0) / RM);
   const v: MoonView = { ...view, eye: { x: view.eye.x * s, y: view.eye.y * s, z: view.eye.z * s } };
   const splitPx = opts.splitPx ?? SPLIT_TEXEL_PX;
   const maxTiles = opts.maxTiles ?? 260;
@@ -229,11 +234,15 @@ export function selectTiles(view: MoonView, opts: {
   const planes = [plane(v.r, 1, v.cx + pad), plane(v.r, -1, v.w - v.cx + pad), plane(v.u, -1, v.cy + pad), plane(v.u, 1, v.h - v.cy + pad)];
   let out: DrawTile[] = [];
   let split = splitPx, full = false;
+  // Beside a craft the walk goes nearest first: if the budget runs out all the same (a phone's is 150), the ground under
+  // the craft has been cut and only the far hills stay coarse. The other way round Spirit stood a metre deep in its slope.
+  const off = (t: TileId): number => -dot(patchFrame(t).c, eyeDir);
+  const walk = (ts: TileId[]): void => { (opts.groundTo ? ts.map((t) => [off(t), t] as const).sort((a, b) => a[0] - b[0]).map((q) => q[1]) : ts).forEach(visit); };
   const visit = (t: TileId): void => {
     const f = patchFrame(t);
     const ang = Math.min(Math.PI, f.half * (1 + Math.cos(Math.max(0, Math.abs(f.lat0) - f.half))));  // bounding cap, a little generous
     const toC = Math.acos(Math.max(-1, Math.min(1, dot(f.c, eyeDir))));
-    const [lo, hi] = opts.range ? opts.range(t).map((m) => (1 + m / MOON_RADIUS_M) * s - 1) : [-MAX_H, MAX_H];
+    const [lo, hi] = opts.range ? opts.range(t).map((m) => (1 + m / RM) * s - 1) : [-maxH, maxH];
     const mid = (lo + hi) / 2;
     if (toC - ang > horizon + (hi > 0 ? Math.acos(1 / (1 + hi)) : 0)) return;
     const rel = { x: f.c.x * (1 + mid) - v.eye.x, y: f.c.y * (1 + mid) - v.eye.y, z: f.c.z * (1 + mid) - v.eye.z };
@@ -246,11 +255,11 @@ export function selectTiles(view: MoonView, opts: {
     // ground seen edge-on needs fewer texels: scale the demand by how squarely the eye sees it (never below 0.3)
     const cosView = Math.max(0.3, Math.min(1, (eyeLen * Math.cos(gap) - 1) / dist));
     const texelPx = (((degPerTile(t.level) * D2R) / 256) / dist) * v.k * v.dpr * Math.sqrt(cosView);
-    const kids = t.level < ROOT_LEVEL + 1 || (texelPx > split && canSplit(t))
-      || (t.level < (opts.groundTo ?? 0) && degPerTile(t.level) * D2R > dist * GROUND_CUT);
+    const kids = t.level < ROOT_LEVEL + 1 || (texelPx > split && splits(t))
+      || (t.level < (opts.groundTo ?? 0) && degPerTile(t.level) * D2R > dist * (opts.groundCut ?? GROUND_CUT));
     if (kids && out.length >= maxTiles) full = true;
     if (kids && !full) {
-      for (let i = 0; i < 4; i++) visit({ level: t.level + 1, x: t.x * 2 + (i & 1), y: t.y * 2 + (i >> 1) });
+      walk([0, 1, 2, 3].map((i) => ({ level: t.level + 1, x: t.x * 2 + (i & 1), y: t.y * 2 + (i >> 1) })));
       return;
     }
     const depth = Math.max(1e-9, dot(rel, v.f));
@@ -262,7 +271,9 @@ export function selectTiles(view: MoonView, opts: {
   for (let tries = 0; tries < 10; tries++, split *= 1.2) {
     out = [];
     full = false;
-    for (let y = 0; y < matrixHeight(ROOT_LEVEL); y++) for (let x = 0; x < matrixWidth(ROOT_LEVEL); x++) visit({ level: ROOT_LEVEL, x, y });
+    const roots: TileId[] = [];
+    for (let y = 0; y < matrixHeight(ROOT_LEVEL); y++) for (let x = 0; x < matrixWidth(ROOT_LEVEL); x++) roots.push({ level: ROOT_LEVEL, x, y });
+    walk(roots);
     if (!full) break;
   }
   return out;
