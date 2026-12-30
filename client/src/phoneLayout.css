@@ -189,7 +189,7 @@
      opens its description, was 17 px tall. The name now takes a finger without
      making the row taller than its own words. */
   .vt-layer-panel :is(.vt-kind-badge, .vt-layer-group-head span, .vt-layer-group-count, .vt-layer-group-chev,
-    .vt-layer-contract, .vt-layer-covnote, .vt-layer-desc-src, .vt-cost-note), .vt-layer-onnow-head { font-size: 11px; }
+    .vt-layer-contract, .vt-layer-covnote, .vt-layer-desc-src, .vt-cost-note) { font-size: 11px; }
   .vt-layer-panel .vt-layer-status { font-size: 11.5px; }
   .vt-layer-panel .vt-layer-name { font-size: 14.5px; gap: 3px; }
   /* as much padding as negative margin: a name on two lines pushes its tag down instead of lying on it */

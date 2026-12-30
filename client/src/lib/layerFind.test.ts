@@ -45,5 +45,5 @@ test("wiring: the box is the panel's first row, its results are the panel's own 
   assert.match(page, /render: \(\) => renderLayerRow\(l\)/, "with their switches");
   assert.match(box, /placeholder="Find a layer"/);
   assert.match(box, /if \(e\.key !== "Escape" \|\| !q\) return;[\s\S]{0,200}e\.stopPropagation\(\);[\s\S]{0,80}setQ\(""\)/);
-  assert.match(css, /\.vt-layer-panel:has\(> \.vt-layer-found\) > :is\(\.vt-layer-group, \.vt-layer-onnow, \.vt-layer-countline\) \{ display: none; \}/);
+  assert.match(css, /\.vt-layer-panel:has\(> \.vt-layer-found\) > :is\(\.vt-layer-group, \.vt-layer-onbar, \.vt-layer-countline\) \{ display: none; \}/);
 });
