@@ -516,6 +516,7 @@ import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } 
 import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
 import { bootPlanesView, flightAt, planesOnly, planesStore, type PlaneToOpen, type PlanesHost } from "@/lib/planesPage";
 import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
+import { FLOOD_ATTRIBUTION, FLOOD_LEGEND, GIBS_FLOODS, floodNote } from "@/lib/floodExtent";
 import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
 import { installTerrainBakeKeeper, type TerrainBakeKeeper } from "@/lib/terrainBakeKeeper";
 import { installTerrainBakeBatcher, type TerrainBakeBatcher, type TileIDLike } from "@/lib/terrainBakeBatcher";
@@ -526,7 +527,6 @@ const GIBS_AEROSOL_SPEC = { layer: "MODIS_Combined_Value_Added_AOD", tileMatrixS
 const GIBS_SOILMOISTURE_SPEC = { layer: "SMAP_L4_Analyzed_Root_Zone_Soil_Moisture", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" } as const;
 const GIBS_NO2_SPEC = { layer: "TROPOMI_L2_Nitrogen_Dioxide_Tropospheric_Column", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" } as const;
 const GIBS_SO2_SPEC = { layer: "OMPS_NOAA20_SO2_Planetary_Boundary_Layer", tileMatrixSet: "GoogleMapsCompatible_Level6", ext: "png" } as const;
-const GIBS_FLOODS_SPEC = { layer: "MODIS_Combined_Flood_3-Day", tileMatrixSet: "GoogleMapsCompatible_Level9", ext: "png" } as const;
 
 /** where the camera follows the selected plane: `drawn` is the live motion it was worked out from */
 type PlaneTarget = HoldTarget & { replay?: boolean; drawn?: MotionOut; id?: string; lengthM?: number };
@@ -2767,8 +2767,8 @@ const LegendPanel = memo(function LegendPanel({
                 )}
                 {enabled.floods && (
                   <>
-                    <span className="vt-legend-chip"><i style={{ background: "#1a4fa0" }} /> Flood/Water Extent</span>
-                    <span className="vt-legend-note">(3-day, NASA GIBS/MODIS — {floodsDate})</span>
+                    {FLOOD_LEGEND.map((c) => <span key={c.label} className="vt-legend-chip"><i style={{ background: c.color }} /> {c.label}</span>)}
+                    <span className="vt-legend-note">(3 days of satellite pictures, NASA GIBS/VIIRS — {floodsDate})</span>
                   </>
                 )}
                 {enabled.firetemp && (
@@ -4423,14 +4423,14 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // industrial/smelter plumes). Same daily/~1-day-lag pattern as NO2.
   const [so2Date, setSo2Date] = useState<string>(() => gibsDefaultDate(Date.now()));
   useGibsDateClamp(GIBS_SO2_SPEC, !!enabled.so2, so2Date, setSo2Date);
-  // worldview_globe.md G2f: MODIS 3-day flood/water-extent composite. Daily
+  // worldview_globe.md G2f: 3-day flood/water-extent composite (VIIRS, lib/floodExtent.ts). Daily
   // P1D like the other daily layers — GIBS's own Default for this layer is
   // actually "today" (rolling 3-day window), but the shared factory floors
   // latencyDays at 1 (yesterday) for consistency; verified live 2026-07-09
   // that yesterday still carries real, non-blank data (61-82% land coverage
   // sampled across 3 continents), so the standard default is safe here too.
   const [floodsDate, setFloodsDate] = useState<string>(() => gibsDefaultDate(Date.now()));
-  useGibsDateClamp(GIBS_FLOODS_SPEC, !!enabled.floods, floodsDate, setFloodsDate);
+  useGibsDateClamp(GIBS_FLOODS, !!enabled.floods, floodsDate, setFloodsDate);
   // ── EARTH TWIN E1: GLOBAL TIME AXIS — one clock moves the whole world.
   // The Time Machine panel publishes the axis (lib/timeAxis); every dated
   // GIBS layer above follows it to ITS OWN honest ceiling (latency-aware —
@@ -9359,7 +9359,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   }, [enabled.so2, so2Date, mapReady, setStatus]);
 
   // ── flood / water extent (RAW; worldview_globe.md Phase G2f — NASA GIBS
-  // MODIS Terra+Aqua 3-day combined flood composite via the shared gibs.ts
+  // VIIRS 3-day combined flood composite (lib/floodExtent.ts) via the shared gibs.ts
   // factory. Daily, PNG at GoogleMapsCompatible_Level9; access + non-blank
   // field verified live 2026-07-09 across multiple continents. The field
   // shows ALL standing water — normal rivers/lakes/reservoirs as well as
@@ -9381,21 +9381,19 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       if (map.getLayer("gibs-floods")) map.removeLayer("gibs-floods");
       if (map.getSource("gibs-floods")) map.removeSource("gibs-floods");
       const url = gibsTileUrl(
-        GIBS_FLOODS_SPEC,
+        GIBS_FLOODS,
         floodsDate,
       );
       map.addSource("gibs-floods", {
         type: "raster", tiles: [url], tileSize: 256, maxzoom: 9,
-        attribution: "Flood/water extent (3-day) · MODIS Terra+Aqua · NASA GIBS/ESDIS (public domain)",
+        attribution: FLOOD_ATTRIBUTION,
       } as any);
       const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
       map.addLayer({
         id: "gibs-floods", type: "raster", source: "gibs-floods",
         paint: { "raster-opacity": opacityOf("floods") / 100 },
       } as any, firstMarker?.id);
-      setStatus("floods", "active", undefined,
-        `MODIS 3-day flood/water extent for ${floodsDate} (UTC) · NASA GIBS/ESDIS — ` +
-        `shows standing water incl. normal rivers/lakes, not only flood anomalies; cloud cover can leave gaps`);
+      setStatus("floods", "active", undefined, floodNote(floodsDate));
     } catch {
       setStatus("floods", "error");
     }

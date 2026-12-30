@@ -3,6 +3,15 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-30 (found by the first check of every layer's source; owner, Dec 29: "how are you going to know if the data is still working?") [REPAIR] - THE FLOOD LAYER SHOWS NASA'S CURRENT PICTURE AGAIN (client/src/lib/floodExtent.ts, datamap.tsx, fullCoverageLayers.ts) (v1.0.2030)
+TERRITORY: T-CLIENT, one layer. ONE CHANGE.
+BEFORE: the layer read NASA's MODIS 3-day flood picture. NASA ended it: the last day is 2026-12-16 (the Terra satellite stopped on Dec 1) and its notice names VIIRS as the successor. The layer had shown the same two-week-old picture since, under a plain "active".
+NOW: the VIIRS 3-day picture, same service and tile grid, newest day 2026-12-29 when read at 02:38 UTC on Dec 30. The legend had one dark blue chip that is nowhere in the picture; it now names the picture's four colours (usual water, water that floods often at this time of year, flood, not seen), from NASA's flood product user guide rev. F.
+TESTED: the tile address, the legend's colours, no MODIS flood name left on the page. One real area looked at in both products (lower Mississippi, Dec 28 against Dec 14): the old one was empty, the new one shows the river, the coast and small floods.
+NOT CHANGED HERE: the layer's name and description in datacore/layers.json still say MODIS; they come with the server change that follows (every layer gets a data age check).
+ROLLBACK: revert (goes back to a picture that has ended).
+STARVED: no.
+
 ## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.1997)
 - A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
 - New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.

@@ -29,7 +29,7 @@ export const FULL_COVERAGE: readonly FullCoverage[] = [
   { id: "no2", name: "NO₂ (TROPOMI)", what: "Sentinel-5P daily nitrogen dioxide — tints wide areas" },
   { id: "so2", name: "SO₂ (OMPS)", what: "OMPS daily sulfur dioxide — tints wide areas" },
   { id: "nightlights", name: "Night lights", what: "VIIRS daily radiance — darkens and lights the whole map" },
-  { id: "floods", name: "Flood/water extent", what: "MODIS 3-day water extent — tints water everywhere" },
+  { id: "floods", name: "Flood/water extent", what: "3 days of satellite water, tints water everywhere" },
 ];
 
 /** The full-coverage overlays that are on, in list order. */
