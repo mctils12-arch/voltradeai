@@ -45,10 +45,8 @@ export function indexFile(col: number, row: number): BlockFile {
 export const blocksWide = (f: BlockFile, level: number): number => Math.ceil(Math.max(1, f.w >> level) / BLOCK);
 export const blocksHigh = (f: BlockFile, level: number): number => Math.ceil(Math.max(1, f.h >> level) / BLOCK);
 
-/** Metres per texel of the finest picture there is at a place. */
-export const marsMetresPerTexel = (_lonDeg: number, _latDeg: number): number => (((180 / 2 ** CTX_MAX_LEVEL) * Math.PI) / 180) * MARS_RADIUS_M / TILE_PX;
-/** Lowest useful camera height over a place, metres: the finest texel spans about three screen pixels there. */
-export const marsMinAltitudeM = (lonDeg: number, latDeg: number, k: number): number => Math.max(400, (marsMetresPerTexel(lonDeg, latDeg) * Math.max(1, k)) / 3);
+/** Metres per texel of a level. */
+export const levelMetres = (level: number): number => (((180 / 2 ** level) * Math.PI) / 180) * MARS_RADIUS_M / TILE_PX;
 
 // ── which level serves a tile ───────────────────────────────────────────────
 
