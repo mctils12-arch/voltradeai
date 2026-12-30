@@ -3,7 +3,7 @@
 // SOURCE: the Big Sky catalog (github.com/steveberardi/bigsky, release v0.4.1, MIT), which carries the places, V
 // magnitudes, B-V colours and parallaxes of ESA's Hipparcos catalogue (1997) and the star names the IAU has approved.
 // KEPT: every star to V 7.6, and every Hipparcos star within 100 light years. A parallax under 1 mas (or none, or a
-// negative one) says only "very far": such a star is put at 1,000 parsecs and flagged. Hipparcos is good to about 1 mas,
+// negative one) says only "very far": such a star is put somewhere past 1,000 parsecs and flagged. Hipparcos is good to about 1 mas,
 // so past 300 parsecs a distance is a rough one; those are flagged too, and the card says so.
 // FORMAT, little-endian: "VTSTAR02", uint32 count, uint32 stride (10); then per star, brightest first:
 //   int16 x, int16 y  direction, J2000 equatorial, octahedral
@@ -28,7 +28,9 @@ for await (const line of rows) {
   if (!hip || !Number.isFinite(V) || !(V <= 7.6 || plx > 32.6)) continue;
   const ra = +f[head.ra_degrees_j2000] * D, de = +f[head.dec_degrees_j2000] * D, dir = [Math.cos(de) * Math.cos(ra), Math.cos(de) * Math.sin(ra), Math.sin(de)];
   let bv = KNOWN[parseInt(hip)] ?? parseFloat(f[head.bv]); if (!Number.isFinite(bv)) { bv = bvOf(dir, V); guessed++; }
-  const pc = plx >= 1 ? 1000 / plx : 1000;
+  // too far for Hipparcos to tell: over 3,000 light years is all that is known. Put them between there and 6,500, by their
+  // number, so they don't stand on a shell round the Sun that isn't there.
+  const n = parseInt(hip), pc = plx >= 1 ? 1000 / plx : 1000 + 1000 * ((n * 0.6180339887) % 1);
   out.push({ dir, V, pc, bv, flags: plx < 1 ? 2 : plx < 3.3 ? 1 : 0, hip: +hip.replace(/\D.*/, ""), name: f[head.name], bayer: f[head.bayer], con: f[head.constellation] });
 }
 out.sort((a, b) => a.V - b.V || a.hip - b.hip);
