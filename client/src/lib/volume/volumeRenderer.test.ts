@@ -109,6 +109,29 @@ test("one compile per projection variant; buffers uploaded only when the geometr
   assert.equal(f.calls.filter((c) => c === "uploadVerts").length, 3, "new geometry is uploaded once");
 });
 
+test("a layer that can build its arrays again: they are let go of once uploaded, and built again for a new graphics context", () => {
+  const f = fakeGl(), m = new VolumeMesh("T", fakeMap()), held = m as unknown as { verts: unknown; indices: unknown };
+  let built = 0;
+  const g = quad(), count = (c: string) => f.calls.filter((x) => x === c).length;
+  m.onAdd(f.gl);
+  m.setGeometry(g.verts, g.indices, () => { built++; return quad(); });
+  assert.ok(held.verts, "kept until the first frame");
+  m.render(f.gl, args(), 1);
+  m.render(f.gl, args(), 1);
+  assert.deepEqual([held.verts, held.indices, m.triangleCount(), built], [null, null, 2, 0]);
+  assert.equal(count("draw:6"), 2, "drawn from the chip's own copy");
+  m.render(f.gl, args("globe"), 1);
+  assert.deepEqual([count("createProgram"), count("uploadVerts"), built], [2, 1, 0], "a new program needs no new corners");
+  m.onRemove(f.gl); m.onAdd(f.gl); // what MapLibre does around a lost graphics context
+  m.render(f.gl, args(), 1);
+  assert.deepEqual([built, count("uploadVerts"), count("draw:6"), held.verts], [1, 2, 4, null]);
+  m.setGeometry(g.verts, g.indices); // without the way back the arrays stay
+  m.render(f.gl, args(), 1);
+  assert.equal(held.verts, g.verts);
+  m.dispose();
+  assert.deepEqual([m.triangleCount(), f.live.buffers], [0, 0]);
+});
+
 test("draw state: blended, both faces, no depth write or test", () => {
   const f = fakeGl();
   const m = new VolumeMesh("T", fakeMap());

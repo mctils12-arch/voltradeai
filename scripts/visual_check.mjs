@@ -11664,33 +11664,46 @@ async function main() {
       if (st.extra.layers.length !== 4 || !st.extra.source) fail(`extra cable layers ${JSON.stringify(st.extra.layers)} / source ${st.extra.source} (4 layers, 1 source)`);
       if (!st.extra.landing || st.extra.landing.type !== "symbol" || st.extra.landing.icon !== "vt-cable-landing") fail(`the landing-station layer is ${JSON.stringify(st.extra.landing)} (a symbol drawing vt-cable-landing)`);
       if (st.approx?.dash && JSON.stringify(st.approx.dash) === JSON.stringify(st.extra.schematicDash)) fail("the schematic and approximate lines share one dash");
-      // CURVED LONG LINES (2026-12-16, shared/geodesic.ts via curveCableLines): what the map holds is the
-      // great-circle-densified geometry — no piece of any loaded cable line is longer than 100 km (the files
-      // themselves have straight gaps up to 4,664 km), and no part jumps across the antimeridian.
+      // CURVED LONG LINES (2026-12-16, shared/geodesic.ts via curveCableLines): a long gap between two points of the
+      // files (up to 4,664 km) is drawn along the great circle. Checked on the map itself, because the page keeps no
+      // copy of the lines (lib/leanShapes.ts): halfway along the longest gaps the cable runs through the great circle's
+      // middle and not through the straight line's, and no drawn piece jumps across the antimeridian.
       {
         const gc = await page.evaluate(async () => {
-          const m = window.__vtMap;
-          const hav = (a, b) => { const r = Math.PI / 180, s = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(s))); };
-          const out = {};
-          for (const id of ["submarine-cables", "submarine-cables-extra", "submarine-cables-approx"]) {
-            let d = null; try { d = await m.getSource(id)?.getData?.(); } catch { d = null; }
-            if (!d?.features) { out[id] = null; continue; }
-            let maxKm = 0, jumps = 0, verts = 0;
-            for (const f of d.features) {
-              const g = f.geometry; const ls = g?.type === "LineString" ? [g.coordinates] : g?.type === "MultiLineString" ? g.coordinates : [];
-              for (const l of ls) { verts += l.length; for (let i = 1; i < l.length; i++) { maxKm = Math.max(maxKm, hav(l[i - 1], l[i])); if (Math.abs(l[i][0] - l[i - 1][0]) >= 180) jumps++; } }
+          const m = window.__vtMap, r = Math.PI / 180, wait = (ms) => new Promise((d) => setTimeout(d, ms));
+          const hav = (a, b) => { const s = Math.sin((b[1] - a[1]) * r / 2) ** 2 + Math.cos(a[1] * r) * Math.cos(b[1] * r) * Math.sin((b[0] - a[0]) * r / 2) ** 2; return 2 * 6371 * Math.asin(Math.min(1, Math.sqrt(s))); };
+          const xyz = (p) => [Math.cos(p[1] * r) * Math.cos(p[0] * r), Math.cos(p[1] * r) * Math.sin(p[0] * r), Math.sin(p[1] * r)];
+          const curvedMiddle = (a, b) => { const p = xyz(a), q = xyz(b), v = p.map((n, i) => n + q[i]); return [Math.atan2(v[1], v[0]) / r, Math.atan2(v[2], Math.hypot(v[0], v[1])) / r]; };
+          const merc = (lat) => Math.log(Math.tan(Math.PI / 4 + lat * r / 2));
+          const straightMiddle = (a, b) => [(a[0] + b[0]) / 2, (2 * Math.atan(Math.exp((merc(a[1]) + merc(b[1])) / 2)) - Math.PI / 2) / r];
+          const c0 = m.getCenter(), cam0 = { center: [c0.lng, c0.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() }, out = {};
+          for (const [id, file] of [["submarine-cables", "submarine_cables"], ["submarine-cables-extra", "submarine_cables_extra"]]) {
+            const d = await fetch(`/cables/${file}.json`).then((a) => a.json()).catch(() => null);
+            if (!d?.features || !m.getSource(id)) { out[id] = null; continue; }
+            const layers = m.getStyle().layers.filter((l) => l.source === id).map((l) => l.id), gaps = [];
+            for (const f of d.features) for (const l of f.geometry?.type === "LineString" ? [f.geometry.coordinates] : f.geometry?.type === "MultiLineString" ? f.geometry.coordinates : [])
+              for (let i = 1; i < l.length; i++) { const a = l[i - 1], b = l[i]; if (Math.abs(a[0] - b[0]) < 170 && hav(a, b) > 1000) { const mid = curvedMiddle(a, b), flat = straightMiddle(a, b); gaps.push({ id: f.properties?.id, km: Math.round(hav(a, b)), mid, flat, off: hav(mid, flat) }); } }
+            const seen = []; let jumps = 0;
+            for (const g of gaps.filter((x) => x.off > 60).sort((a, b) => b.off - a.off).slice(0, 3)) {
+              m.jumpTo({ center: g.mid, zoom: 5, pitch: 0, bearing: 0 });
+              const at = (p) => { const q = m.project(p); return m.queryRenderedFeatures([[q.x - 4, q.y - 4], [q.x + 4, q.y + 4]], { layers }).some((f) => f.properties.id === g.id); };
+              let curved = false;
+              for (let i = 0; i < 25 && !curved; i++) { await wait(200); curved = at(g.mid); }
+              seen.push({ id: g.id, km: g.km, off: Math.round(g.off), curved, straight: at(g.flat) });
             }
-            out[id] = { maxKm: Math.round(maxKm * 10) / 10, jumps, verts };
+            for (const f of m.querySourceFeatures(id, { sourceLayer: "shapes" })) for (const l of f.geometry.type === "LineString" ? [f.geometry.coordinates] : f.geometry.coordinates)
+              for (let i = 1; i < l.length; i++) if (Math.abs(l[i][0] - l[i - 1][0]) >= 180) jumps++;
+            out[id] = { seen, jumps };
           }
+          m.jumpTo(cam0);
           return out;
         });
         scInfo.greatCircle = gc;
         for (const [id, r] of Object.entries(gc)) {
-          if (!r) continue;
-          if (r.maxKm > 100.5) fail(`${id}: a ${r.maxKm} km straight piece reached the map (great-circle densification missing)`);
-          if (r.jumps) fail(`${id}: ${r.jumps} antimeridian jumps inside a part`);
+          for (const g of r?.seen ?? []) if (!g.curved || g.straight) fail(`${id}: the ${g.km} km gap of ${g.id} is drawn ${g.straight ? "straight" : "nowhere near its great circle"} (great-circle densification missing)`);
+          if (r?.jumps) fail(`${id}: ${r.jumps} antimeridian jumps inside a part`);
         }
-        if (!gc["submarine-cables-extra"]) fail("could not read the extra cable source's data for the great-circle check");
+        if (!gc["submarine-cables-extra"]?.seen.length) fail("could not check the extra cable source against the great circle");
         // a look at the North Pacific, where the long schematic spans now bow along the great circle
         const cam0 = await page.evaluate(() => { const m = window.__vtMap; const c = m.getCenter(); return { center: [c.lng, c.lat], zoom: m.getZoom(), pitch: m.getPitch(), bearing: m.getBearing() }; });
         await page.evaluate(() => window.__vtMap.jumpTo({ center: [-165, 38], zoom: 2.2, pitch: 0, bearing: 0 }));
@@ -11833,7 +11846,7 @@ async function main() {
         if (!/not a surveyed route/.test(approxLegend)) fail(`the Legend row for approximate paths reads "${approxLegend}"`);
         const aspot = await page.evaluate(async () => {
           const m = window.__vtMap;
-          const fs = m.querySourceFeatures("submarine-cables-approx");
+          const fs = m.querySourceFeatures("submarine-cables-approx", { sourceLayer: "shapes" });
           const f = fs.find((x) => (x.geometry.coordinates || []).length > 4);
           if (!f) return null;
           const c = f.geometry.coordinates[Math.floor(f.geometry.coordinates.length / 2)];
@@ -14055,8 +14068,8 @@ async function main() {
                alpha: c ? c.getAlpha() : null, sheetAlpha: c?.getSheetAlpha ? c.getSheetAlpha() : null, tris: c?.triangleCounts ? c.triangleCounts() : null,
                renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null,
                outlined: c ? c.getResult().outlinedOnly : null,
-               eOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "E").length; } catch { return null; } })(),
-               tOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "T").length; } catch { return null; } })() };
+               eOutline: (() => { try { return m.querySourceFeatures("class-airspace", { sourceLayer: "shapes" }).filter((f) => f.properties?.c === "E").length; } catch { return null; } })(),
+               tOutline: (() => { try { return m.querySourceFeatures("class-airspace", { sourceLayer: "shapes" }).filter((f) => f.properties?.c === "T").length; } catch { return null; } })() };
     });
     const view = (lat = 42.1) => page.evaluate((la) => window.__vtMap.jumpTo({ center: [-71.0, la], zoom: 8.6, pitch: 60, bearing: 0 }), lat);
     const row = () => page.evaluate(() => (document.querySelector('[data-vt-layer="class_airspace"]')?.textContent || "").replace(/\s+/g, " "));
