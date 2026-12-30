@@ -3,6 +3,18 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "Can we get the weather on earth to to look like the gas i guess radiation belts"; "And there bases") [PRODUCT] — CLOUDS AND RAIN AS SEE-THROUGH 3D GAS AT TRUE HEIGHT (client/src/lib/clouds3d/ new, hooks/useClouds3d.ts new, lib/weather/grib2.ts, pages/datamap.tsx) (v1.0.1995)
+TERRITORY: T-CLIENT, with its row in the server's layer list and one read-only route (`/api/data/cloud-bases`, server/airportWx.ts): one feature, one release. Off until switched on.
+- **Before.** Weather on the map was flat radar.
+- **After.** Clouds are drawn as gas with their tops, thickness and bases at true height, rain inside them at the radar's own heights, lit by the real sun, from orbit down to under a cloud. Flat sharp base = measured at an airport, soft base = estimated; a tap says which, and by what. Never for flying: the row, legend and card say so.
+- **Data.** All public NOAA files read by the browser itself: no load on the server, no cost, no key. Sources, fits and errors: research/clouds_3d.md. Bases over the US off by about 1 km on average against VIIRS on a pass not used for the fit; the world mosaic alone is far rougher (2 to 5 km).
+- **Speed.** At rest the view is walked 16 times (12 on a slow machine), a frame each, then nothing is drawn (0 draws in 4 s). Moving: fewer pixels and steps, the last picture slid under the new camera. No blank frame in fast zooms, turns, jumps, following. Page thread 0.1 to 0.3 ms a frame. Shaders compile beside the page (was a 105 ms freeze when the globe turns flat).
+- **NOT MEASURED**: time on a real graphics card or phone. All pictures and timings are from software drawing.
+TESTS: clouds3d.test.ts, cloudView.test.ts, pace.test.ts, grib2.test.ts.
+STARVED: no.
+- **Load (owner: "it can't be at the cost of a huge" one).** Page and worker memory 110 to 50 MB on a computer, 80 to 28 on a phone; graphics 61 to 36 and 19 to 13; nothing is downloaded twice; when frames get slow the clouds give way first, in three steps. Software-drawn test, not a real graphics card: research/clouds_3d.md.
+ROLLBACK: revert; or take the `clouds_3d` row out of datacore/layers.json.
+
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions", then "then what about mars") [PRODUCT] — THE ROVERS AND LANDERS STAND ON MARS IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/marsCraft.ts new, moonCraft.ts, moonLanders.ts, marsGlobe.ts, globeKit.ts, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, spaceCards.ts, scripts/models/{marslanders.mjs,blend2glb.py} new, nasa.mjs, nasa.json, client/public/models/{nasa_*,mars_*}.vtm) (v1.0.1993)
 - **What stands there.** 12 craft at 12 sites. NASA's own models (NASA 3D Resources, public domain): Perseverance, Curiosity, Ingenuity, InSight, Viking 1 and 2, Spirit and Opportunity. Ours, from published sizes and mission photos: Phoenix, Pathfinder with Sojourner on it, Zhurong, Beagle 2. Sources are in MODELS.json. Inspect and Orbit go beside them.
 - **What the card says is not known.** Zhurong's and Sojourner's last places are not published, so each is shown where it landed. Pathfinder's direction is worked out by us; Spirit, Opportunity, Zhurong and Beagle 2 face some way because no source says which. Perseverance, Curiosity and Ingenuity face as NASA's own position data has them.
