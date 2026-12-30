@@ -115,7 +115,7 @@ export const SHEET_BAND_M = 30;
 /** Law IV: the most shelves drawn (equals the builder's MAX_FEATURES; test_class_airspace_build.py holds them equal). */
 export const maxFeatures = 6000;
 /** corners of one ring's walls; a longer ring is thinned evenly for the walls only */
-export const MAX_WALL_CORNERS = 96;
+export const MAX_WALL_CORNERS = 512;
 /** all walls together: above this every ring is thinned in proportion (the row says so) */
 export const MAX_TOTAL_CORNERS = 60_000;
 /** transition-area sheets have their own budget (one quad per edge, no walls), so they never thin a B/C/D wall */
