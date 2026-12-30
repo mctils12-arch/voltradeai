@@ -85,6 +85,8 @@ test("RATCHET: on a phone the estimate is readable in the card and in the folded
   const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf-8"), css = readFileSync(new URL("../index.css", import.meta.url), "utf-8");
   assert.match(css, /\.vt-card-full \.vt-ship-est \{ font-size: 12px; \}/);
   assert.match(page, /slice\(0, detail\.kind === "vessel" && shipNote \? 1 : 2\)/);
+  // one age on the card, not two: the track's own "last position" line gives way to it
+  assert.match(page, /!\(detail\.kind === "vessel" \&\& shipNote\) \&\& \(/);
   // the bar's text is 12.5 px of a fixed-width face (0.6 em); it has 360 - 16 margin - 10 padding - 4 gap - 48 button - 20 of its own
   const words = ["Speed kt 102 · estimated", "Speed kt 102 · last known"];
   for (const w of words) assert.ok(w.length * 12.5 * 0.6 < 262, w);

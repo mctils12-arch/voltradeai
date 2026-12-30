@@ -21079,7 +21079,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           {/* live-trail freshness — honesty machinery stays on the COMPACT
               card (PREMIUM EXPERIENCE STANDARD: every number visibly carries
               freshness), never buried behind the expander */}
-          {detail.trailLastT != null && tripReplay == null && !(detail.kind === "aircraft" && planeNote) && (
+          {detail.trailLastT != null && tripReplay == null && !(detail.kind === "aircraft" && planeNote) && !(detail.kind === "vessel" && shipNote) && (
             <p className="vt-card-fresh">
               <span className="vt-trail-freshness" data-testid="trail-freshness" data-tick={freshTick}>
                 last position {formatAge(detail.trailLastT)}
