@@ -267,7 +267,7 @@ test("total failure stages nothing and claims nothing (retry next tick)", async 
 });
 
 // ── [REPAIR 2026-10-27, audit §2.4 defect 2] full index chains (pagination) ──
-import { fetchChainPages, chainQueryWindow, CHAIN_MAX_PAGES, CHAIN_RETRY_ROUNDS, CHAIN_RETRY_WAIT_MS, CHAIN_RETRY_GAP_MS } from "./optionsChainArchive";
+import { fetchChainPages, chainQueryWindow, CHAIN_MAX_PAGES, CHAIN_RETRY_MAX_MS, CHAIN_TICK_MS, CHAIN_RETRY_WAIT_MS, CHAIN_RETRY_GAP_MS, CHAIN_RETRY_REQUESTS, CHAIN_START_MAX_WAIT_MS, CAPTURE_NEEDS_MS, ROUND_NEEDS_MS, SCAN_TAIL_MS, SCAN_EVERY_MS, scanClear } from "./optionsChainArchive";
 
 /** A paged chain like SPY's: `n` pages in OCC order (nearest expiry first),
  *  one in-scope contract per page, each a later expiry than the last. */
@@ -454,7 +454,7 @@ test("a round of second tries ends at its first refusal, so a spent minute costs
 test("a name refused every time stops after the last round, is named, and does not cost the others the day", async () => {
   const { r, asked, rows, sidecar } = await refusedRun({ SPY: 99 });
   assert.equal(r.status, "published");
-  assert.equal(asked.filter((x) => x === "SPY").length, 1 + CHAIN_RETRY_ROUNDS);
+  assert.equal(asked.filter((x) => x === "SPY").length, 1 + Math.ceil(CHAIN_RETRY_MAX_MS / CHAIN_RETRY_WAIT_MS));
   assert.deepEqual(rows.map((x) => x.u).sort(), ["IWM", "QQQ"]);
   assert.deepEqual([sidecar.failures, sidecar.recovered, sidecar.refused], [1, 0, ["SPY"]]);
 });
@@ -479,8 +479,61 @@ test("a refused price call is asked once more before the chains, so the day keep
   assert.ok((await refusedRun({}, 9)).rows.every((x) => x.spot === null), "still refused: the chains are saved without it");
 });
 
-test("the second tries wait for a new minute, go slowly, and end well inside the capture window", () => {
+test("no room between the bot's scans: not one second try is made, and the day is kept without those names", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chains-room-"));
+  const asked: string[] = [], waits: number[] = [];
+  const r = await captureTradingDay({} as any, refusingFake({ SPY: 1 }, asked) as any, [], ET(16, 32),
+    { baseDir: dir, sleepMs: 0, cacheJson: null, waitForRoom: async (ms) => { waits.push(ms); return false; } });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(r.status, "published");
+  assert.equal(asked.filter((x) => x === "SPY").length, 1);
+  assert.equal(waits.length, 1);
+  assert.ok(waits[0] > 0 && waits[0] <= CHAIN_RETRY_MAX_MS);
+});
+
+test("a round of second tries stops at its request budget and goes on in a later minute", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chains-budget-"));
+  const names = Array.from({ length: 80 }, (_, i) => `A${String.fromCharCode(65 + Math.floor(i / 26))}${String.fromCharCode(65 + (i % 26))}`);
+  const asked: string[] = [], perRound: number[] = [];
+  const r = await captureTradingDay({} as any, refusingFake(Object.fromEntries(names.map((n) => [n, 1])), asked) as any, [], ET(16, 32), {
+    baseDir: dir, sleepMs: 0, cacheJson: { candidates: names.map((n, i) => [n, 100, 1, 1000 - i]) },
+    waitForRoom: async () => { perRound.push(asked.length); return true; },
+  });
+  fs.rmSync(dir, { recursive: true, force: true });
+  assert.equal(r.failures, 0);
+  assert.equal(r.recovered, 80);
+  assert.deepEqual([perRound.length, perRound[1] - perRound[0], asked.length - perRound[1]], [2, CHAIN_RETRY_REQUESTS, 80 - CHAIN_RETRY_REQUESTS]);
+});
+
+test("scanClear: never while the scan runs, reads on after it, or is due; clear in between", () => {
+  const MIN = 60_000, end = ET(16, 32), run = { startedAt: end - 50_000, finishedAt: end };
+  const at = (min: number, need = ROUND_NEEDS_MS) => scanClear(run, end + min * MIN, need);
+  assert.equal(scanClear({ startedAt: end - 50_000 }, end, ROUND_NEEDS_MS), false, "running");
+  assert.equal(at(0.7), false, "2026-12-29: refused up to 38 s after the scan's end, while it was still reading");
+  assert.equal(at(2.4), false);
+  assert.equal(at(2.5), true);
+  assert.equal(at(12), true);
+  assert.equal(at(12.1), false, "a round would run into the next scan");
+  assert.equal(at(10, CAPTURE_NEEDS_MS), true);
+  assert.equal(at(10.1, CAPTURE_NEEDS_MS), false, "a whole capture needs more room");
+  assert.equal(at(17), false, "the next scan is late but coming");
+  assert.equal(at(21), true, "no scan came: nothing to give way to");
+  assert.equal(scanClear(undefined, end, ROUND_NEEDS_MS), true);
+  assert.equal(scanClear({ startedAt: end - 21 * MIN }, end, ROUND_NEEDS_MS), true, "a run left open by a crash does not block for ever");
+});
+
+test("the numbers hold together: a slow round, room that exists between scans, and an end inside the window", () => {
+  const bot = fs.readFileSync(path.join(here, "bot.ts"), "utf8");
+  assert.match(bot, new RegExp(`if \\(etTime >= 16 && etTime < 20\\) return ${SCAN_EVERY_MS};`), "SCAN_EVERY_MS is the bot's own after-hours interval");
   assert.ok(CHAIN_RETRY_WAIT_MS > 60_000, "Alpaca's count is per minute");
-  assert.ok(60_000 / CHAIN_RETRY_GAP_MS <= 40, "at most 40 names a minute, the account's scan needs the rest");
-  assert.ok((CHAIN_RETRY_ROUNDS + 1) * CHAIN_RETRY_WAIT_MS < 10 * 60_000);
+  assert.ok(60_000 / CHAIN_RETRY_GAP_MS <= 40);
+  assert.ok(SCAN_TAIL_MS + CAPTURE_NEEDS_MS < SCAN_EVERY_MS - 5 * 60_000, "every gap between scans has several minutes in which a capture may start");
+  assert.ok(ROUND_NEEDS_MS >= CHAIN_RETRY_REQUESTS * CHAIN_RETRY_GAP_MS + 60_000, "a full round and the minute it is counted in end before the next scan");
+  const latest = CHAIN_RUN_AFTER_ET_MINUTES + (CHAIN_TICK_MS + CHAIN_START_MAX_WAIT_MS + CHAIN_RETRY_MAX_MS + CAPTURE_NEEDS_MS) / 60_000;
+  assert.ok(latest < CHAIN_RUN_BEFORE_ET_MINUTES - 60, "done more than an hour before the window closes");
+});
+
+test("wiring: the capture waits for the scan before it starts, then reads the clock", () => {
+  const src = fs.readFileSync(path.join(here, "optionsChainArchive.ts"), "utf8");
+  assert.match(src, /running = true;\s*await waitForScan\(CAPTURE_NEEDS_MS, CHAIN_START_MAX_WAIT_MS\);[^\n]*\n\s*const now = Date\.now\(\);\s*if \(!due\(now\)\) return;/);
 });
