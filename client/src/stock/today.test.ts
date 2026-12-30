@@ -64,7 +64,7 @@ test("weather warnings: each plant once under each warning, the widest first", (
 test("the page asks for prices only for the owner, and shows no pick, score or untested signal", () => {
   const page = read("./TodayPage.tsx"), rules = read("./today.ts");
   assert.match(page, /usePrices\(shown, isOwner\)/);
-  assert.match(page, /enabled: on && tickers\.length > 0/);
+  assert.match(read("./useStock.ts"), /enabled: on && tickers\.length > 0/);
   assert.doesNotMatch(page, /\/api\/(analyze|news|insights|research|market\/news)/);
   assert.doesNotMatch(page + rules, /recommendation|top_spreads|gex|gamma|squeeze|rec_key|target_mean|composite_score/);
 });

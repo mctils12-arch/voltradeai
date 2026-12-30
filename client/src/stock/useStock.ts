@@ -37,6 +37,15 @@ export const useWarnings = (on: boolean) => useQuery<{ alerts?: AlertPlants[]; w
 export const useInsiders = () => useQuery<{ filings?: InsiderFiling[]; warming_up?: boolean }>({
   queryKey: ["/api/data/insider"], queryFn: () => read("/api/data/insider"), ...steady,
 });
+export interface Snap { latestTrade?: { p?: number }; dailyBar?: { c?: number }; prevDailyBar?: { c?: number } }
+export const lastPrice = (s: Snap | undefined): number | null => s?.latestTrade?.p ?? s?.dailyBar?.c ?? null;
+/** The last prices of a few stocks in one request. Callers pass the owner's flag: the market data plan is for personal use. */
+export function usePrices(tickers: readonly string[], on: boolean) {
+  return useQuery<Record<string, Snap>>({
+    queryKey: ["/api/market/snapshots", "today", tickers.join(",")], enabled: on && tickers.length > 0, staleTime: 30_000, refetchInterval: 60_000, retry: 1,
+    queryFn: () => read(`/api/market/snapshots?symbols=${encodeURIComponent(tickers.join(","))}`),
+  });
+}
 export function useList(on: boolean) {
   return useQuery<{ tickers: string[] }>({ queryKey: ["/api/watchlist"], queryFn: async () => (await apiRequest("GET", "/api/watchlist")).json(), enabled: on, staleTime: 60_000, retry: 1 });
 }
