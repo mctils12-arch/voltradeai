@@ -129504,3 +129504,19 @@ FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or sc
 NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 (owner-asked, 21:26 and 21:29 ET) [PRODUCT] — Layers keeps only what draws on the map; the filings pages open from the Data menu (client/src/lib/filingsPages.ts new, darkShips.ts new, pages/darkShips.tsx new; pages/datamap.tsx, pages/home.tsx, index.css)
+VERSION: v1.0.2029 (placeholder until its turn).
+TERRITORY: T-CLIENT, the Layers list and the site menu. No server file, no bot code, datacore/layers.json unchanged.
+BACKTEST: N/A.
+ASK (owner, verbatim): "So can we just get rid of it if it doesn't do anything on the map?" and "I'm not trying to like get rid of anything that's not necessary here. Like I mean, I want all the stuff here. It's just the stuff that like doesn't make any sense anymore."
+CHANGED, the list: Everything Graph and 19 "Filings & flows" rows are gone from Layers. Each was checked: no map source, no map layer, placement "unplaced" in the registry. Port dwell draws its anchorages, so it stays and moves to Live tracking. The "Dashboards & data" group is untouched.
+CHANGED, the menu: Data has a "Filings & flows" group with all 20 pages (the 19 and Port calls), on a phone in the More sheet too. Everything Graph has no link left; its page, server/entityGraph.ts and /api/data/graph stay, so #/data/graph still opens by address and the links on the ship and plane cards work.
+NEW PAGE: Dark ships (#/data/dark-ships). Its counts were only a note under the row, so without a page they would have been lost.
+LESS WORK: the rows asked the server every few minutes while on, and seven of them were on by default until 2026-12-05, so older saved views have them on. A saved view that has them on now asks nothing for them and drops them from the saved list.
+TESTS: the page's poller count goes 34 to 21 (the 13 that belonged to these rows); the fleet-row battery is gone with its row, and the freshness-chip fixtures moved to three rows that remain.
+STILL LISTED AND DRAWING NOTHING: Electric grid demand and Electric grid generation. The owner's yes did not cover them.
+FALSIFIED BY: a menu entry that opens nothing; a layer that draws on the map missing from the list; an error from an old saved view.
+NOT CHECKED: a real browser or phone. The real app ran in a simulated page (every entry opened and closed), and the layouts were drawn at 360x780, 384x824 and 412x915 upright, 780x360 and 915x412 sideways, and 768, 1024 and 1440 wide.
+ROLLBACK: revert.
+STARVED: no.
