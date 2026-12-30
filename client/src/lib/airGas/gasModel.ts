@@ -46,13 +46,17 @@ export interface GasShelf {
   rings: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
 }
 /** a run of shelves that lie together: from, to in corners and in indices, and a ball round them (lon, lat, km) */
-export interface GasRun { faint: boolean; v0: number; v1: number; i0: number; i1: number; lon: number; lat: number; km: number; /** its tallest shelf, or highest floor of an open one */ tallKm: number }
+export interface GasRun { faint: boolean; /** no published ceiling */ open: boolean; v0: number; v1: number; i0: number; i1: number; lon: number; lat: number; km: number; /** its tallest shelf, or highest floor of an open one */ tallKm: number; /** the highest any of it reaches */ topKm: number }
 export interface GasGeometry { corners: Float32Array; tops: Uint32Array; count: number; runs: GasRun[]; /** each shelf's first corner, and one past the last */ from: Uint32Array }
 /** shelves are grouped by squares of this many degrees, so only those in view are drawn */
-export const RUN_DEG = 2;
+export const RUN_DEG = 1.5;
+/** open shelves with a floor above this are kept apart from the many at 700 and 1,200 ft, whose height shows only from near */
+const LOW_FLOOR_M = 1200;
+/** a shelf wider than a square is kept apart too: it would stretch its whole run's ball, and with that what counts as near and in view */
+const wide = (s: GasShelf): boolean => { let x0 = 999, y0 = 99, x1 = -999, y1 = -99; for (const [x, y] of s.rings[0] ?? []) { x0 = Math.min(x0, x); x1 = Math.max(x1, x); y0 = Math.min(y0, y); y1 = Math.max(y1, y); } return Math.max(x1 - x0, y1 - y0) > RUN_DEG * 0.7; };
 const ceilingOf = (s: GasShelf): number => s.ceilM ?? Math.max(s.floorM, s.thinM ?? 0) + OPEN_TOP_M;
 const middle = (s: GasShelf): [number, number] => { let x = 0, y = 0; const r = s.rings[0] ?? []; for (const p of r) { x += p[0]; y += p[1]; } return [x / (r.length || 1), y / (r.length || 1)]; };
-const runKey = (s: GasShelf): string => { const [x, y] = middle(s); return `${s.faint ? 1 : 0},${Math.floor(x / RUN_DEG)},${Math.floor(y / RUN_DEG)}`; };
+const runKey = (s: GasShelf): string => { const [x, y] = middle(s); return `${(s.faint ? 4 : s.ceilM == null ? 2 : 0) + (s.ceilM == null && s.floorM > LOW_FLOOR_M ? 1 : 0)}${wide(s) ? 1 : 0},${Math.floor(x / RUN_DEG)},${Math.floor(y / RUN_DEG)}`; };
 /** the order they are kept in: transition areas last, neighbours together */
 export function gasOrder(shelves: readonly GasShelf[]): GasShelf[] {
   return shelves.map((s) => ({ s, k: runKey(s) })).sort((a, b) => (a.k < b.k ? -1 : a.k > b.k ? 1 : 0)).map((x) => x.s);
@@ -91,8 +95,9 @@ export function* gasWork(shelves: readonly GasShelf[]): Generator<void, GasGeome
     if (v > 0) yield;
     from.push(v);
     const own = runKey(s);
-    if (own !== key) { close(); key = own; box = [999, 99, -999, -99]; run = { faint: !!s.faint, v0: v, v1: v, i0: tops.length, i1: tops.length, lon: 0, lat: 0, km: 0, tallKm: 0 }; }
+    if (own !== key) { close(); key = own; box = [999, 99, -999, -99]; run = { faint: !!s.faint, open: s.ceilM == null, v0: v, v1: v, i0: tops.length, i1: tops.length, lon: 0, lat: 0, km: 0, tallKm: 0, topKm: 0 }; }
     run!.tallKm = Math.max(run!.tallKm, (s.ceilM == null ? Math.max(s.floorM, OPEN_FADE_M) : s.ceilM - s.floorM) / 1000);
+    run!.topKm = Math.max(run!.topKm, ceilingOf(s) / 1000);
     let south = 90, north = -90;
     for (const [x, y] of s.rings[0] ?? []) { box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); south = Math.min(south, y); north = Math.max(north, y); }
     const flat: number[] = [], holes: number[] = [], at: number[] = [], ceil = ceilingOf(s), marks = s.kind + (s.ceilM == null ? MARK_OPEN : 0) + (s.faint ? MARK_FAINT : 0);
@@ -171,6 +176,10 @@ export function standOf(r: GasRays, globe: boolean): { x: number; y: number; alt
   const m = lonLatToMercator((lon * 180) / Math.PI, (lat * 180) / Math.PI);
   return { x: m.x, y: m.y, altM: (l - 1) * GLOBE_RADIUS_M };
 }
+
+/** km from the camera between which the gas of open shelves gives way to their outline alone. Thousands of them lie one behind another toward
+ *  the horizon, where they ran together into a haze that hid Class B, C and D. All that one sees looking straight down is nearer than the first. */
+export const openFades = (upKm: number): [number, number] => [30 + 1.3 * upKm, 70 + 3 * upKm];
 
 /** Boxes round the shelves, so asking which hold the camera costs nothing over most of the world. */
 export interface GasBoxes { box: Float32Array; n: number }

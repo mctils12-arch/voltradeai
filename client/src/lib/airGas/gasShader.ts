@@ -114,6 +114,7 @@ precision highp int;
 ${GROUND}
 ${HEIGHT}
 uniform vec2 u_size;
+uniform vec2 u_near; // km between which open shelves give way to their outline
 uniform float u_turn; // -1 where the triangles are wound the other way
 uniform float u_faint; // how far the faint kinds have faded in
 uniform vec3 u_color[${MAX_KINDS}];
@@ -126,7 +127,11 @@ void main() {
   vec2 n = gl_FragCoord.xy / u_size * 2.0 - 1.0;
   float per = kmPerW(n), g = ground(n, per), w = 1.0 / gl_FragCoord.w, v;
   if ((v_mark & ${MARK_OPEN}) == 0) v = max(0.0, g - w) * per;
-  else v = openAbove(w > g ? heightM(n, g) : v_high, v_thin) / climb(n, min(w, g));
+  else {
+    float far = g * per; // the ground's, so both sides of a shelf fade alike
+    if (far >= u_near.y) discard;
+    v = openAbove(w > g ? heightM(n, g) : v_high, v_thin) / climb(n, min(w, g)) * (1.0 - smoothstep(u_near.x, u_near.y, far));
+  }
   v *= u_dense[v_mark & ${MARK_KIND}] * ((v_mark & ${MARK_FAINT}) != 0 ? u_faint : 1.0);
   if (!gl_FrontFacing) v = -v;
   o = vec4(u_color[v_mark & ${MARK_KIND}], 1.0) * v * u_turn;
@@ -136,17 +141,13 @@ export const LAY_VERT = `#version 300 es
 out highp vec2 v_n;
 void main() { v_n = vec2(gl_VertexID == 1 ? 3.0 : -1.0, gl_VertexID == 2 ? 3.0 : -1.0); gl_Position = vec4(v_n, 0.0, 1.0); }`;
 
-/** the gas' colour and strength at each pixel of the small picture */
-export const TINT_FRAG = `#version 300 es
+/** how uneven the gas is along each ray, 0..1: soft enough for a much smaller picture of its own */
+export const GRAIN_FRAG = `#version 300 es
 precision highp float;
 precision highp sampler3D;
 ${GROUND}
-${HEIGHT}
-uniform sampler2D u_through;
 uniform sampler3D u_noise;
-uniform vec4 u_inside, u_insideOpen; // the shelves the camera is in, whose near side is behind it: how many (or how much gas is above it), times their colours
 uniform vec3 u_grain;  // km one repeat of the noise covers, twice that, and how far from the first to the second
-uniform float u_most; // the most it ever hides
 in highp vec2 v_n;
 out vec4 o;
 const float PI = radians(180.0);
@@ -170,20 +171,35 @@ float grain(vec3 p) {
   return mix(texture(u_noise, q / u_grain.x).r, texture(u_noise, q / u_grain.y).r, u_grain.z);
 }
 void main() {
+  // uneven inside, like gas: two layers of it at their own heights, so it moves against itself as one goes round. An edge is never moved by it
+  float sum = 0.0, by = 0.0;
+  for (int i = 0; i < 2; i++) {
+    vec4 p = at(0.8 + float(i) * 1.7);
+    float k = p.w > 0.0 ? 1.0 - 0.3 * float(i) : 0.0;
+    if (k > 0.0) { sum += k * grain(p.xyz); by += k; }
+  }
+  o = vec4(by > 0.0 ? sum / by : 0.5);
+}`;
+
+/** the gas' colour and strength at each pixel of the see-through picture */
+export const TINT_FRAG = `#version 300 es
+precision highp float;
+${GROUND}
+${HEIGHT}
+uniform sampler2D u_through, u_uneven;
+uniform vec2 u_near;
+uniform vec4 u_inside, u_insideOpen; // the shelves the camera is in, whose near side is behind it: how many (or how much gas is above it), times their colours
+uniform float u_most; // the most it ever hides
+in highp vec2 v_n;
+out vec4 o;
+void main() {
   float per = kmPerW(v_n);
   vec4 km = texelFetch(u_through, ivec2(gl_FragCoord.xy), 0);
-  if (u_inside.a + u_insideOpen.a > 0.0) km += u_inside * ground(v_n, per) * per + u_insideOpen / climb(v_n, 0.0);
+  if (u_inside.a + u_insideOpen.a > 0.0) { float far = ground(v_n, per) * per; km += u_inside * far + u_insideOpen / climb(v_n, 0.0) * (1.0 - smoothstep(u_near.x, u_near.y, far)); }
   float all = km.a;
   if (all < 0.003) { o = vec4(0.0); return; }
   vec3 c = clamp(km.rgb / all, 0.0, 1.0);
-  // uneven inside, like gas: three layers of it at their own heights, so it moves against itself as one goes round. An edge is never moved by it
-  float sum = 0.0, by = 0.0;
-  for (int i = 0; i < 3; i++) {
-    vec4 p = at(0.7 + float(i) * 1.1);
-    float k = p.w > 0.0 ? 1.0 - 0.25 * float(i) : 0.0;
-    if (k > 0.0) { sum += k * grain(p.xyz); by += k; }
-  }
-  float soft = by > 0.0 ? sum / by : 0.5;
+  float soft = texture(u_uneven, v_n * 0.5 + 0.5).r;
   // a few km straight down must read apart, a hundred km from the side must stay see-through
   float thick = all * mix(0.8, 1.2, smoothstep(0.25, 0.75, soft));
   float a = u_most * (1.0 - exp(-0.36 * pow(thick, 0.95)));
@@ -208,6 +224,8 @@ uniform int u_line;      // 0 ceiling, 1 floor, 2 post
 uniform vec2 u_size;     // pixels
 uniform float u_wide;    // line width, pixels
 uniform float u_pxKm;    // pixels one km is wide at w = 1
+uniform float u_wKm;     // km one w is worth in the middle of the window
+uniform vec2 u_near;
 uniform float u_glow;    // how far its glow reaches, pixels
 uniform float u_faint;
 uniform float u_kindLine[${MAX_KINDS}];
@@ -223,7 +241,8 @@ void main() {
   bool open = (int(a_up.z) & ${MARK_OPEN}) != 0;
   if (open && u_line != 1) return; // no top edge where the FAA states none
   float tall = (open ? a_up.x : a_up.y - a_up.x) * 0.001 * u_pxKm / max(1e-9, max(p.w, q.w));
-  v_alpha = smoothstep(2.0, 9.0, tall) * ((int(a_up.z) & ${MARK_FAINT}) != 0 ? u_faint : 1.0) * u_kindLine[v_kind];
+  v_alpha = (open ? smoothstep(5.0, 12.0, tall) : smoothstep(2.0, 9.0, tall)) * ((int(a_up.z) & ${MARK_FAINT}) != 0 ? u_faint : 1.0) * u_kindLine[v_kind];
+  if (open) v_alpha *= 1.0 - smoothstep(u_near.x, u_near.y, max(p.w, q.w) * u_wKm);
   float e = 1e-3 * max(abs(p.w), abs(q.w));
   if (v_alpha <= 0.0 || (p.w < e && q.w < e)) return;
   if (p.w < e) p = mix(q, p, (q.w - e) / (q.w - p.w)); else if (q.w < e) q = mix(p, q, (p.w - e) / (p.w - q.w));
