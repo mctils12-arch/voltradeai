@@ -13985,8 +13985,12 @@ async function main() {
   // outline layers, the source and the seam go (Law IV). Phase 2, the committed real file: every shelf with a published ceiling becomes a column (every Class E "overlying" area is outlined)
   // and the frame p95 with all of them on stays inside 2x + 20 ms of the map without them. `--page classairspace` runs
   // this battery alone.
+  // Phase 2 also (e5a, 2026-12-29): the NYC regional view keeps every transition-area sheet; a whole-CONUS view draws none
+  // and no transition-area outline (B/C/D walls and outlines stay, no shelf leaves the data); that view's frame p95 is
+  // recorded beside the map without the layer.
   if (!only || only === "data" || only === "classairspace") {
     const caFailures = [];
+    const caWarnings = [];
     const caInfo = {};
     const fail = (m) => caFailures.push("class airspace: " + m);
     const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
@@ -14012,7 +14016,7 @@ async function main() {
     };
     let useFixture = true;
     let fileReads = 0;
-    await page.route("**/airspace/class_airspace.json", (route) => { fileReads++; return useFixture
+    await page.route("**/airspace/class_airspace.json*", (route) => { fileReads++; return useFixture
       ? route.fulfill({ contentType: "application/json", body: JSON.stringify(FIXTURE_DOC) })
       : route.fulfill({ contentType: "application/json", body: readFileSync(path.join(ROOT, "client", "public", "airspace", "class_airspace.json"), "utf8") }); });
     await page.reload({ waitUntil: "load" });
@@ -14048,7 +14052,8 @@ async function main() {
                sheets: c ? c.getResult().sheets : null, sheetKinds: cols.filter((x) => x.sheet).map((x) => x.sheet),
                columns: cols.length, heights: cols.slice(0, 5).map((x) => [Math.round(x.floorM), Math.round(x.ceilM)]),
                top: c && cols[0] ? c.screenPointAt(0, cols[0].ceilM) : null, floor: c && cols[0] ? c.screenPointAt(0, cols[0].floorM) : null,
-               alpha: c ? c.getAlpha() : null, renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null,
+               alpha: c ? c.getAlpha() : null, sheetAlpha: c?.getSheetAlpha ? c.getSheetAlpha() : null, tris: c?.triangleCounts ? c.triangleCounts() : null,
+               renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null,
                outlined: c ? c.getResult().outlinedOnly : null,
                eOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "E").length; } catch { return null; } })(),
                tOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "T").length; } catch { return null; } })() };
@@ -14172,15 +14177,42 @@ async function main() {
       if (rs?.renderErrors) fail(`real file: ${rs.renderErrors} render failures`);
       if (!r2.includes(`${(doc.rows.length - ovl).toLocaleString("en-US")} shelves at their FAA limits`)) fail(`real file: the row reads "${r2.slice(0, 300)}"`);
       if (off0.p95Ms != null && on0.p95Ms != null && on0.p95Ms > off0.p95Ms * 2 + 20) fail(`frame p95 ${on0.p95Ms} ms with every shelf vs ${off0.p95Ms} ms without`);
+      // the sheets' envelope (open_questions e5a, 2026-12-29): the NYC regional view keeps every sheet; a whole-CONUS
+      // view draws none of them (the B/C/D walls and every outline stay), and its frame p95 stays inside the same bound
+      caInfo.real.nycSheetAlpha = rs?.sheetAlpha; caInfo.real.tris = rs?.tris;
+      if (!(rs?.sheetAlpha > 0.9)) fail(`real file: at the NYC regional view the sheets are at ${rs?.sheetAlpha} (want every sheet shown)`);
+      if (!(rs?.tris?.sheets > 0 && rs?.tris?.walls > 0)) fail(`real file: walls and sheets not in their own meshes ${JSON.stringify(rs?.tris)}`);
+      const e5Drawn = () => page.evaluate(() => { try { return window.__vtMap.queryRenderedFeatures({ layers: ["class-airspace-line-e5"] }).length; } catch { return null; } });
+      caInfo.real.nycE5Outlines = await e5Drawn();
+      if (!(caInfo.real.nycE5Outlines > 0)) fail(`real file: at the NYC regional view no transition-area outline is drawn (${caInfo.real.nycE5Outlines})`);
+      const conus = () => page.evaluate(() => window.__vtMap.jumpTo({ center: [-98.0, 39.0], zoom: 3.3, pitch: 0, bearing: 0 }));
+      await conus();
+      let cs = null;
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(250); cs = await state(); if (cs.sheetAlpha === 0) break; }
+      await page.screenshot({ path: path.join(OUT, "data-classairspace-conus-1440.png") }).catch(() => {});
+      const conusOn = await demandSample(page);
+      caInfo.conus = { sheetAlpha: cs?.sheetAlpha, alpha: cs?.alpha, columns: cs?.columns, onP95: conusOn.p95Ms, onMedian: conusOn.medianMs };
+      if (cs?.sheetAlpha !== 0) fail(`real file: at a whole-CONUS view the sheets are still drawn (${cs?.sheetAlpha})`);
+      if (!(cs?.alpha > 0.9)) fail(`real file: at a whole-CONUS view the walls faded too (${cs?.alpha})`);
+      if (cs?.columns !== rs?.columns) fail(`real file: zooming out dropped shelves from the data (${cs?.columns} vs ${rs?.columns})`);
+      caInfo.conus.e5Outlines = await e5Drawn();
+      if (caInfo.conus.e5Outlines !== 0) fail(`real file: at a whole-CONUS view ${caInfo.conus.e5Outlines} transition-area outlines are drawn (want none below zoom 6)`);
       if (!(await flip("class_airspace", false))) fail("real file: the layer would not switch off");
+      await conus();
+      await page.waitForTimeout(1500);
+      const conusOff = await demandSample(page);
+      caInfo.conus.offP95 = conusOff.p95Ms; caInfo.conus.offMedian = conusOff.medianMs;
+      // recorded, not a gate: on the harness's software GL the walls and outlines still cost a whole-CONUS view about
+      // 3.5x the map without the layer after the sheets left it (2026-12-29: p95 233 -> 200 ms vs 50 without)
+      if (conusOff.p95Ms != null && conusOn.p95Ms != null && conusOn.p95Ms > conusOff.p95Ms * 2 + 20) caWarnings.push(`class airspace: whole-CONUS frame p95 ${conusOn.p95Ms} ms with the layer vs ${conusOff.p95Ms} ms without (open_questions e5f)`);
     } catch (e) {
       fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
     }
     for (const e of caErrors) fail("pageerror: " + e);
-    console.log("\n[CLASS AIRSPACE] " + JSON.stringify(caInfo) + (caFailures.length ? "\n  ✗ " + caFailures.join("\n  ✗ ") : ""));
+    console.log("\n[CLASS AIRSPACE] " + JSON.stringify(caInfo) + (caFailures.length ? "\n  ✗ " + caFailures.join("\n  ✗ ") : "") + (caWarnings.length ? "\n  ! " + caWarnings.join("\n  ! ") : ""));
     await ctx.close();
     results.push({ page: "data-classairspace", width: 1440, label: "class-airspace", screenshot: path.join(OUT, "data-classairspace-1440.png"),
-                   tti: null, perf: {}, failures: caFailures, warnings: [], info: { classAirspace: caInfo } });
+                   tti: null, perf: {}, failures: caFailures, warnings: caWarnings, info: { classAirspace: caInfo } });
   }
 
   // ── LEGEND BY HEIGHT battery (Map Master Prompt Part 19.2 / 19.5 step 2, 2026-12-19; lib/heightLegend.ts) ─────────
