@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   pct, usd, bandPct, ageText, callState, skillText, calChart, dotRadius, forecastKpis, shortDate, type ForecastCall, type CalBin,
-  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, type DailyCall, type DailyAccuracy,
+  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, smallStockNote, type SmallStockResult, type DailyCall, type DailyAccuracy,
 } from "./forecast";
 
 const call = (over: Partial<ForecastCall> = {}): ForecastCall => ({
@@ -155,6 +155,16 @@ test("dailyKpis: honest defaults before any resolution; skill vs coin flip once 
   assert.equal(thin[1].tone, undefined);
   assert.match(thin[2].line, /thin$/);
   assert.deepEqual(dailyKpis(null).map((t) => t.value), ["—", "—", "—", "—", "—"]);
+});
+
+test("smallStockNote: says it has not run yet, then what it found, in plain words", () => {
+  assert.equal(smallStockNote(undefined), null);
+  assert.match(smallStockNote(null)!, /33 tests are written down.*will show here/);
+  const r: SmallStockResult = { verdict: "NOTHING_PREDICTS", why: "none of 33 tests beat the base rate", generated_at: "", as_of: "2026-11-27", holdout_from: "2022-01-01",
+    n_tests: 33, predicts: 0, pays: 0, doc: "d", names_a_day: 1203.4, up_rate: { D1: 0.4712, D2: 0.46, W5: 0.45 }, round_trip_cost_pct: 1.234 };
+  assert.equal(smallStockNote(r), "small stocks, delisted ones included, about 1203 a day since 2022: nothing told up from down better than how often such stocks rise anyway. 0 of 33 tests beat the comparison and 0 paid after costs. They closed higher on 47.1% of days. Buying and selling one costs about 1.2%.");
+  assert.match(smallStockNote({ ...r, verdict: "PREDICTS_AND_PAYS_PROVISIONAL", predicts: 2, pays: 1 })!, /must still hold on days after the test/);
+  assert.match(smallStockNote({ ...r, verdict: "SOMETHING_NEW", up_rate: null, round_trip_cost_pct: null })!, /none of 33 tests beat the base rate\. 0 of 33.*after costs\.$/);
 });
 
 test("liveText / notes: the live band says what it is and how old it is", () => {

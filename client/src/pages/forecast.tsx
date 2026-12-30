@@ -22,7 +22,7 @@ import { authErrorKind, notifySessionExpired, SESSION_EXPIRED_NOTICE } from "@/l
 import {
   type ForecastReport, type ForecastCall, type CalBin, type Accuracy, type DailyCall, type DailyAccuracy, type DailyReport, type Horizon,
   GROUP_LABEL, VOL_LABEL, RANGE_SOURCE_LABEL, pct, usd, bandPct, ageText, callState, skillText, calChart, dotRadius, forecastKpis,
-  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, shortDate, fixed,
+  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, shortDate, fixed, smallStockNote,
 } from "@/lib/forecast";
 import { Bar, KpiStrip, KpiTile, Panel } from "./cockpit";
 
@@ -353,6 +353,7 @@ function StudyCard({ d }: { d: DailyReport }) {
       <div className="vt-fc-meta vt-fc-m">
         direction: {x.passed} of {x.tests} pre-registered features beat the base rate · SPY base rate {pct(x.spy_base_rate, 1)} up, Brier {x.spy_brier_base_rate.toFixed(4)} vs coin flip 0.25 ({signedPct(x.spy_skill_vs_coinflip)}) — the drift, not a signal
       </div>
+      {smallStockNote(d.study.small_stocks) ? <div className="vt-fc-meta vt-fc-m" data-vt-fc-small>{smallStockNote(d.study.small_stocks)}</div> : null}
       <div className="vt-fc-meta">{r.doc} · {x.doc}</div>
     </div>
   );

@@ -614,6 +614,7 @@ class TestDailyReport(DailyStore):
         self.assertIsNone(d["latest"])
         self.assertTrue(d["accuracy"]["thin"])
         self.assertEqual(d["direction_features"], [])
+        self.assertIsNone(d["study"]["small_stocks"])   # before the registered study's one run
         json.dumps(r)
 
     def test_daily_report_joins_scores_live_and_skill_references(self):

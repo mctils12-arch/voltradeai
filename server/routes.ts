@@ -207,6 +207,7 @@ import { registerFiresCompletenessRoutes } from "./firesCompleteness";
 import { registerXbrlFramesRoutes } from "./xbrlFrames";
 import { boot13FCompleteness } from "./edgar13fCompleteness";
 import { bootEventStudy } from "./eventStudy";
+import { bootSmallStockStudy } from "./smallStockStudy";
 import { platformStats } from "./platformStats";
 import {
   bootEarnings8kPoll, latestEarnings8Ks, parseEarnings8kHistoryQuery, readEarnings8kHistoryWindow,
@@ -1872,6 +1873,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Saturday 07:00-15:00 ET, waits while another panel reader runs, once per ISO
   // week, same long-job lane. VOLTRADE_EVENT_STUDY=0 disables.
   bootEventStudy();
+  // One night run of the pre-registered small-stock direction study on the same
+  // panel (server/smallStockStudy.ts): starts 00:30-03:15 ET, over by 04:00 ET,
+  // waits while a panel reader runs or memory is short; after its result it
+  // starts nothing. VOLTRADE_SMALL_STOCK_STUDY=0 disables.
+  bootSmallStockStudy();
 
   // Weekly in-process gate-2 test of the github_org_engineering_momentum root
   // (server/githubGate2.ts): Sunday 19:00-20:00 ET start, after earningsQoq and

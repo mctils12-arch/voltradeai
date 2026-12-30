@@ -825,7 +825,8 @@ function forecastDailyFixture() {
       return { session: s, n: rs.length, resolved: x.n, hits: x.hits, hit_rate: x.hit_rate, brier: x.brier, in_range_rate: x.in_range_rate, interval_score_pct: x.interval_score_pct, range_skill_vs_constant: x.range_skill_vs_constant }; }),
     open: cur.length,
     study: { range: { doc: "research/forecast_daily_study_2026-11-04.md", holdout: "2019-01-02 → 2026-11-02", spy_coverage: 0.7081, spy_skill_vs_constant: 0.0793, spy_skill_vs_current: 0.0604, iv_names_coverage: 0.6838, iv_names_skill_vs_constant: 0.0445, names_coverage: 0.6579, names_skill_vs_constant: 0.0386 },
-      direction: { doc: "research/forecast_direction_study_2026-11-04.md", holdout: "2019-01-02 → 2026-11-02", tests: 14, passed: 0, spy_base_rate: 0.5508, spy_brier_base_rate: 0.24767, spy_skill_vs_coinflip: 0.0093 } },
+      direction: { doc: "research/forecast_direction_study_2026-11-04.md", holdout: "2019-01-02 → 2026-11-02", tests: 14, passed: 0, spy_base_rate: 0.5508, spy_brier_base_rate: 0.24767, spy_skill_vs_coinflip: 0.0093 },
+      small_stocks: null },
     method: "Direction: P(up) = the point-in-time base rate (fixture).",
     caveats: ["Experimental model, shadow only: nothing trades on these calls."],
   };

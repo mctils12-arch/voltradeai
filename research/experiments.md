@@ -129504,3 +129504,17 @@ FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or sc
 NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 [RESEARCH] — Can anything predict up or down on small stocks? The registered study's runner: one night run, result on the forecast page (small_stock_direction.py, server/smallStockStudy.ts)
+VERSION: v1.0.1999 (main read v1.0.1998).
+TERRITORY: research + T-CLIENT (one sentence in the forecast page's Research check). Nothing trades on it; no order, size, threshold or trading price source changes.
+ASK (owner, verbatim): "but how does it know that it was the call and not how we do someing or are metrix are off"; to the recheck and this study: "Yes, start both".
+REGISTRATION: research/small_stock_direction_prereg_2026-12-29.md, committed as c2fe84ea before any code or result. 33 tests, two pass marks ("predicts" and "pays"), p < 0.05/33, holdout from 2022.
+BUILT: the runner (features known at the close, models refit once a year on finished outcomes, whole-day block bootstrap, costs on both sides) and a job that starts between 00:30 and 03:15 ET, is killed after 40 minutes, waits while a panel job, the sky night or a retrain runs or less than 3 GB is free, and starts nothing once there is a result.
+A LOOK IS NOT SPENT when the inputs are unfit: no asset names (funds would pass as stocks), under 200 delisted series, or under 100 small stocks a day. Those are counts; no outcome is read.
+CHECKED on made-up prices only: features do not change when later bars do; a planted signal passes both marks, noise neither; the same signal in dear stocks predicts and does not pay; training ends 15 sessions before the year it predicts; a stock that stops trading counts as -30%. 5.9 million made-up rows: about 5 s a straight-line test, 63 s a tree test, 975 MB at the peak (budget 1,500).
+PRIOR: as registered. Anything pays after costs: 4%.
+FALSIFIED BY: a peak or a run time near its budget on the server; a result whose small stocks' up-rate is far from the forecast page's own.
+NOT CHECKED: the live server, the real panel. The page picture could not be taken here (no browser download).
+ROLLBACK: VOLTRADE_SMALL_STOCK_STUDY=0, or revert.
+STARVED: yes. Queued: the forecast's own starting prices; a filing-date test.

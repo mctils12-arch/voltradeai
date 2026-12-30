@@ -1257,10 +1257,17 @@ def daily_report(path: Optional[str] = None, scores_path: Optional[str] = None, 
                         "bins": calibration_bins((float(c["p_up"]), int(s["outcome_up"])) for c, s in resolved)},
         "sessions": rows,
         "open": sum(1 for c in calls if c["id"] not in scores),
-        "study": DAILY_STUDY,
+        "study": {**DAILY_STUDY, "small_stocks": small_stock_result()},
         "method": DAILY_METHOD,
         "caveats": DAILY_CAVEATS,
     }
+
+
+def small_stock_result() -> Optional[dict]:
+    """The pre-registered small-stock direction study's result, or None before its one run. Shown, never used by a call."""
+    import small_stock_direction as study
+    import storage_config
+    return study.summary(os.path.join(storage_config.SMALL_STOCK_DIR, "latest.json"))
 
 
 # The research numbers the page shows beside the live record (which starts at
