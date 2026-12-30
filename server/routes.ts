@@ -62,6 +62,7 @@ import { bootSkyNight } from "./skyNight";
 import { registerAircraftDayTraceRoute } from "./aircraftDayTrace";
 import { startTrackedPlaneLog } from "./trackedPlaneLog";
 import { registerArrivalRoutes, startArrivalLog } from "./arrivalLog";
+import { startUsFeedCheck } from "./usFeedCheck";
 import { startMeteorsPoller, METEORS_QUIET_AFTER_DAYS } from "./meteors";
 import { readWindow, WINDOW_MAX_SPAN_SEC, WINDOW_STEP_OPTIONS_SEC } from "./aircraftWindow";
 import { nearestAirport } from "./airportsIndex";
@@ -1099,6 +1100,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerPastSkyRoutes(app); // a past flight whole, and the real planes around it: GET /api/data/aircraft/past-track, /past-sky, /past-flights (server/skyRoutes.ts, pastSky.ts)
   // landings at Charlotte Douglas: runway, touchdown, stop, and how long the taxi takes (server/arrivalLog.ts)
   registerArrivalRoutes(app, startArrivalLog({ cifp: () => { const c = getFlightPlanContext().cifp?.() ?? null; return c ? cifpAirport(c.idx, "KCLT") : null; } }));
+  startUsFeedCheck(); // four measuring rounds of the plane feeds over the US, counts only; off unless US_FEED_CHECK=on (server/usFeedCheck.ts)
   // GET /api/data/aircraft/daytrace/:hex — one opened plane's whole recorded day (server/aircraftDayTrace.ts)
   registerAircraftDayTraceRoute(app, { fetchImpl: fetch });
 

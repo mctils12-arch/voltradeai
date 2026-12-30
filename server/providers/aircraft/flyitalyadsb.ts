@@ -76,7 +76,7 @@ export const FLYITALY_ADSB: AircraftProviderSpec = {
   },
   enabled: false,
   legacy: {
-    paths: ["server/flyItalyFeed.ts (Europe and the Middle East, asked by server/sweepFailover.ts)"],
+    paths: ["server/flyItalyFeed.ts (Europe and the Middle East, asked by server/sweepFailover.ts; and by server/usFeedCheck.ts, off unless US_FEED_CHECK=on)"],
     gatedByEnv: ["FLYITALYADSB_API_KEY"],
   },
   verified: {
