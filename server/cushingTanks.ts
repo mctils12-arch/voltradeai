@@ -22,7 +22,9 @@
 import type { Express } from "express";
 import fs from "fs";
 import path from "path";
+import type { FreshRow } from "../shared/freshnessTypes";
 import { scheduleFirstTick } from "./firstTick";
+import { setOwnRowSource } from "./freshnessTable";
 import { beat, zonedParts } from "./jobHeartbeat";
 import { execGroupKill } from "./pythonExec";
 import { repoDataPath } from "./repoFiles";
@@ -52,6 +54,8 @@ export interface HubPoint { date: string; mbbl: number; pictures: number }
 export interface TankReadings {
   method: number; checked: string; pictures: Picture[]; tanks: Record<string, Array<number | null>>;
   hub: HubPoint[]; eia: Array<[string, number]>;
+  /** passes looked at and left out, by the picture's name, with why */
+  skipped?: Record<string, string>;
 }
 
 export function cushingTanksEnabled(env: Record<string, string | undefined> = process.env): boolean {
@@ -152,7 +156,72 @@ export function tankHistory(r: TankReadings, tanks: readonly TankRow[], id: stri
   return { id, levels };
 }
 
+// ── how fresh (the Data quality page's row, server/freshnessTable.ts) ────────
+
+export const CUSHING_TANKS_ROW = "imagery:cushing_tanks";
+const DAY_MS = 86_400_000;
+/** Sentinel-2 passes over Cushing at least every 5 days: this long without any pass means the archive, not the sky. */
+export const PASS_LATE_DAYS = 12;
+
+export interface FreshFacts { checked: string; picture: string; /** newer passes left out, oldest first */ after: Array<{ date: string; why: string }>; usualDays: number; longestDays: number }
+
+/** Pure: the few dates the row needs, so the whole file is not kept for it. */
+export function freshFacts(r: TankReadings): FreshFacts {
+  const days = r.pictures.map((p) => Date.parse(p.date));
+  const last = days[days.length - 1];
+  const year = days.filter((d) => last - d <= 365 * DAY_MS);
+  const gaps = year.slice(1).map((d, i) => (d - year[i]) / DAY_MS);
+  const after = Object.entries(r.skipped ?? {}).flatMap(([name, why]) => {
+    const m = /_(\d{4})(\d{2})(\d{2})_/.exec(name);
+    const date = m ? `${m[1]}-${m[2]}-${m[3]}` : "";
+    return date > r.pictures[r.pictures.length - 1].date ? [{ date, why }] : [];
+  }).sort((a, b) => a.date.localeCompare(b.date));
+  return {
+    checked: r.checked, picture: r.pictures[r.pictures.length - 1].date, after,
+    usualDays: gaps.length ? Math.round(gaps.reduce((a, b) => a + b, 0) / gaps.length) : 9, longestDays: gaps.length ? Math.max(...gaps) : 0,
+  };
+}
+
+const dayWords = (iso: string) => new Date(iso).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric", timeZone: "UTC" });
+const nDays = (n: number) => `${n} day${n === 1 ? "" : "s"}`;
+
+/** Pure: "the feed broke" (the daily look or the passes stopped) apart from "waiting on clouds". */
+export function cushingTanksFreshRow(f: FreshFacts | null, enabled: boolean, nowMs: number): FreshRow {
+  const base = { id: CUSHING_TANKS_ROW, group: "imagery" as const, label: "Oil tank levels at Cushing", explain: true };
+  if (!f) return { ...base, newest: null, cadence_h: null, age_h: null, status: "dead", note: "The readings could not be loaded." };
+  const newest = new Date(f.picture).toISOString();
+  const age = Math.round((nowMs - Date.parse(f.picture)) / 360_000) / 10;
+  const row = { ...base, newest, cadence_h: f.usualDays * 24, age_h: age };
+  const looked = `Last looked ${dayWords(f.checked)}, ${new Date(f.checked).toISOString().slice(11, 16)} UTC.`;
+  const often = `Over the past year a clear picture came every ${nDays(f.usualDays)} on average, and the longest wait was ${f.longestDays}.`;
+  if (!enabled) return { ...row, status: "off", status_text: "switched off", note: `The daily look is switched off. ${looked}` };
+  const lookAge = (nowMs - Date.parse(f.checked)) / DAY_MS;
+  if (lookAge > 2) return { ...row, status: lookAge > 5 ? "stale" : "late", status_text: "not looking", note: `The daily look has not finished for ${nDays(Math.floor(lookAge))}, so a new picture may be waiting. ${looked}` };
+  const pass = f.after.length ? f.after[f.after.length - 1].date : f.picture;
+  const passAge = Math.floor((nowMs - Date.parse(pass)) / DAY_MS);
+  if (passAge > PASS_LATE_DAYS) return { ...row, status: passAge > 2 * PASS_LATE_DAYS ? "stale" : "late", status_text: "no pictures arriving", note: `No picture of any kind, clear or cloudy, has arrived for ${nDays(passAge)}, though the satellites pass at least every 5 days. ${looked}` };
+  const cloudy = f.after.length;
+  const since = !cloudy ? "No newer pass has arrived yet." : cloudy === 1 ? `The one pass since the newest clear picture, on ${dayWords(pass)}, was too cloudy or unclear.`
+    : `All ${cloudy} passes since the newest clear picture were too cloudy or unclear, the last on ${dayWords(pass)}.`;
+  const note = `${looked} ${since} ${often}`;
+  return age > f.usualDays * 24 && cloudy ? { ...row, status: "event", status_text: "waiting on clouds", note } : { ...row, status: "fresh", note };
+}
+
+let factsMemo: { key: string; facts: FreshFacts | null } | null = null;
+/** The row now. The file is read again only when it changed. */
+export function cushingTanksRowNow(env: Record<string, string | undefined> = process.env, nowMs: number = Date.now()): FreshRow {
+  const key = `${cushingTanksEnabled(env)}|${stampOf(path.join(cushingTanksRoot(env), "readings.json"))}`;
+  if (!factsMemo || factsMemo.key !== key) {
+    const held = memo;
+    const { readings } = loadCushingTanks(env, nowMs);
+    factsMemo = { key, facts: readings ? freshFacts(readings) : null };
+    if (!held) memo = null; // read for the dates only: the parsed file is not kept
+  }
+  return cushingTanksFreshRow(factsMemo.facts, cushingTanksEnabled(env), nowMs);
+}
+
 export function registerCushingTanks(app: Express): void {
+  setOwnRowSource(CUSHING_TANKS_ROW, () => cushingTanksRowNow());
   app.get("/api/data/cushing-tanks", (req, res) => {
     const { readings, tanks } = loadCushingTanks();
     if (!readings || !tanks.length) return res.status(503).json({ error: "The tank readings could not be loaded" });

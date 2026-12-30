@@ -7,10 +7,12 @@ import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
+  CUSHING_TANKS_ROW, cushingTanksFreshRow, cushingTanksRowNow, type FreshFacts,
   CUSHING_TANKS_ACCURACY, CUSHING_TANKS_JOB, CUSHING_TANKS_TIMEOUT_MS, CUSHING_TANKS_WINDOW_END_MIN, CUSHING_TANKS_WINDOW_START_MIN, LEVEL_MAX_AGE_DAYS, READ_MIN_R_M,
   checkReadings, cushingTanksEnabled, cushingTanksPayload, cushingTanksRoot, decideCushingTanks, inCushingTanksWindow, loadCushingTanks,
   parseCushingTanksSummary, pickReadings, runCushingTanks, tankHistory, type TankReadings, type TankRow,
 } from "./cushingTanks";
+import { buildFreshnessTable } from "./freshnessTable";
 import { JOB_REGISTRY } from "./jobHeartbeat";
 import type { WalkforwardExec } from "./walkforward";
 
@@ -114,4 +116,36 @@ test("wired: the route and the job start with the server, and the build ships wh
   // the bot's own code never reads it
   for (const f of ["bot_engine.py", "server/bot.ts"]) if (fs.existsSync(path.join(root, f))) assert.doesNotMatch(read(f), /cushing_tanks|cushingTanks/);
   assert.ok(CUSHING_TANKS_ACCURACY.hub.averageMbbl > 1 && CUSHING_TANKS_ACCURACY.tank.over20Share > 0, "the error is stated");
+});
+
+test("freshness: waiting on clouds reads apart from a feed that broke", () => {
+  const at = Date.parse("2026-12-30T15:00:00Z");
+  const f: FreshFacts = { checked: "2026-12-30T10:12:00+00:00", picture: "2026-12-24", after: [{ date: "2026-12-29", why: "cloud" }], usualDays: 9, longestDays: 30 };
+  const now = cushingTanksFreshRow(f, true, at);
+  assert.equal(now.status, "fresh");
+  assert.equal(now.newest, "2026-12-24T00:00:00.000Z");
+  assert.equal(now.note, "Last looked Dec 30, 2026, 10:12 UTC. The one pass since the newest clear picture, on Dec 29, 2026, was too cloudy or unclear. Over the past year a clear picture came every 9 days on average, and the longest wait was 30.");
+  const wait = cushingTanksFreshRow({ ...f, picture: "2026-12-12", after: [{ date: "2026-12-19", why: "cloud" }, { date: "2026-12-29", why: "cloud" }] }, true, at);
+  assert.equal(wait.status, "event");
+  assert.equal(wait.status_text, "waiting on clouds");
+  assert.match(wait.note!, /All 2 passes since the newest clear picture were too cloudy or unclear, the last on Dec 29, 2026/);
+  const notLooking = cushingTanksFreshRow({ ...f, checked: "2026-12-27T10:12:00+00:00" }, true, at);
+  assert.equal(notLooking.status, "late");
+  assert.equal(notLooking.status_text, "not looking");
+  assert.equal(cushingTanksFreshRow({ ...f, checked: "2026-12-20T10:12:00+00:00" }, true, at).status, "stale");
+  const none = cushingTanksFreshRow({ ...f, picture: "2026-12-10", after: [{ date: "2026-12-15", why: "cloud" }] }, true, at);
+  assert.equal(none.status, "late");
+  assert.equal(none.status_text, "no pictures arriving");
+  assert.equal(cushingTanksFreshRow(f, false, at).status, "off");
+  assert.equal(cushingTanksFreshRow(null, true, at).status, "dead");
+});
+
+test("freshness: the dates come from the shipped file, and the table carries the row", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tanks-fresh-"));
+  const row = cushingTanksRowNow({ DATA_DIR: dir }, Date.parse("2026-12-30T01:00:00Z"));
+  assert.equal(row.id, CUSHING_TANKS_ROW);
+  assert.equal(row.explain, true);
+  assert.ok(row.cadence_h! >= 5 * 24 && row.cadence_h! <= 15 * 24, `usual gap ${row.cadence_h! / 24} days`);
+  const t = buildFreshnessTable({ streams: null, faa: { cifp: null, dtpp: null, nasr: null, aero: null }, jobs: null, own: [row] }, Date.now());
+  assert.ok(t.rows.some((r) => r.id === CUSHING_TANKS_ROW));
 });

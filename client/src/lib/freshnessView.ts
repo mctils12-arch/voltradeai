@@ -48,7 +48,7 @@ export const FRESH_COLOR: Record<FreshStatus, string> = {
   session: "var(--text-tertiary)",
   off: "var(--text-tertiary)",
 };
-export const FRESH_GROUP_LABEL: Record<FreshRow["group"], string> = { archive: "archive", faa: "FAA cycle", job: "scheduled job", dataset: "built map dataset", serving: "serving (5xx share)" };
+export const FRESH_GROUP_LABEL: Record<FreshRow["group"], string> = { archive: "archive", faa: "FAA cycle", job: "scheduled job", dataset: "built map dataset", serving: "serving (5xx share)", imagery: "satellite pictures" };
 
 /** an age or a cadence in hours, read at a glance */
 export function fmtHours(h: number | null): string {
@@ -73,11 +73,12 @@ export function freshnessSummary(t: FreshnessTable): string {
   return FRESH_ORDER.filter((s) => (t.counts[s] ?? 0) > 0).map((s) => `${t.counts[s]} ${FRESH_LABEL[s]}`).join(" · ");
 }
 
-/** Rows shown before "show all": every alarm, then the rest in the table's
- *  own order, up to `n` (never fewer than the alarms). */
+/** Rows shown before "show all": every alarm, then the rows that explain themselves, then the rest
+ *  in the table's own order, up to `n` (never fewer than the alarms). */
 export function shownFreshRows(t: FreshnessTable, all: boolean, n = 12): FreshRow[] {
   if (all) return t.rows;
   const alarms = t.rows.filter((r) => FRESH_ALARM.includes(r.status));
-  const rest = t.rows.filter((r) => !FRESH_ALARM.includes(r.status));
+  const quiet = t.rows.filter((r) => !FRESH_ALARM.includes(r.status));
+  const rest = [...quiet.filter((r) => r.explain), ...quiet.filter((r) => !r.explain)];
   return [...alarms, ...rest.slice(0, Math.max(0, n - alarms.length))];
 }

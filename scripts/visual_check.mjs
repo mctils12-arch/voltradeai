@@ -1147,6 +1147,9 @@ const PAGES = {
         r("archive:griddemand", "archive", "griddemand", 6.9, 6, "fresh", "EIA-930 posts in batches: gaps of 7-9 h seen 2026-12-06"),
         r("archive:cropconditions", "archive", "cropconditions", 957.7, 168, "off", "USDA crop progress runs April-November"),
         r("archive:fdicfailures", "archive", "fdicfailures", 2445.8, null, "event", "bank failures as they occur"),
+        // 2026-12-30: a satellite feed that waits for a clear sky says so, with its reason under its name
+        { ...r("imagery:cushing_tanks", "imagery", "Oil tank levels at Cushing", 267, 216, "event",
+          "Last looked Dec 30, 2026, 10:12 UTC. All 2 passes since the newest clear picture were too cloudy or unclear, the last on Dec 29, 2026. Over the past year a clear picture came every 9 days on average, and the longest wait was 30."), status_text: "waiting on clouds", explain: true },
         r("archive:sentinel2", "archive", "sentinel2", null, null, "session", "revisit- and cloud-dependent"),
         // built map datasets (Part 2 stale alarm, 2026-12-08): one past its declared age, one fresh
         r("dataset:offshore_platforms", "dataset", "Offshore oil and gas platforms", 2184, 720, "stale",
@@ -5645,6 +5648,19 @@ async function main() {
             if (n.text !== "writes only when a program starts or changes; no poll has succeeded since the server started at 13:50 UTC") ff(`the note reads "${n.text}"`);
             if (n.left < 0 || n.right > n.vw + 0.5) ff(`the note runs outside the window (${Math.round(n.left)}..${Math.round(n.right)} of ${n.vw})`);
             if (n.over > 1) ff(`the page scrolls sideways by ${n.over}px`);
+          }
+        }
+        {
+          const tf = (m) => checks.failures.push("data quality, tank feed row: " + m);
+          const row = page.locator('[data-vt-fresh="imagery:cushing_tanks"]');
+          if ((await row.count()) !== 1) tf("not among the rows shown first");
+          else {
+            const said = (await row.innerText()).replace(/\s+/g, " ");
+            for (const want of ["Oil tank levels at Cushing", "Last looked Dec 30, 2026", "satellite pictures", "waiting on clouds", "11.1 d", "every 9 d"]) if (!said.includes(want)) tf(`"${want}" missing from "${said}"`);
+            await row.scrollIntoViewIfNeeded();
+            const b = await row.boundingBox();
+            if (b && (b.x < 0 || b.x + b.width > vp.w + 0.5)) tf(`the row runs outside the window (${Math.round(b.x)}..${Math.round(b.x + b.width)} of ${vp.w})`);
+            await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-tank-feed.png`) });
           }
         }
         const fail = (m) => checks.failures.push("data quality, archive checks: " + m);

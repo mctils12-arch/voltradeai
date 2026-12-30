@@ -28,6 +28,9 @@
 //   built datasets (server/datasetFreshness.ts; datacore/datasets.json): a baked
 //     map dataset is fresh until its data (the manifest's source_date) is older
 //     than the dataset's declared max_age_h, stale after; dead = no manifest.
+//   satellite pictures (server/cushingTanks.ts): judged on whether the daily look
+//     runs and whether passes still arrive. A wait for a clear sky is no fault:
+//     the row says "waiting on clouds" and is not judged.
 // Any late, stale or dead row makes the block "degraded". It NEVER gates the
 // top-level status or the HTTP code (healthGate.ts decides those).
 //
@@ -313,11 +316,11 @@ export interface FreshnessTable {
 
 const ORDER: Record<FreshStatus, number> = { dead: 0, stale: 1, late: 2, idle: 3, fresh: 4, off: 5, event: 6, session: 7 };
 
-export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null; faa: FaaInputs; jobs: readonly JobFact[] | null; datasets?: readonly FreshRow[]; serving?: readonly FreshRow[]; heartbeats?: Readonly<Record<string, Heartbeat>> }, nowMs: number): FreshnessTable {
+export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null; faa: FaaInputs; jobs: readonly JobFact[] | null; datasets?: readonly FreshRow[]; serving?: readonly FreshRow[]; own?: readonly FreshRow[]; heartbeats?: Readonly<Record<string, Heartbeat>> }, nowMs: number): FreshnessTable {
   const missing: string[] = [];
   if (!inp.streams) missing.push("archive streams (the inventory's first scan has not landed)");
   if (!inp.jobs) missing.push("job heartbeats");
-  const rows = [...(inp.streams ? archiveRows(inp.streams, nowMs, inp.heartbeats ?? {}) : []), ...faaRows(inp.faa, nowMs), ...(inp.jobs ? jobRows(inp.jobs, nowMs) : []), ...(inp.datasets ?? []), ...(inp.serving ?? [])]
+  const rows = [...(inp.streams ? archiveRows(inp.streams, nowMs, inp.heartbeats ?? {}) : []), ...faaRows(inp.faa, nowMs), ...(inp.jobs ? jobRows(inp.jobs, nowMs) : []), ...(inp.datasets ?? []), ...(inp.serving ?? []), ...(inp.own ?? [])]
     .sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
   const counts = { fresh: 0, late: 0, stale: 0, dead: 0, idle: 0, event: 0, session: 0, off: 0 } as Record<FreshStatus, number>;
   for (const r of rows) counts[r.status]++;
@@ -348,6 +351,16 @@ export function heartbeatsNow(): Record<string, Heartbeat> {
   heartbeatSources.forEach((fn, k) => { try { out[k] = fn(); } catch (e) { console.error("[freshness] heartbeat", k, e instanceof Error ? e.message : e); } });
   return out;
 }
+const ownRowSources = new Map<string, () => FreshRow | null>();
+/** A module that judges its own source registers the row here (server/cushingTanks.ts). */
+export function setOwnRowSource(id: string, fn: (() => FreshRow | null) | null): void {
+  if (fn) ownRowSources.set(id, fn); else ownRowSources.delete(id);
+}
+export function ownRowsNow(): FreshRow[] {
+  const out: FreshRow[] = [];
+  ownRowSources.forEach((fn, k) => { try { const r = fn(); if (r) out.push(r); } catch (e) { console.error("[freshness] row", k, e instanceof Error ? e.message : e); } });
+  return out;
+}
 type DtppStatus = { loaded: boolean; cycle: string | null };
 let dtppStatusSource: (() => DtppStatus) | null = null;
 /** server/procedures.ts registers its d-TPP store's status here. */
@@ -368,5 +381,5 @@ export function liveFreshnessTable(jobs: readonly JobFact[] | null, nowMs = Date
   const serving = (() => { try { return servingRows(servingStats(), nowMs); } catch (e) { console.error("[freshness] serving:", e instanceof Error ? e.message : e); return []; } })();
   // which NASR copy is served (the nightly rollover, nasrTables.ts): it names the FAA NASR row
   const nasrOrigin = (() => { try { return nasrChoice(nowMs).origin; } catch { return null; } })();
-  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), nasrOrigin, aero }, jobs, datasets, serving, heartbeats: heartbeatsNow() }, nowMs);
+  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), nasrOrigin, aero }, jobs, datasets, serving, own: ownRowsNow(), heartbeats: heartbeatsNow() }, nowMs);
 }
