@@ -2335,19 +2335,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const canTilt = (): boolean => globeOn(focusId);
 
   function floorDistM(id: string, n: Vec3): number {
-<<<<<<< HEAD
+    if (isCraft(id)) return CRAFT_FLOOR_M;              // a symbol has no more to show from nearer by
     if (!globeOn(id)) return MIN_ZOOM_RADII * radiusM(id);
     const ll = lonLatOf(id, n);
     const usual = solids[id].minAltM(ll.lonDeg, ll.latDeg, perspectiveScalePx(fovDeg, cssSize().h));
     return pivotR(id, n) + (CRAFT[id] && apolloSitesOn ? craftFloorM(ll.lonDeg, ll.latDeg, usual, CRAFT[id]) : usual);   // down to a lander where one stands
-=======
-    if (isCraft(id)) return CRAFT_FLOOR_M;              // a symbol has no more to show from nearer by
-    if (id !== "moon" || !moonGlobeOn()) return MIN_ZOOM_RADII * radiusM(id);
-    const a = moonAxes();
-    const ll = surfaceLonLat(n, a.X, a.Y, a.Z, a.wDeg);
-    const usual = minAltitudeM(ll.lonDeg, ll.latDeg, perspectiveScalePx(fovDeg, cssSize().h));
-    return pivotR(id, n) + (apolloSitesOn ? craftFloorM(ll.lonDeg, ll.latDeg, usual) : usual);   // down to a lander where one stands
->>>>>>> origin/claude/deep-space-craft
   }
 
   /** Camera offset from a body's centre, and its axes. The lean backs off by itself when a mountain would be in it. */
@@ -3904,8 +3896,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         taken: [...labelRects, ...siteRects.flatMap((s) => (s.label ? [s.label] : []))],
         radiusM,
         hidden: (id, x, y, distM) => {
-          if (moonGlobeDrew && moonNear && distM > nearestOnSphere(pos[id], pos.moon, radiusM("moon"))) return true;
-          return occludedByNearerDisc({ id, x, y, layoutDistM: distM }, moonGlobeDrew && moonNear ? occCand.filter((b) => b.id !== "moon") : occCand);
+          if (nearId && distM > nearestOnSphere(pos[id], pos[nearId], radiusM(nearId))) return true;
+          return occludedByNearerDisc({ id, x, y, layoutDistM: distM }, nearId ? occCand.filter((b) => b.id !== nearId) : occCand);
         },
       });
       craftSpots = painted.spots;

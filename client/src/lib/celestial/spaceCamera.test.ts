@@ -35,25 +35,15 @@ test.after(() => { for (const [k, d] of Object.entries(kept)) if (d) Object.defi
 const W = 1440, H = 900, DEG = Math.PI / 180;
 interface Rig { h: SpaceFrameHandle; run(ms: number, each?: () => void): void; wheel(dy: number, x?: number, y?: number): void; view(): MoonView; ptr(t: string, id: number, x: number, y: number, button?: number): void; twice(x: number, y: number, shift?: boolean): void; tap(x: number, y: number, type?: string): void; said: { site: string[]; body: string[]; empty: number; ground?: string; views: (SpaceView | null)[]; captions: SpaceCaption[] } }
 /** the stand-in's ground height, metres, and how tall it says a lander stands, CSS px. */
-<<<<<<< HEAD
 const ground = { m: 0, tall: 0, warmed: "", tell: () => { /* the Moon says it has changed */ } };
-async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}): Promise<Rig> {
-=======
-const ground = { m: 0, tall: 0, tell: () => { /* the Moon says it has changed */ } };
 async function rig(day = 0, more: Partial<SpaceFrameOptions> = {}, [wide, tall] = [W, H]): Promise<Rig> {
->>>>>>> origin/claude/deep-space-craft
   const { mountSpaceFrame } = await import("./spaceFrame.ts");
   frames = new Map();
   let view: MoonView | null = null;
   const on: Record<string, (e: unknown) => void> = {};
   const said: Rig["said"] = { site: [], body: [], empty: 0, views: [], captions: [] };
-<<<<<<< HEAD
-  const box = { clientWidth: W, clientHeight: H, firstChild: null, insertBefore() { /* */ }, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: W, height: H }), addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, removeEventListener() { /* */ } };
-  const moon = (changed: () => void) => ((ground.tell = changed), { ready: true, canvas: { width: 1, height: 1 }, heightM: () => ground.m, standing: () => ground.tall, warm: (c: { model: string }) => { ground.warmed = c.model; }, credits: () => [{ text: "Kaguya", short: "©JAXA/SELENE" }], stats: () => ({}), dispose() { /* */ }, resize() { /* */ }, render: (v: MoonView) => { view = v; return false; } });
-=======
   const box = { clientWidth: wide, clientHeight: tall, firstChild: null, insertBefore() { /* */ }, style: {}, getBoundingClientRect: () => ({ left: 0, top: 0, width: wide, height: tall }), addEventListener: (k: string, f: (e: unknown) => void) => { on[k] = f; }, removeEventListener() { /* */ } };
-  const moon = (changed: () => void) => ((ground.tell = changed), { ready: true, canvas: { width: 1, height: 1 }, heightM: () => ground.m, standing: () => ground.tall, credits: () => [{ text: "Kaguya", short: "©JAXA/SELENE" }], stats: () => ({}), dispose() { /* */ }, resize() { /* */ }, render: (v: MoonView) => { view = v; return false; } });
->>>>>>> origin/claude/deep-space-craft
+  const moon = (changed: () => void) => ((ground.tell = changed), { ready: true, canvas: { width: 1, height: 1 }, heightM: () => ground.m, standing: () => ground.tall, warm: (c: { model: string }) => { ground.warmed = c.model; }, credits: () => [{ text: "Kaguya", short: "©JAXA/SELENE" }], stats: () => ({}), dispose() { /* */ }, resize() { /* */ }, render: (v: MoonView) => { view = v; return false; } });
   const h = mountSpaceFrame(box as unknown as HTMLElement, {
     timeMs: Date.UTC(2026, 11, 29, 16) + day * 86_400_000, mountMoon: moon as never, mountMars: moon as never,
     getMapSeam: () => ({ zoom: 1, minZoom: 0, centerLatDeg: 35, centerLonDeg: -80 }), applyEarthAnchor() { /* */ }, recenterMap() { /* */ }, onExitToMap() { /* */ },

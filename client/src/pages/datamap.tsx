@@ -305,14 +305,10 @@ import {
   LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE,
 } from "@/lib/celestial/lunarMissions";
 import { OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
-<<<<<<< HEAD
 import { parkedRover } from "@/lib/celestial/moonCraft";
 import { bodyCard, surfaceSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
 import { MARS_SITES, marsSite } from "@/lib/celestial/marsMissions";
-=======
-import { bodyCard, moonSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
 import { getCraftPref, setCraftPref, subscribeCraftPref } from "@/lib/celestial/craftPref";
->>>>>>> origin/claude/deep-space-craft
 import type { SpaceCaption, SpaceView } from "@/lib/celestial/spaceFrame";
 import { SpaceCredits } from "@/components/SpaceCredits";
 // the pref keeps its original storage key (vt.celestial.apolloSites) — renaming
@@ -3621,13 +3617,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const spaceId = `${kind}:${id}`;
     if (detailRef.current?.spaceId === spaceId) { setDetailMin(false); return; } // it is open: show it again, whatever view was asked for
     const read = () => {
-<<<<<<< HEAD
       if (kind === "moonsite") return surfaceSiteCard(id);
-=======
-      if (kind === "moonsite") return moonSiteCard(id);
       const craft = spaceHandleRef.current?.getCraftCard(id);
       if (craft) return craft.card;
->>>>>>> origin/claude/deep-space-craft
       const b = spaceHandleRef.current?.getBodyCard(id);
       return b ? bodyCard(b) : null;
     };
@@ -3637,13 +3629,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     setDetailMin(false);
     setDetail({
       kind, spaceId, ...card, refresh: read,
-<<<<<<< HEAD
-      symbolUrl: site ? siteGlyphDataURL(site, 48) : undefined,
-      actions: SPACE_VIEWS.filter((v) => (v.view === "rover" ? !!site && !!parkedRover(id) : v.view !== "inspect" || site || GROUND_BODIES.has(id))).map(({ view, label, title }) => ({
-=======
       symbolUrl: site ? siteGlyphDataURL(site, 48) : spaceHandleRef.current?.getCraftCard(id)?.symbolUrl,
-      actions: SPACE_VIEWS.filter((v) => v.view !== "inspect" || site || GROUND_BODIES.has(id)).map(({ view, label, title }) => ({
->>>>>>> origin/claude/deep-space-craft
+      actions: SPACE_VIEWS.filter((v) => (v.view === "rover" ? !!site && !!parkedRover(id) : v.view !== "inspect" || site || GROUND_BODIES.has(id))).map(({ view, label, title }) => ({
         label, title, space: view,
         run: () => { if (site) spaceHandleRef.current?.flyToSite(id, view); else spaceHandleRef.current?.flyTo(id, view); },
       })),
@@ -20084,18 +20071,13 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                     { key: "apollo", name: "Missions on the Moon and Mars", icon: <Flag size={15} />,
                       on: celApollo, toggle: () => setApolloSitesPref(!celApollo),
                       status: celApollo
-<<<<<<< HEAD
                         ? `on — ${LUNAR_SITES.length} sites, 1959–2025 (Apollo · Luna/Lunokhod · Surveyor · Chang'e · Chandrayaan-3 · SLIM · commercial landers · deliberate impacts) at published coordinates; click one for the mission card + fly-to. Visible only when the Moon fills enough of the view — ${LUNAR_SIDE_NOTE}. On Mars: ${MARS_SITES.length}, with the rovers where NASA last reported them`
                         : "off. Mission markers hidden" },
-=======
-                        ? `on — ${LUNAR_SITES.length} sites, 1959–2025 (Apollo · Luna/Lunokhod · Surveyor · Chang'e · Chandrayaan-3 · SLIM · commercial landers · deliberate impacts) at published coordinates; click one for the mission card + fly-to. Visible only when the Moon fills enough of the view — ${LUNAR_SIDE_NOTE}`
-                        : "off — lunar mission markers hidden" },
                     { key: "craft", name: "Far-out spacecraft", icon: <Satellite size={15} />,
                       on: celCraft, toggle: () => setCraftPref(!celCraft),
                       status: celCraft
                         ? (craftLine ? `on. ${craftLine}` : "on. Zoom out from the Earth to see them")
                         : "off. Webb, Voyager, the Mars and Moon orbiters and the rest are hidden" },
->>>>>>> origin/claude/deep-space-craft
                     // B6 REALISTIC LIGHTING (2026-08-13 report: "i want this
                     // feature to work on all planets... the missions are on the
                     // dark side and you would not be able to see them, that's

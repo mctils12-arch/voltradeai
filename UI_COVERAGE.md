@@ -19,11 +19,7 @@ page requests it, not that the page shows every field.
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
 | HTTP routes | 345 | 4 | 2 | 25 | 11 |
-<<<<<<< HEAD
 | Diagnostic probes (token-gated) | 38 | 19 | 1 | 14 | 0 |
-=======
-| Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
->>>>>>> origin/claude/deep-space-craft
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
 Map layers: 304 in `datacore/layers.json` (303 live). The /data layers panel, the legend and
