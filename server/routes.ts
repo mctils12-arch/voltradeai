@@ -54,9 +54,13 @@ import { registerAircraftEstimateRoute } from "./aircraftEstimate";
 import { publishFixes } from "./aircraftFixBus";
 import { startGlobalScopes, GLOBAL_SCOPES, GLOBAL_POLL_MS } from "./globalScopes";
 import { registerGlobalAircraftRoutes } from "./globalAircraft";
+import { aircraftLiveLookup } from "./globalAircraft";
 import { setProviderAuditWriter } from "./providers/aircraft/providerEvents";
 import { registerAircraftViewportRoute } from "./aircraftViewportRoute";
 import { registerAircraftTrackDataRoutes } from "./aircraftTrackData";
+import { faaHexForReg } from "./aircraftTrackData";
+import { registerAccountFleetRoutes } from "./accountFleet";
+import { isOwnerSession } from "./ownerAccess";
 import { registerPastSkyRoutes } from "./skyRoutes";
 import { bootSkyNight } from "./skyNight";
 import { registerAircraftDayTraceRoute } from "./aircraftDayTrace";
@@ -1096,6 +1100,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     plan: (q) => resolveFlightPlan(q, getFlightPlanContext()),
   });
   registerAircraftTrackDataRoutes(app, { tracked: () => trackedPoller.getRegistry().planes }); // app data: GET /api/data/aircraft/track/:hex + /fleet (server/aircraftTrackData.ts)
+  registerAccountFleetRoutes(app, { // each account's own planes, for the map's fleet tool (server/accountFleet.ts)
+    db, accountOf: (req) => accounts.accountOf(req), isOwner: isOwnerSession, live: aircraftLiveLookup, hexOf: (reg) => faaHexForReg(reg),
+    tracked: { list: () => trackedPoller.getRegistry().planes, add: (reg) => trackedPoller.mutate((r) => addTracked(r, reg)), remove: (reg) => { trackedPoller.mutate((r) => removeTracked(r, reg)); } },
+  });
   registerPastSkyRoutes(app); // a past flight whole, and the real planes around it: GET /api/data/aircraft/past-track, /past-sky, /past-flights (server/skyRoutes.ts, pastSky.ts)
   // landings at Charlotte Douglas: runway, touchdown, stop, and how long the taxi takes (server/arrivalLog.ts)
   registerArrivalRoutes(app, startArrivalLog({ cifp: () => { const c = getFlightPlanContext().cifp?.() ?? null; return c ? cifpAirport(c.idx, "KCLT") : null; } }));

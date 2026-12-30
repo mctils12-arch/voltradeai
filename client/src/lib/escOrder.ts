@@ -12,7 +12,7 @@
 // Hermetic: `npx tsx --test client/src/lib/escOrder.test.ts`.
 
 /** the page's own closable panels; at the same moment, a later one counts as opened later */
-export const ESC_PANELS = ["layers", "card", "timeMachine", "analyst", "rawInfo"] as const;
+export const ESC_PANELS = ["layers", "fleet", "card", "timeMachine", "analyst", "rawInfo"] as const;
 export type EscPanel = (typeof ESC_PANELS)[number];
 
 export class EscOrder {

@@ -111,6 +111,7 @@ import type { AnalystMapCommand } from "@/components/AnalystPane";
 // W3 TIME SCRUBBER (console charter): lazy chunk, same zero-cost-when-off
 // spirit — a closed panel loads no code and issues no requests.
 const TimeScrubber = lazy(() => import("@/components/TimeScrubber"));
+const FleetTool = lazy(() => import("@/components/FleetTool")); // the account's own planes: list and marks
 const ArgoFloatPanel = lazy(() => import("@/components/ArgoFloatPanel"));
 const ArgoTrack = lazy(() => import("@/components/ArgoFloatPanel").then((m) => ({ default: m.ArgoTrack })));
 const Google3dButton = lazy(() => import("@/components/Google3dButton")); // owner only; the 3D code itself loads on the tap
@@ -495,6 +496,8 @@ import { addHurricaneLayers, removeHurricaneLayers, stormHitForTap, stormCard, h
 import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, fmtAltitudeCompact, getUnits, setUnits, subscribeUnits, splitUnit, M_PER_FT, kilotonnesWords, type UnitSystem } from "@/lib/units";
 import { watchPanels } from "@/lib/panelArbiter";
+import { onlyFleet } from "@/lib/fleet/fleetView";
+import type { FleetToolProps } from "@/components/FleetTool";
 import { attachPanelFrames } from "@/lib/panelFrames";
 import { NO_PAD, samePad, saveSheetPct, savedSheetPct, sheetDragProps, viewPadding, type Pad } from "@/lib/cardSheet";
 import { attachFreshVersion, reloadIfOutdated, takeResume } from "@/lib/freshVersion";
@@ -4058,6 +4061,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // deliberate act, never a permanent overlay); no persistence: the pane's
   // session history lives inside the lazy chunk instead.
   const [analystOpen, setAnalystOpen] = useState(false);
+  // FLEET (components/FleetTool.tsx): its list is open; the planes it keeps when every other one is hidden
+  const [fleetOpen, setFleetOpen] = useState(false);
+  const [fleetOnly, setFleetOnly] = useState<ReadonlySet<string> | null>(null);
   // W3 TIME SCRUBBER panel — same "deliberate act, never a permanent overlay"
   // rule as the analyst pane; closed by default, no persistence.
   const [timescrubOpen, setTimescrubOpen] = useState(false);
@@ -5056,8 +5062,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const escOrderRef = useRef(new EscOrder());
   const cardOpen = detail !== null;
   useEffect(() => {
-    escOrderRef.current.sync({ layers: panelOpen, card: cardOpen, timeMachine: timescrubOpen, analyst: analystOpen, rawInfo: showRawInfo && panelOpen });
-  }, [panelOpen, cardOpen, timescrubOpen, analystOpen, showRawInfo]);
+    escOrderRef.current.sync({ layers: panelOpen, fleet: fleetOpen, card: cardOpen, timeMachine: timescrubOpen, analyst: analystOpen, rawInfo: showRawInfo && panelOpen });
+  }, [panelOpen, fleetOpen, cardOpen, timescrubOpen, analystOpen, showRawInfo]);
   // Escape closes card / tooltip / (phone) panel
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -5071,6 +5077,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         case "analyst": setAnalystOpen(false); return; // DESIGN.md: Escape closes panels/popovers
         case "timeMachine": setTimescrubOpen(false); return;
         case "rawInfo": setShowRawInfo(false); return;
+        case "fleet": setFleetOpen(false); return;
         case "layers": setPanelOpen(false); savePanelPrefs("layers-panel", { min: true }); return; // a phone close is remembered too
         case "card":
           // a past flight on the map: Escape goes back to the live plane first, and only the next one closes the card
@@ -7934,6 +7941,29 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useEffect(openWantedFlight, [cardTrips, cardFull, detail?.trailId]);
+  // what the fleet tool asks of the page (components/FleetTool.tsx)
+  const openFleetCb = useCallback((open: boolean) => {
+    if (open && cardFull && detailRef.current) setDetailMin(true); // a phone has room for one sheet
+    if (open && cardFull) setPanelOpen(false);
+    setFleetOpen(open);
+  }, [cardFull]);
+  const toggleLayerCb = useCallback((id: string) => setEnabled((s) => ({ ...s, [id]: !s[id] })), []);
+  const openLayersCb = useCallback(() => { if (cardFull) setFleetOpen(false); setPanelOpen(true); }, [cardFull]);
+  const fleetSelectedCb = useCallback(() => (detailRef.current?.kind === "aircraft" ? selectedHexLc() || null : null), []); // eslint-disable-line react-hooks/exhaustive-deps
+  const fleetDrawnAtCb = useCallback<FleetToolProps["drawnAt"]>((hex, now) => {
+    if ((mapRef.current?.getZoom() ?? 0) < AIR_3D_MIN_ZOOM) return null; // a small icon there: the mark's own plane covers it
+    const ask = { icao24: hex } as FleetRow, at = airDrawnAtRef.current(ask, now);
+    return at === (ask as unknown) ? null : at;
+  }, []);
+  const fleetHeightCb = useCallback<FleetToolProps["heightAt"]>((altM, lon, lat, onGround) => {
+    const map = mapRef.current;
+    if (!map || map.getZoom() < AIR_3D_MIN_ZOOM) return 0; // the icons lie on the map there
+    const z = displayAltReal(map, altM ?? 0, lon, lat, onGround, false);
+    return Number.isFinite(z) ? z : 0;
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  const keepFleetLayerCb = useCallback<FleetToolProps["keepLayer"]>((l) => {
+    if (l) customLayerRegistryRef.current.set(l.id, l); else customLayerRegistryRef.current.delete("fleet-marks");
+  }, []);
   const openWatchedCb = useCallback((p: { hex: string; reg?: string | null; callsign?: string | null; type?: string | null; noSignal?: Detail["noSignal"]; flights?: boolean }) => {
     const hex = String(p.hex || "").toLowerCase();
     wantFlightsRef.current = p.flights ? hex : null; // "Past flights" beside it: the card opens at its flight log
@@ -12856,7 +12886,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       iconMaxZoom: AIR_3D_MIN_ZOOM,
       // O6-4: operator filter — one pass feeds symbols, vectors AND the 3D
       // layer; the note discloses exactly what the filter dropped.
-      transformData: (d) => flyFleet(applyAirlineFilter(d, airFilter)),
+      transformData: (d) => flyFleet(onlyFleet(applyAirlineFilter(d, airFilter), fleetOnly)),
       onData: (d: any) => {
         // ONE display datum with the curtain/marker (displayAltReal):
         // terrain-off = AGL above the flat plane, terrain-on = MSL clamped
@@ -13260,7 +13290,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       customLayerRegistryRef.current.delete("aircraft-3d"); // intentional removal — not a restore case
       try { if (map.getLayer("aircraft-3d")) map.removeLayer("aircraft-3d"); } catch {}
     };
-  }, [enabled.aircraft, mapReady, wireLivePoints, setStatus, airFilter]);
+  }, [enabled.aircraft, mapReady, wireLivePoints, setStatus, airFilter, fleetOnly]);
 
   // ── live vessels (RAW; class icons + heading, destination from AIS) ──
   useEffect(() => {
@@ -19595,6 +19625,15 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                    onFindPlane={findPlaneCb} onFindSat={findSat} onFly={fleetFlyCb} onOpenKey={openKeyCb}
                    onOpenShip={openShipCb} onOpenAirport={openAirportCb} onTurnOnSats={turnOnSatsCb}
                    onOpenTimeMachine={openTimeMachineCb} onOpenAnalyst={openAnalystCb} />
+      )}
+
+      {/* the account's own fleet: its button, its list and its marks on the map */}
+      {mapReady && mapRef.current && !planes && !spaceActive && !timescrubOpen && tripReplay == null && (
+        <Suspense fallback={null}>
+          <FleetTool map={mapRef.current} phone={cardFull} open={fleetOpen} setOpen={openFleetCb} enabled={enabled}
+                     toggleLayer={toggleLayerCb} openLayers={openLayersCb} only={fleetOnly != null} setOnly={setFleetOnly}
+                     selected={fleetSelectedCb} openPlane={openWatchedCb} drawnAt={fleetDrawnAtCb} heightAt={fleetHeightCb} keepLayer={keepFleetLayerCb} />
+        </Suspense>
       )}
 
       {/* THE LEFT RAIL IS GONE (2026-12-16; owner's layout: "The screen at

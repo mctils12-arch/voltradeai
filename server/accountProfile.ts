@@ -106,6 +106,7 @@ export function createAccountProfile(db: DatabaseType, sessions: AccountSessions
   /** Everything stored under this account, in one step. */
   const erase = db.transaction((u: UserRow) => {
     if (has("api_keys")) db.prepare("DELETE FROM api_keys WHERE user_id = ?").run(u.id);
+    if (has("account_planes")) db.prepare("DELETE FROM account_planes WHERE user_id = ?").run(u.id);
     if (has("watchlists")) db.prepare("DELETE FROM watchlists WHERE user_email = ?").run(u.email);
     db.prepare("DELETE FROM password_resets WHERE email = ?").run(u.email);
     db.prepare("DELETE FROM user_profiles WHERE user_id = ?").run(u.id);

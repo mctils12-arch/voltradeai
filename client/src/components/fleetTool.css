@@ -1,0 +1,126 @@
+/* The fleet tool: its button, its list and its marks on the map (FleetTool.tsx, lib/fleet/). */
+.vt-fleet-fab {
+  position: absolute; top: 12px; right: 64px; z-index: 10; width: 44px; height: 44px; border-radius: 10px;
+  display: flex; align-items: center; justify-content: center; cursor: pointer;
+  background: rgba(10, 22, 40, 0.92); color: var(--text-primary); border: 1px solid rgba(77, 159, 255, 0.25);
+}
+.vt-fleet-fab:hover, .vt-fleet-fab[aria-expanded="true"] { border-color: var(--accent); }
+.vt-fleet-fab[aria-expanded="true"] { color: var(--accent-bright); }
+/* other planes are hidden: the button says so while the list is closed */
+.vt-fleet-fab[data-only] { background: var(--accent); color: var(--bg-primary); border-color: var(--accent-bright); }
+.vt-fleet-count {
+  position: absolute; top: -6px; right: -6px; min-width: 18px; height: 18px; padding: 0 4px; border-radius: 9px; box-sizing: border-box;
+  background: var(--accent-green); color: var(--bg-primary); font: 700 11px/18px var(--font-body); text-align: center;
+}
+.vt-map-page[data-vt-panel-open="true"] .vt-fleet-fab { right: calc(var(--vt-layers-w, 320px) + 12px); }
+
+.vt-fleet-panel {
+  position: absolute; left: 12px; top: 64px; z-index: 11; width: 360px; max-height: calc(100% - 64px - 44px);
+  display: flex; flex-direction: column; overflow: hidden; box-sizing: border-box;
+  background: rgba(8, 16, 30, 0.97); border: 1px solid rgba(77, 159, 255, 0.2); border-radius: 12px;
+  color: var(--text-primary); font-family: var(--font-body);
+}
+.vt-fleet-panel :is(button, input) { font-family: inherit; color: inherit; }
+.vt-fleet-panel button { cursor: pointer; }
+.vt-fleet-panel > header { position: relative; display: flex; align-items: center; gap: 4px; padding: 10px 8px 6px 16px; flex: none; }
+.vt-fleet-panel > header > div { flex: 1 1 auto; min-width: 0; }
+.vt-fleet-panel h2 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.01em; }
+.vt-fleet-panel header p { margin: 2px 0 0; font-size: 12.5px; color: var(--text-secondary); }
+.vt-fleet-panel .txt { background: none; border: 0; padding: 0 8px; min-height: 36px; font-size: 13px; font-weight: 600; color: var(--accent-bright); }
+.vt-fleet-panel .vt-icon-btn { min-width: 36px; min-height: 36px; }
+.vt-fleet-scroll { flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain; padding: 4px 8px 8px; }
+.vt-fleet-panel form { display: flex; gap: 8px; padding: 0 8px 8px; }
+.vt-fleet-panel input {
+  flex: 1 1 auto; min-width: 0; height: 40px; padding: 0 12px; box-sizing: border-box; font-size: 14px; outline: none;
+  background: var(--bg-primary); border: 1px solid rgba(77, 159, 255, 0.22); border-radius: 9px;
+}
+.vt-fleet-panel input:not(:placeholder-shown) { font-family: var(--font-mono); font-weight: 600; letter-spacing: 0.02em; }
+.vt-fleet-panel input::placeholder { color: var(--text-secondary); }
+.vt-fleet-panel input:focus { border-color: var(--accent); }
+.vt-fleet-panel form button {
+  flex: none; display: inline-flex; align-items: center; gap: 5px; height: 40px; padding: 0 14px; border: 0; border-radius: 9px;
+  background: var(--accent); color: var(--bg-primary); font-size: 14px; font-weight: 650;
+}
+.vt-fleet-panel form button:disabled { background: rgba(77, 159, 255, 0.14); color: var(--text-secondary); cursor: default; }
+.vt-fleet-panel .note { margin: 0; padding: 4px 8px 8px; font-size: 13px; line-height: 1.45; color: var(--text-secondary); }
+.vt-fleet-panel .note.bad { color: var(--accent-orange); }
+.vt-fleet-panel .empty { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 26px 28px 30px; text-align: center; font-size: 13.5px; line-height: 1.5; color: var(--text-secondary); }
+.vt-fleet-panel .empty b { font-size: 15px; color: var(--text-primary); }
+.vt-fleet-panel .empty svg { color: var(--accent-bright); }
+.vt-fleet-panel .acts { display: flex; align-items: center; justify-content: space-between; padding: 0 8px 2px; }
+.vt-fleet-panel .acts button { display: inline-flex; align-items: center; gap: 7px; min-height: 36px; padding: 0; background: none; border: 0; font-size: 13px; font-weight: 600; color: var(--text-secondary); }
+.vt-fleet-panel .acts button:hover { color: var(--text-primary); }
+.vt-fleet-panel [role="switch"] i { position: relative; width: 30px; height: 18px; border-radius: 9px; background: rgba(102, 128, 160, 0.45); }
+.vt-fleet-panel [role="switch"] i::after { content: ""; position: absolute; top: 2px; left: 2px; width: 14px; height: 14px; border-radius: 50%; background: var(--text-primary); transition: transform 0.15s; }
+.vt-fleet-panel [aria-checked="true"] { color: var(--text-primary) !important; }
+.vt-fleet-panel [aria-checked="true"] i { background: var(--accent); }
+.vt-fleet-panel [aria-checked="true"] i::after { transform: translateX(12px); }
+.vt-fleet-panel ul { list-style: none; margin: 0; padding: 0; }
+.vt-fleet-panel li { display: flex; align-items: center; border-top: 1px solid rgba(120, 168, 255, 0.1); }
+.vt-fleet-panel .row { flex: 1 1 auto; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 9px 8px; background: none; border: 0; border-radius: 9px; text-align: left; }
+.vt-fleet-panel .row:hover:not(:disabled) { background: rgba(77, 159, 255, 0.08); }
+.vt-fleet-panel .row:disabled { cursor: default; }
+.vt-fleet-panel .pic { flex: none; width: 88px; height: 50px; display: flex; align-items: center; justify-content: center; color: var(--text-tertiary); }
+.vt-fleet-panel .pic img { width: 88px; height: 50px; object-fit: contain; }
+.vt-fleet-panel .say { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 2px; font-size: 13px; line-height: 1.35; color: var(--text-secondary); }
+.vt-fleet-panel .who { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: 8px; }
+.vt-fleet-panel .who b { font-size: 15px; font-weight: 650; color: var(--text-primary); }
+.vt-fleet-panel .who em { font-style: normal; font-size: 12.5px; }
+.vt-fleet-panel .st { display: flex; align-items: center; gap: 6px; font-size: 12.5px; }
+.vt-fleet-panel .st i { flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--text-tertiary); }
+.vt-fleet-panel [data-state="air"] .st { color: var(--accent-green); }
+.vt-fleet-panel [data-state="air"] .st i { background: var(--accent-green); }
+.vt-fleet-panel [data-state="ground"] .st i { background: var(--text-primary); }
+.vt-fleet-panel [data-state="quiet"] .pic img { opacity: 0.55; }
+.vt-fleet-panel .del { flex: none; width: 44px; height: 44px; display: flex; align-items: center; justify-content: center; background: none; border: 0; color: var(--accent-orange); }
+.vt-fleet-panel > footer { flex: none; display: flex; border-top: 1px solid rgba(120, 168, 255, 0.14); padding: 4px; }
+.vt-fleet-panel > footer button {
+  flex: 1 1 0; min-width: 0; min-height: 48px; padding: 6px 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 4px;
+  background: none; border: 0; border-radius: 9px; font-size: 11px; font-weight: 600; color: var(--text-secondary);
+}
+.vt-fleet-panel > footer button:hover { color: var(--text-primary); }
+.vt-fleet-panel > footer [aria-pressed="true"] { color: var(--accent-bright); background: rgba(77, 159, 255, 0.14); }
+.vt-fleet-panel :is(button, input):focus-visible, .vt-fleet-fab:focus-visible, .vt-fleet-mark:focus-visible { outline: 2px solid var(--accent-bright); outline-offset: 1px; }
+/* the plane's card stands beside the list */
+@media (min-width: 768px) { .vt-map-page:has(.vt-fleet-panel) .vt-site-card:not([style*="left"]) { left: 384px; } }
+
+/* ── on the map ── */
+.vt-fleet-marks { position: absolute; inset: 0; overflow: hidden; pointer-events: none; }
+.vt-fleet-mark { position: absolute; left: 0; top: 0; width: 0; height: 0; padding: 0; border: 0; background: none; cursor: pointer; pointer-events: auto; color: var(--accent-bright); will-change: transform; }
+.vt-fleet-mark::before { content: ""; position: absolute; left: -15px; top: -15px; width: 30px; height: 30px; box-sizing: border-box; border: 2px solid var(--accent-bright); border-radius: 50%; background: rgba(5, 10, 19, 0.72); }
+.vt-fleet-mark svg { position: absolute; left: -11px; top: -11px; fill: currentColor; stroke: var(--bg-primary); stroke-width: 1; }
+.vt-fleet-mark[data-drawn="1"] svg { display: none; }
+.vt-fleet-mark[data-drawn="1"]::before { background: none; }
+.vt-fleet-marks[data-near="1"] .vt-fleet-mark[data-drawn="1"]::before { border-color: transparent; }
+.vt-fleet-mark .tag {
+  position: absolute; left: 17px; top: -10px; height: 20px; padding: 0 7px; box-sizing: border-box; border-radius: 6px; white-space: nowrap;
+  background: rgba(8, 16, 30, 0.9); color: var(--text-primary); font: 600 11.5px/20px var(--font-mono);
+}
+.vt-fleet-mark[data-side="l"] .tag { left: auto; right: 17px; }
+.vt-fleet-mark:is([data-side="b"], [data-side="t"]) .tag { left: 0; top: 17px; transform: translateX(-50%); }
+.vt-fleet-mark[data-side="t"] .tag { top: -37px; }
+.vt-fleet-mark .tag b { font-weight: 600; }
+.vt-fleet-mark .tag i { font-style: normal; color: var(--accent-bright); }
+.vt-fleet-mark .tag i:not(:empty) { margin-left: 5px; }
+.vt-fleet-mark:is([data-state="ground"], [data-state="quiet"]) { color: var(--text-secondary); }
+.vt-fleet-mark:is([data-state="ground"], [data-state="quiet"])::before { border-color: var(--text-secondary); border-width: 1.5px; }
+.vt-fleet-mark[data-state="quiet"]::before { border-style: dashed; }
+.vt-fleet-mark:is([data-state="ground"], [data-state="quiet"]) .tag { color: var(--text-secondary); }
+
+@media (max-width: 767px) {
+  .vt-fleet-fab, .vt-map-page[data-vt-panel-open="true"] .vt-fleet-fab { top: 64px; right: 12px; }
+  .vt-map-page:is([data-vt-panel-open="true"], [data-vt-search-open="true"]) .vt-fleet-fab, .vt-map-page:has(.vt-fleet-panel) .vt-fleet-fab { display: none; }
+  .vt-fleet-panel { left: 0; right: 0; top: auto; bottom: 0; z-index: 12; width: auto; height: 52%; max-height: none; border-width: 1px 0 0; border-radius: 16px 16px 0 0; }
+  .vt-fleet-panel[data-page] { height: calc(100% - 64px); }
+  .vt-fleet-panel[data-vt-sheet-held] { height: var(--vt-sheet-h); }
+  .vt-fleet-panel > header { padding-top: 16px; touch-action: none; }
+  .vt-fleet-grip { position: absolute; top: 7px; left: 50%; width: 36px; height: 4px; margin-left: -18px; border-radius: 2px; background: var(--text-tertiary); }
+  .vt-fleet-panel :is(.txt, .vt-icon-btn, .acts button) { min-height: 44px; }
+  .vt-fleet-panel .vt-icon-btn { min-width: 44px; }
+  .vt-fleet-panel :is(input, form button) { height: 44px; }
+  .vt-fleet-panel input { font-size: 16px; } /* smaller and the phone zooms the page */
+  .vt-fleet-mark .tag::after { content: ""; position: absolute; inset: -12px; }
+  /* the round map buttons lie under the sheet */
+  .vt-map-page:has(.vt-fleet-panel) :is([data-vt-nav-fab], .vt-nav-viewfab, .vt-legend-float, .vt-map-statusbar) { visibility: hidden; }
+}
+@media (prefers-reduced-motion: reduce) { .vt-fleet-panel [role="switch"] i::after { transition: none; } }

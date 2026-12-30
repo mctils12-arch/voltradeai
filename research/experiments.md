@@ -129371,3 +129371,22 @@ STARVED: yes. Queued: a count by function of placing labels and of each source's
 
 **Rollback:** revert. The older trading panels are unchanged.
 STARVED: no.
+
+## 2026-12-30 (owner-asked, 2026-12-29: "develop it on the Voltrade site for like a feature where you can do fleet tracking somehow and then have it displayed on the map and have all the overlays. So it's sort of like another tool") [PRODUCT] — Fleet: an account's own planes as one list and as marks on the map (server/accountFleet.ts new; client/src/components/FleetTool.tsx, FleetPanel.tsx, fleetTool.css new; client/src/lib/fleet/ new; client/src/pages/datamap.tsx; v1.0.2024)
+
+**Before.** Only the owner had a list of planes on the server (the ones tracked 24/7, on the plane page). A star on a plane's card keeps it in that one browser. The map showed neither as a fleet.
+
+**What it does.** A Fleet button beside Layers opens the list: add a tail number, see each plane's place, flight and landing time, open it, remove it with Undo. Every plane with a place is ringed on the map with its tail number, over whatever layers are on. "Show all" frames them; "Only my fleet" hides every other plane. Four layers a fleet is looked at with are one tap away, and All layers opens the list of the rest. On a phone it is a sheet over the lower half, and opening a plane closes it so that the plane's card has the room.
+
+**One list, not two.** For the owner it is the list tracked 24/7, so the plane page and the map always agree. Every other account has its own (table account_planes, 20 planes), sent to that account alone and deleted with it.
+
+**Marks (lib/fleet/fleetMarks.ts).** Page elements, 20 at most, placed inside the frame the map draws and at the plane's height, so they neither trail nor float. Planes on one apron share a mark ("+2"). A tag takes the first side where it lies on no ring and no other tag. With the aircraft layer off a mark draws its own plane and asks for a frame only as often as the fastest one crosses a pixel.
+
+**Cost.** One small request when the map is up; an empty fleet asks for nothing more. Otherwise a look-up in the server's own snapshot every 15 s, and past flights and filed routes only while the list is open. Nothing new is asked of a feed.
+
+**Tests.** server/accountFleet.test.ts (5, whole route on a throwaway database: own list only, the owner's list, full, bad input, feed down), client/src/lib/fleet/fleet.test.ts (9: words, box across the date line, marks, the list's states). Every tail number in them is made up and too long to be a real one.
+
+**Not done.** Not yet looked at in a browser: this machine has none. The plane page still reads the owner's list by its older route.
+
+**Rollback:** revert. The table stays, unused.
+STARVED: no.
