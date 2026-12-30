@@ -3,20 +3,20 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-29 [PIPELINE] — A FAILED CHECK IN THE PAGE SERVER'S TEST NO LONGER HOLDS UP THE WHOLE TEST JOB (server/pageRelease.test.ts) (v1.0.1995)
-TESTS ONLY, no restart. The closing part of #2361.
-SEEN: the test job stood still after its last line and was cut off at 25 minutes (#2352, #2363, main at 1.0.1993).
-WHY: "when anything goes wrong ..." looks again at once. Under load that look can meet the failed look's other download, still writing into the same folder, and fails too. The failed check left the test's small servers open, so the process never ended.
-NOW: every server a test opened is closed when it ends, also when it fails. No check is changed.
-MEASURED on Node 22.24, 16 at a time: 10 of 160 runs stood still before, 0 of 160 now. The check itself still fails now and then under that load (7 of 160): it then says so within seconds. #2361 also lets that one check look again for up to a second (0 of 160 fail); left out here because it asks less of the check. The cause is in server/pageRelease.ts, #2362.
-ROLLBACK: revert.
-
-## 2026-12-29 (owner, on a phone, 18:29 ET, locked on a satellite with the ground spot on: "i scroll around on the ground point, it like messes up ... almost switches it up") [REPAIR] — A SWIPE PAST STRAIGHT DOWN NO LONGER STANDS THE PICTURE ON ITS HEAD (client/src/lib/orbital/craftCamera.ts, client/src/components/MapNavCluster.tsx) (v1.0.1995)
+## 2026-12-29 (owner, on a phone, 18:29 ET, locked on a satellite with the ground spot on: "i scroll around on the ground point, it like messes up ... almost switches it up") [REPAIR] — A SWIPE PAST STRAIGHT DOWN NO LONGER STANDS THE PICTURE ON ITS HEAD (client/src/lib/orbital/craftCamera.ts, client/src/components/MapNavCluster.tsx) (v1.0.1996)
 TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1988 (the full turn).
 BEFORE: since v1.0.1988 a drag went on over the top wherever it ran past straight down. A followed satellite opens on a view straight down, so any swipe down the screen did it at once: the picture upside down, the ground spot above the satellite instead of below it, and the next sideways drag turning the other way.
 NOW: straight down and straight up are stops for a hand, a button and a key. A drag that goes too far, or a swipe, ends there the right way up. Pushing on, 30 degrees' worth and at least half a second, still goes over, so the full turn stays. Let go less than 12 degrees over, it comes back. From upside down nothing is in the way back.
 TESTED: five orbits, from three tilts, slow drags and swipes; both new tests fail on v1.0.1991. On the whole page with the ground spot on, by touch at 384x824 with 3D ground and by mouse at 1280x800: one finger, two fingers, pinch, twist, lock off and on, on board and back: no swap left, no error.
 NOT CHECKED YET: a real phone.
+ROLLBACK: revert.
+
+## 2026-12-29 [PIPELINE] — A FAILED CHECK IN THE PAGE SERVER'S TEST NO LONGER HOLDS UP THE WHOLE TEST JOB (server/pageRelease.test.ts) (v1.0.1996)
+TESTS ONLY, no restart. The closing part of #2361.
+SEEN: the test job stood still after its last line and was cut off at 25 minutes (#2352, #2363, main at 1.0.1993).
+WHY: "when anything goes wrong ..." looks again at once. Under load that look can meet the failed look's other download, still writing into the same folder, and fails too. The failed check left the test's small servers open, so the process never ended.
+NOW: every server a test opened is closed when it ends, also when it fails. No check is changed.
+MEASURED on Node 22.24, 16 at a time: 10 of 160 runs stood still before, 0 of 160 now. The check itself still fails now and then under that load (7 of 160): it then says so within seconds. #2361 also lets that one check look again for up to a second (0 of 160 fail); left out here because it asks less of the check. The cause is in server/pageRelease.ts, #2362.
 ROLLBACK: revert.
 
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions", then "then what about mars") [PRODUCT] — THE ROVERS AND LANDERS STAND ON MARS IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/marsCraft.ts new, moonCraft.ts, moonLanders.ts, marsGlobe.ts, globeKit.ts, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, spaceCards.ts, scripts/models/{marslanders.mjs,blend2glb.py} new, nasa.mjs, nasa.json, client/public/models/{nasa_*,mars_*}.vtm) (v1.0.1993)
@@ -129424,3 +129424,30 @@ STARVED: yes. Queued: a count by function of placing labels and of each source's
 
 **Rollback:** revert. The older trading panels are unchanged.
 STARVED: no.
+
+## 2026-12-29 (nightly [PRODUCT] run, 19:23 ET) [PRODUCT] — Controlled airspace: the transition areas get a camera-height envelope, and a whole-country view costs about half as much (open_questions e5a) (T-CLIENT: client/src/lib/classAirspace/classAirspaceModel.ts + classAirspaceLayer.ts + classAirspace.test.ts, one sentence of the class airspace legend note in datamap.tsx, harness battery `classairspace` in scripts/visual_check.mjs; shared: package.json, research/*) (v1.0.1994)
+
+**Territory.** T-CLIENT (lib/classAirspace/, scripts/visual_check.mjs). No open PR touches lib/classAirspace/ (checked 00:3xZ). #2342 changes the shared volume renderer this layer draws through; this PR does not touch that file, and the two compose (its culling applies to each of this layer's two meshes).
+
+**FINISH WHAT WAS STARTED first.** 71 open PRs. The ones over 48 h that are not `manual-review` (#2165 #2169 #2189 #2196 #2197 #2207 #2212 #2220 #2222) are all drafts held on purpose ("stays a draft until the owner says to put it live", or "ships inside #2183"); #2207 is owner-approved and queued, re-based by another session at 17:25Z today. None was picked up: each is either the owner's to release or someone else's live branch.
+
+**PRIOR (written before measuring, from e5a's own testable form):** the 3,344 transition-area sheets were the doubled frame cost; hiding them at high camera heights would bring a whole-CONUS view near the pre-E5 ratio. Probability 60%.
+
+**Result: the prior was mostly WRONG, and the measurement found the real cost.** Harness (software GL, 1440 x 900), whole-CONUS view (zoom 3.3, top-down), frame p95 / median while the camera moves:
+- main as it is: 233 / 200 ms with the layer, 50 / 50 without.
+- sheets hidden only: 200-217 / 183-200 (three runs). The sheets were about a tenth of it.
+- the same run split by hiding parts: outline lines off 83 / 67; columns and sheets off (lines only) 167 / 167; both off 50 / 33. The SURFACE OUTLINES were the cost; of them the 3,344 transition-area outlines alone: only those hidden 133 / 117, only those shown 167 / 150.
+- shipped (sheets hidden far up AND transition outlines from zoom 6): **117 / 117** at whole-CONUS; the NYC regional battery (zoom 7.2, pitch 60, eased across the country) 133 / 117 against 150-200 / 133-150 before, and its existing 2x + 20 ms bound passes again (it failed on main: 200 vs 83).
+
+**Built.**
+- The sheets live in their own `VolumeMesh` and fade by `CLASS_AIRSPACE_SHEET_LOD` {camMaxKm 600, fadeBandKm 200}, read per frame through the LOD director's math (volumeLodTarget; no camera handler, Law I). Why those numbers: what a sheet shows over its outline is its height, at least 700 ft (213 m); top-down that is under 0.75 px from 400 km up and under 0.5 px from 600 km in a 900 px window (pinned by a test). The NYC regional view (~270 km up) keeps every sheet at full strength. A faded sheet is not tappable.
+- The transition-area outline line layer starts at zoom 6 (MapLibre's own layer zoom range; about 1,300 km up at 40°N, above the sheets' bound, so an outline is never hidden where its sheet shows — test). B/C/D and Class E surface outlines and every B/C/D wall keep every zoom. At a whole-country view those outlines were a faint pink haze (screenshot .visual/data-classairspace-conus-1440.png now shows only the B/C/D shelves and E surface areas, readable).
+- Nothing leaves the data: column counts are the same at every zoom (harness asserts it). The status row and the legend note say it: "their outlines shown from a regional view in, the sheets only from close enough for that height to be seen".
+- Harness: the battery's file route matched `class_airspace.json` without the `?v=` query the page now adds, so phase 1 had been testing the REAL file against fixture expectations (15 failures on main). Fixed to `class_airspace.json*`. New phase-2 checks: NYC keeps every sheet (alpha > 0.9) and draws transition outlines (662 rendered); whole-CONUS draws no sheet and no transition outline, walls keep their opacity, no shelf dropped; the CONUS p95 beside the map without the layer is RECORDED as a warning (still 2.3x: the B/C/D outlines and walls), not a gate.
+
+**Checked.** classAirspace.test.ts 23/23 (two new: the envelope fades out far up, back in by a lerp, walls untouched, nothing dropped; the bounds follow from 213 m under a pixel and the zoom-6 outline start sits above the sheet bound); render/, volume and harness-wiring tests 261/261; tsc error count unchanged (5, all pre-existing: billing.ts, owmTiles.ts, datamap.tsx:5046); `npm run build`; `node scripts/visual_check.mjs --page classairspace` at 1440 and 390: one hard failure, `390: tapping the core's top opened no card`, which fails identically on main (baseline run this session) — not this change, filed as e5g.
+
+**Not checked.** A real GPU or phone. On hardware the vertex cost of the sheets is smaller than on software GL; the outline cost (tile building on the worker + line drawing) is the part expected to carry over.
+
+**Rollback:** revert (one PR; data file untouched).
+STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E surface outlines), e5g (the 390 tap), e5b (airport tie).
