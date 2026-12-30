@@ -262,6 +262,7 @@ import {
   type DetailOverlay,
 } from "./moonSurface.js";
 import { getApolloSitesPref } from "./apolloSites.js";
+import { getMoonTracksPref, moonTrack, moonTracks, namePlaces, screenGap, trackColor, trackName, trackSpan, type MoonTrack } from "./moonTracks.js";
 // THE GPU MOON (2026-12-27): real relief, one tone, redrawn from the live camera every frame. The CPU path above
 // stays for Mars/Mercury/Venus and for a browser with no WebGL2.
 import { mountMoonGlobe, type MoonGlobe, type MoonGlobeStats } from "./moonGlobe.js";
@@ -604,6 +605,8 @@ const MODEL_ALONE_PX = 26;
 const SITE_ROUND_ALT_M = 28_000;
 const SITE_ROUND_TILT_DEG = 62;
 const SITE_ARRIVAL_ALT_M = 95_000;
+/** a route shorter than this on the screen goes without its name, px. */
+const TRACK_NAME_PX = 60;
 const SITE_ARRIVAL_TILT_DEG = 48;
 
 /** Synchronous BOOTSTRAP tier: the patch buffer's long side, px. Since the
@@ -1414,6 +1417,8 @@ export interface SpaceFrameOptions {
   /** Apollo landing-site flag markers on the Moon (default: the persisted
    *  preference — ON). Human directive 2026-08-12. */
   apolloSites?: boolean;
+  /** the routes walked and driven on the Moon (default: the persisted preference, ON). */
+  moonTracks?: boolean;
   /** Space-view visual toggles (defaults: the persisted preferences). */
   milkyWay?: boolean;
   /** Real bright-star point layer (Yale BSC). Default: the persisted pref (ON). */
@@ -1521,6 +1526,8 @@ export interface SpaceFrameHandle {
   setOrbitPaths(on: boolean): void;
   /** toggle the Apollo landing-site flag markers on the Moon. */
   setApolloSites(on: boolean): void;
+  /** the routes walked and driven on the Moon. */
+  setMoonTracks(on: boolean): void;
   setMilkyWay(on: boolean): void;
   /** toggle the real bright-star point layer (Yale BSC). */
   setStars(on: boolean): void;
@@ -1778,6 +1785,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   // few hundred a frame, nearest the body first, and slide along with the clock. ──
   let orbitsOn = opts.orbitPaths ?? getOrbitPathsPref();
   let apolloSitesOn = opts.apolloSites ?? getApolloSitesPref();
+  let tracksOn = opts.moonTracks ?? getMoonTracksPref();
   const orbitDefs = defs.filter((d) => d.orbitPeriodDays);
   const orbitTotal = orbitDefs.length;
   const orbitCurves = new Map<string, OrbitCurve>();
@@ -2196,7 +2204,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   // ── the bodies the graphics chip draws, ground and all: each mounted when it becomes worth it, freed when another one
   // is, and on exit ──
-  type Globe = Pick<MoonGlobe, "render" | "ready" | "heightM" | "credits" | "dispose"> & Partial<Pick<MoonGlobe, "standing" | "warm">> & OnCanvas & { stats(): Partial<MoonGlobeStats> };
+  type Globe = Pick<MoonGlobe, "render" | "ready" | "heightM" | "credits" | "dispose"> & Partial<Pick<MoonGlobe, "standing" | "warm" | "tracks">> & OnCanvas & { stats(): Partial<MoonGlobeStats> };
   interface Solid {
     mount: (onUpdate: () => void) => Globe | null;
     globe: Globe | null; tried: boolean;
@@ -2792,6 +2800,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       w, h, dpr: dpr * globeScale,
     };
     globe.resize(w, h, dpr);
+    globe.tracks?.(tracksOn, selectedSite);
     b.busy = globe.render(view, {
       realistic, sunlit,
       mapLight: realistic ? approachLitBlend(d.layoutDistM, R) : 1,
@@ -2802,6 +2811,41 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     ctx.drawImage(cv, 0, cv.height - sh, sw, sh, 0, 0, w, h);
     b.drew = true;
     return true;
+  }
+
+  /** A route's points on the screen, x and y in turn; NaN where one is round the edge, behind you, or between two parts. */
+  function trackOnScreen(points: ArrayLike<number>[], at: Vec3, camPos: Vec3, basis: CamBasis, k: number, cx: number, cy: number): number[] {
+    const a = axesOf("moon"), g = globeOf("moon")!, R = radiusM("moon"), eye = sub(camPos, at), out: number[] = [];
+    for (const p of points) {
+      for (let i = 0; i < p.length; i += 2) {
+        const r = R + g.heightM(p[i], p[i + 1]), n = normalFromLonLat(p[i], p[i + 1], a.X, a.Y, a.Z, a.wDeg);
+        const q = dot(n, eye) > R * 0.997 ? projectPoint(add(at, scale3(n, r)), camPos, basis, k, cx, cy) : null;
+        out.push(q && q.depth > 0 ? q.x : NaN, q && q.depth > 0 ? q.y : NaN);
+      }
+      out.push(NaN, NaN);
+    }
+    return out;
+  }
+  const trackNameAt = new Map<string, number>();
+  /** the camera of the last picture that had routes in it, and those routes on the screen once a pointer asked. */
+  let trackShot: { at: Vec3; camPos: Vec3; basis: CamBasis; k: number; cx: number; cy: number } | null = null, trackLines: { id: string; line: number[] }[] | null = null;
+  const trackLinesNow = (): { id: string; line: number[] }[] => {
+    const s = trackShot;
+    return s ? (trackLines ??= moonTracks().map((t) => ({ id: t.id, line: trackOnScreen(t.parts, s.at, s.camPos, s.basis, s.k, s.cx, s.cy) }))) : [];
+  };
+  /** Where a route's name stands: the place it had, while that is free, else the first free one along the line. */
+  function nameTrack(t: MoonTrack, at: Vec3, camPos: Vec3, basis: CamBasis, k: number, cx: number, cy: number, w: number, h: number, wide: number, taken: readonly NameBox[]): NamedSpot | null {
+    const line = trackOnScreen([namePlaces(t).flatMap((p) => [p.lon, p.lat])], at, camPos, basis, k, cx, cy).slice(0, -2);
+    const xs = line.filter((v, i) => i % 2 === 0 && Number.isFinite(v)), ys = line.filter((v, i) => i % 2 === 1 && Number.isFinite(v));
+    if (!xs.length || Math.max(Math.max(...xs) - Math.min(...xs), Math.max(...ys) - Math.min(...ys)) < TRACK_NAME_PX) return null;
+    const first = trackNameAt.get(t.id) ?? Math.floor(line.length / 4), order = [first, ...Array.from({ length: line.length / 2 }, (_, i) => i).filter((i) => i !== first)];
+    for (const i of order) {
+      const x = line[i * 2], y = line[i * 2 + 1], label = { x: x + 7, y: y - 17, w: wide, h: 15 };
+      if (!(x > 6 && y > 24 && label.x + wide < w - 6 && y < h - 6) || taken.some((b) => boxesMeet(label, b))) continue;
+      trackNameAt.set(t.id, i);
+      return { id: t.id, x, y, r: 8, label };
+    }
+    return null;
   }
 
   /** Leaving the focused-close range (or switching bodies): evict the active
@@ -3252,6 +3296,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     moonPatchFullThisFrame = false;
     for (const b of Object.values(solids)) b.drew = b.busy = false;
     nearId = null;
+    trackShot = trackLines = null;
     turnWithGround();
     // on the way out the lean goes for good, so the next zoom in stays straight
     if (!flight && tiltDeg > 0 && overGround(focusId)) tiltDeg = Math.min(tiltDeg, leanCeilingDeg(dist, radiusM(focusId)));
@@ -3589,8 +3634,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // apolloSitesOn is the panel's switch: off, nothing is drawn and nothing can be tapped
     for (const siteBody of Object.keys(SITES)) {
       const bodyD = drawn.find((x) => x.id === siteBody), bodyPos = pos[siteBody], onChip = !!solids[siteBody]?.drew, nearIt = nearId === siteBody;
-      if (apolloSitesOn && bodyD && bodyPos && (!bodyD.behind || nearIt) && bodyD.discPx >= 56) {
-        const R = radiusM(siteBody), sites = SITES[siteBody];
+      const routes = tracksOn && siteBody === "moon" && onChip ? moonTracks() : [];
+      if ((apolloSitesOn || routes.length) && bodyD && bodyPos && (!bodyD.behind || nearIt) && bodyD.discPx >= 56) {
+        const R = radiusM(siteBody), sites = apolloSitesOn ? SITES[siteBody] : [];
         const { X: Xs, Y: Ys, Z: Zs, wDeg: wDegS } = axesOf(siteBody);
         const toCamV = sub(camPos, bodyPos);
         const distCS = len3(toCamV);
@@ -3668,6 +3714,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
           labelBoxes.push(put.box);
           o.spot.label = put.box;
           edgedText(ctx, o.site.mission, put.box.x, put.box.y + 8, "rgba(233,240,250,0.96)");
+        }
+        // the routes' names, each on its own line in its own colour, where the line is in view and nothing is written yet
+        if (nearIt && routes.length) trackShot = { at: bodyPos, camPos, basis, k: kNow, cx, cy };
+        if (nearIt) for (const t of routes) {
+          const spot = nameTrack(t, bodyPos, camPos, basis, kNow, cx, cy, w, h, ctx.measureText(trackName(t)).width, labelBoxes);
+          if (!spot) continue;
+          labelBoxes.push(spot.label!);
+          siteRects.push(spot);
+          edgedText(ctx, trackName(t), spot.label!.x, spot.label!.y + 8, trackColor(t));
         }
         ctx.restore();
       }
@@ -4545,6 +4600,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (view === "orbit") return { toDist: ground + Math.max(SITE_ROUND_ALT_M, SITE_INSPECT_FLOORS * floor), toTilt: SITE_ROUND_TILT_DEG };
     return { toDist: ground + SITE_ARRIVAL_ALT_M, toTilt: SITE_ARRIVAL_TILT_DEG };
   };
+  /** The whole of one route in view, leaning back. */
+  const flyToTrack = (id: string, view: SpaceView = "fly"): void => {
+    ensureGlobe("moon");
+    const s = trackSpan(moonTrack(id)!), a = axesOf("moon"), { w, h } = cssSize(), half = Math.min(w * freeW, h * freeH) / 2;
+    const ground = radiusM("moon") + (globeOf("moon")?.heightM(s.lon, s.lat) ?? 0);
+    selectedSite = id;
+    beginFlight("moon", { toDir: normalFromLonLat(s.lon, s.lat, a.X, a.Y, a.Z, a.wDeg), toDist: ground + Math.max(400, (s.reachM * 1.25 * liveK()) / half), toTilt: view === "orbit" ? 52 : 30, siteClaim: true, view });
+    opts.onFocusSite?.(id);
+  };
   /** Apollo site fly-to (2026-08-12): land on the site's local vertical
    *  INSIDE the surface-patch band so real imagery fills the view, then
    *  notify the parent's site card. toDir/toDist given explicitly, so
@@ -4572,6 +4636,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (!lastState) return null;
     const site = spotAt(lastState.siteRects, mx, my, touch);
     if (site) return { site: site.id };
+    if (tracksOn && !flight) {        // then a route, by its line
+      let best: string | null = null, gap = touch ? 16 : 7;
+      for (const t of trackLinesNow()) { const d = screenGap(mx, my, t.line); if (d < gap) { gap = d; best = t.id; } }
+      if (best) return { site: best };
+    }
     const pad = touch ? 10 : 2;
     for (const lr of lastState.labelRects) {
       if (mx >= lr.x - pad && mx <= lr.x + lr.w + pad && my >= lr.y - pad && my <= lr.y + lr.h + pad) return { body: lr.id };
@@ -4597,6 +4666,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
     const hit = targetAt(mx, my, (e as PointerEvent).pointerType === "touch");
+    if (hit?.site && moonTrack(hit.site)) { selectedSite = hit.site; opts.onFocusSite?.(hit.site); kick(); return; }     // you are looking at it: its card opens, the view stays
     if (hit?.site) return flyToSiteImpl(hit.site);
     if (hit?.body) {
       if (hit.body === anchorDef.id) flyHome();
@@ -4706,7 +4776,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       } else beginFlight(id, { view });
     },
     flyToSite(siteId: string, view?: SpaceView): void {
-      flyToSiteImpl(siteId, view);
+      if (moonTrack(siteId)) flyToTrack(siteId, view); else flyToSiteImpl(siteId, view);
     },
     setSelectedSite(siteId: string | null): void {
       if (siteId === selectedSite) return;
@@ -4748,6 +4818,12 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       apolloSitesOn = on;
       lastInputAt = performance.now();
       kick(); // flags appear or vanish next frame
+    },
+    setMoonTracks(on: boolean): void {
+      if (on === tracksOn) return;
+      tracksOn = on;
+      lastInputAt = performance.now();
+      kick();
     },
     setMilkyWay(on: boolean): void {
       if (on === milkyOn) return;

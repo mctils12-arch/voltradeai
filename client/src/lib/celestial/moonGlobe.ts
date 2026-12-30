@@ -23,6 +23,8 @@ import {
 } from "./moonRelief";
 import { craftSizeM, footing, groundOffsetM, meshStepM, nearestCraft, type MoonCraftSpot } from "./moonCraft.ts";
 import type { MoonLanders } from "./moonLanders";
+import { loadMoonTracks, moonTracks, type MoonTrack } from "./moonTracks.ts";
+import type { MoonTrackLines, TrackFrame } from "./moonTrackLines";
 
 export const MOON_BASE = "/space/moon/";
 
@@ -61,6 +63,8 @@ export interface MoonGlobe {
   standing(c: MoonCraftSpot): number;
   /** the camera is on its way to this craft: ask for its model now. */
   warm(c: MoonCraftSpot): void;
+  /** the walked and driven routes: shown or not, and the one its card is about. */
+  tracks(on: boolean, selected: string | null): void;
   /** what each source on screen asks for; `short` = the notice that has to stand on the picture itself. */
   credits(): { text: string; short?: string }[];
   stats(): MoonGlobeStats;
@@ -243,6 +247,8 @@ interface Tex { t: WebGLTexture }
 
 /** below this height beside a lander the ground gets its fine grain and its finer pieces, metres. */
 const GRAIN_ALT_M = 900;
+/** the routes are drawn from this height down, metres: from higher up a whole one is a speck. */
+const TRACKS_ALT_M = 1_500_000;
 /** metres as the chip's half floats hold them (toHalf in moonRelief.ts). */
 const asHalfM = (m: number): number => halfToNumber(toHalf(m / MOON_RADIUS_M)) * MOON_RADIUS_M;
 
@@ -403,6 +409,21 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     }).catch((err) => { console.warn("[moonGlobe] the 3D landers did not load", err); setTimeout(() => { landersAsked = false; }, 60_000); });
   }
   const soft = softTarget(gl);
+  // ── the routes people walked and drove ───────────────────────────────────
+  let tracksOn = false, picked: string | null = null, lines: MoonTrackLines | null = null, linesOf: readonly MoonTrack[] = [], linesAsked = false;
+  function trackLines(altM: number): MoonTrackLines | null {
+    if (!tracksOn || altM > TRACKS_ALT_M) return null;
+    const t = moonTracks();
+    if (!t.length) { loadMoonTracks(deps.onUpdate); return null; }
+    if (lines && linesOf === t) return lines;
+    if (!linesAsked) {
+      linesAsked = true;
+      import("./moonTrackLines").then((m) => { if (disposed) return; lines?.dispose(); lines = m.createMoonTrackLines(gl, (linesOf = t)); deps.onUpdate(); })
+        .catch((err) => { console.warn("[moonGlobe] the routes could not be drawn", err); })
+        .finally(() => { linesAsked = false; });
+    }
+    return null;
+  }
 
   let plain = false;
   let drawn = 0;
@@ -578,7 +599,12 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       drawn++;
     }
     gl.bindVertexArray(null);
+    const routes = trackLines(altM);
+    const walk: TrackFrame | null = routes ? { v, near, far, selected: picked, heightM: (lon, lat) => heightAt(lon, lat, t0, true),
+      groundKey: `${relief.toFixed(2)}${Array.from(fine.values()).map((f) => (f.grid ? `${f.p.id}:${risen(f, t0).toFixed(2)}` : "")).join("")}` } : null;
+    if (walk) routes!.draw(walk, true);
     if (crew) landers!.draw(crew);
+    if (walk) routes!.draw(walk, false);
     if (smooth) soft.show(W, H);
     frameMs = deps.now() - t0;
     return fading || fineLoading || streamer.inflightCount > 0 || !!landers?.loading;
@@ -597,6 +623,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     heightM: (lon, lat) => heightAt(lon, lat, deps.now(), true),   // the ground as drawn: beside a lander half a metre shows
     warm(c) { warmed = c.model; if (landers) landers.warm(warmed); else askLanders(); },
     standing: (c) => landers?.standing(c) ?? 0,
+    tracks(on, selected) { tracksOn = on; picked = selected; },
     credits() {
       return [
         // USGS and JAXA ask for exactly this notice wherever Kaguya's pictures are shown
@@ -617,6 +644,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       abort.abort();
       streamer.dispose();
       landers?.dispose();
+      lines?.dispose();
       soft.drop();
       kit.dispose();
       fine.clear();

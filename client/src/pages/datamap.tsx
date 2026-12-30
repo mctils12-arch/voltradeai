@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Truck, Star, Trash2, Pause, RotateCcw } from "lucide-react";
+import { Footprints, Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Truck, Star, Trash2, Pause, RotateCcw } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -313,6 +313,7 @@ import { SpaceCredits } from "@/components/SpaceCredits";
 import {
   getApolloSitesPref, setApolloSitesPref, subscribeApolloSitesPref,
 } from "@/lib/celestial/apolloSites";
+import { getMoonTracksPref, setMoonTracksPref, subscribeMoonTracksPref } from "@/lib/celestial/moonTracks";
 import { computeTzCrossings, type TzCrossing } from "@/lib/air/tzCrossings";
 import { meteorSeverity, meteorIconSize, meteorStreak, compassPoint, meteorCoverageLinks, meteorCoverageVerdict, siteLocalTime, fmtBlastAlt, fmtEntrySpeed } from "@/lib/meteors";
 import { startLayerKeeper, type KeeperMapLike } from "@/lib/layerKeeper";
@@ -3264,6 +3265,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // B3: orbit-ellipse polylines per the persisted toggle
         orbitPaths: getOrbitPathsPref(),
         apolloSites: getApolloSitesPref(),
+        moonTracks: getMoonTracksPref(),
         // B6: enter with the persisted lighting mode (the frame defaulted to
         // the same pref internally; passing it explicitly keeps entry state
         // and the live subscription below reading ONE source)
@@ -3326,6 +3328,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       const offOrbits = subscribeOrbitPathsPref(() => { try { handle.setOrbitPaths(getOrbitPathsPref()); } catch {} });
       // Apollo landing-site markers toggle applies live (2026-08-12)
       const offApollo = subscribeApolloSitesPref(() => { try { handle.setApolloSites(getApolloSitesPref()); } catch {} });
+      const offTracks = subscribeMoonTracksPref(() => { try { handle.setMoonTracks(getMoonTracksPref()); } catch {} });
       // B6 realistic-lighting toggle applies live to EVERY body (2026-08-13)
       const offRealistic = subscribeRealisticLightingPref(() => { try { handle.setRealisticLighting(getRealisticLightingPref()); } catch {} });
       // 2026-07-18 scene toggles apply live while mounted
@@ -3366,7 +3369,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // enter/exit of the space view orphaned a listener that then called
         // into a disposed handle). Released here with the new lighting
         // subscription — same statement, same lifetime as its siblings.
-        offApollo(); offRealistic();
+        offApollo(); offTracks(); offRealistic();
         window.clearInterval(iv);
         if (warpRaf) { cancelAnimationFrame(warpRaf); warpRaf = 0; }
         try { delete (window as any).__vtSpace; } catch {}
@@ -3570,6 +3573,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   }, [simIsReal]);
   const [celOrbits, setCelOrbitsView] = useState(getOrbitPathsPref());
   useEffect(() => subscribeOrbitPathsPref(() => setCelOrbitsView(getOrbitPathsPref())), []);
+  const [celTracks, setCelTracksView] = useState(getMoonTracksPref());
+  useEffect(() => subscribeMoonTracksPref(() => setCelTracksView(getMoonTracksPref())), []);
   const [celApollo, setCelApolloView] = useState(getApolloSitesPref());
   useEffect(() => subscribeApolloSitesPref(() => setCelApolloView(getApolloSitesPref())), []);
   const [celRealistic, setCelRealisticView] = useState(getRealisticLightingPref());
@@ -3606,9 +3611,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     setDetail({
       kind, spaceId, ...card, refresh: read,
       symbolUrl: site ? siteGlyphDataURL(site, 48) : undefined,
-      actions: SPACE_VIEWS.filter((v) => (v.view === "rover" ? !!site && !!parkedRover(id) : v.view !== "inspect" || site || GROUND_BODIES.has(id))).map(({ view, label, title }) => ({
+      actions: SPACE_VIEWS.filter((v) => (v.view === "rover" ? !!site && !!parkedRover(id) : v.view !== "inspect" || !!site || GROUND_BODIES.has(id))).map(({ view, label, title }) => ({
         label, title, space: view,
-        run: () => { if (site) spaceHandleRef.current?.flyToSite(id, view); else spaceHandleRef.current?.flyTo(id, view); },
+        run: () => { if (kind === "moonsite") spaceHandleRef.current?.flyToSite(id, view); else spaceHandleRef.current?.flyTo(id, view); },
       })),
     });
   };
@@ -20034,6 +20039,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                       status: celApollo
                         ? `on — ${LUNAR_SITES.length} sites, 1959–2025 (Apollo · Luna/Lunokhod · Surveyor · Chang'e · Chandrayaan-3 · SLIM · commercial landers · deliberate impacts) at published coordinates; click one for the mission card + fly-to. Visible only when the Moon fills enough of the view — ${LUNAR_SIDE_NOTE}. On Mars: ${MARS_SITES.length}, with the rovers where NASA last reported them`
                         : "off. Mission markers hidden" },
+                    { key: "tracks", name: "Walks and drives on the Moon", icon: <Footprints size={15} />,
+                      on: celTracks, toggle: () => setMoonTracksPref(!celTracks),
+                      status: celTracks
+                        ? "on. Routes NASA has mapped, each outing in its own colour. Tap one for its card"
+                        : "off. Routes hidden" },
                     // B6 REALISTIC LIGHTING (2026-08-13 report: "i want this
                     // feature to work on all planets... the missions are on the
                     // dark side and you would not be able to see them, that's

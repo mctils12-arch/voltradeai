@@ -11,6 +11,7 @@ import { marsSite, type MarsSite } from "./marsMissions";
 import { marsMetresPerTexel } from "./marsTiles";
 import { KIND_LABEL, OUTCOME_LABEL } from "./lunarSymbols";
 import { finestMetresPerTexel } from "./moonGlobeMath";
+import { moonTrack, trackName } from "./moonTracks";
 import type { BodyCardInfo, SpaceView } from "./spaceFrame";
 
 /** The view buttons, in the plane and satellite cards' own words. */
@@ -124,8 +125,29 @@ export function marsSiteCard(id: string): SpaceCard | null {
     links: s.second_source_url ? [{ label: "Second source", href: s.second_source_url }] : [],
   };
 }
-/** the card of a landing site on whichever body has one by that id. */
-export const surfaceSiteCard = (id: string): SpaceCard | null => moonSiteCard(id) ?? marsSiteCard(id);
+const BASIS = {
+  traced: "The line follows the prints and wheel marks seen in pictures from NASA's Lunar Reconnaissance Orbiter.",
+  navigation: "The line comes from the bearing and distance the rover's own navigation gave at each stop, so it is straighter than the real drive between them.",
+} as const;
+/** One walk or drive: which mission and outing, when, how far, and how the line is known. */
+export function moonTrackCard(id: string): SpaceCard | null {
+  const t = moonTrack(id);
+  if (!t) return null;
+  const far = t.lengthM < 1000 ? fmtMeters(t.lengthM) : fmtKm(t.lengthM / 1000, 1), day = siteDate({ date_utc: t.date }), n = LUNAR_SITES.find((s) => s.id === t.site)?.crew;
+  return {
+    title: `${t.mission} · ${trackName(t)}`,
+    subtitle: `${t.by === "rover" ? "Driven" : "Walked"} ${day}`,
+    stats: [{ label: "Outing", value: n ? `${t.outing} of ${n.evas}` : `${t.outing}` }, { label: "This line", value: far }, { label: "By", value: t.by === "rover" ? "Rover" : "On foot" }],
+    peek: `${day} · ${far}`,
+    facts: n ? [{ label: "Who", value: n.surface.join(", ") }] : [],
+    body: [BASIS[t.basis], t.gaps].filter(Boolean).join(" "),
+    technical: [{ label: "Route from", value: t.source }],
+    sourceUrl: t.sourceUrl,
+  };
+}
+
+/** the card of a landing site on whichever body has one by that id, or of a route on the Moon. */
+export const surfaceSiteCard = (id: string): SpaceCard | null => moonSiteCard(id) ?? marsSiteCard(id) ?? moonTrackCard(id);
 
 const row = (b: BodyCardInfo, label: string): string => b.rows.find((r) => r.label === label)?.value ?? "—";
 
