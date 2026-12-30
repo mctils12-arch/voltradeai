@@ -18867,6 +18867,165 @@ async function main() {
     results.push({ page: "data-tappick", width: 412, label: "tap pick", screenshot: path.join(OUT, "data-tappick-412.png"), tti: null, perf: {}, failures: tkFailures, warnings: [], info: { tappick: tkInfo } });
   }
 
+  // ── TILT BY HAND battery (2026-12-29) ── owner, on his phone: "it's sort of hard to move like up and down, as in like
+  // your tilt". Real touch points on phone sizes: two fingers tilt however they lie, a pinch, a twist and a one-finger
+  // pan stay what they were, and the compass button tilts under one thumb. `--page tilt` runs this battery alone.
+  if (!only || only === "data" || only === "tilt") {
+    const tlFailures = [], tlInfo = {};
+    PAGE_FIXTURES = {};
+    for (const [w, h] of process.env.VT_TILT_SIZE ? [process.env.VT_TILT_SIZE.split("x").map(Number)] : [[412, 915], [360, 780], [780, 360]]) {
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true });
+      const page = await ctx.newPage();
+      const fail = (m) => tlFailures.push(`${w}x${h}: ${m}`);
+      const info = (tlInfo[`${w}x${h}`] = {});
+      page.on("pageerror", (e) => fail("pageerror: " + e.message));
+      try {
+        await page.route("**/*", (route) => (route.request().url().startsWith(`http://127.0.0.1:${port}`) ? route.fallback() : route.abort()));
+        await page.addInitScript(() => {
+          sessionStorage.setItem("vt-gov-off", "1"); localStorage.setItem("vt-map-globe", "1");
+          localStorage.setItem("vt-map-view", JSON.stringify({ v: 1, layers: ["borders", "aircraft"], camera: { lng: -90, lat: 35, zoom: 9, bearing: 0, pitch: 0 } }));
+        });
+        await page.route("**/api/data/aircraft/global**", async (route) => {
+          try { const res = await route.fetch(), body = await res.json(); body.rows = [["a1b2c3", -88, 30.2, 35000, 450, 90, "RPL123", "B738", body.at, "A3", 0, "N123RP", "adsblol"]]; body.count = 1; await route.fulfill({ response: res, json: body }); }
+          catch { await route.abort().catch(() => {}); }
+        });
+        await page.goto(`http://127.0.0.1:${port}/app#/data`, { waitUntil: "load", timeout: 60000 });
+        await page.waitForFunction(() => !!window.__vtMap && !document.querySelector(".vt-map-skeleton"), null, { timeout: 60000 });
+        await page.waitForTimeout(2500);
+        const cdp = await ctx.newCDPSession(page);
+        const send = (type, pts) => cdp.send("Input.dispatchTouchEvent", { type, touchPoints: pts.map(([x, y], id) => ({ x, y, id })) });
+        const cx = Math.round(w / 2), cy = Math.round(h / 2);
+        const view = () => page.evaluate(() => { const m = window.__vtMap, c = m.getCenter(); return { pitch: m.getPitch(), zoom: m.getZoom(), bearing: m.getBearing(), lng: c.lng, lat: c.lat }; });
+        // at rest = three frames drawn with the view unmoved, however slow the machine draws them
+        const settle = async () => { let was = "", same = 0; for (let i = 0; i < 40 && same < 3; i++) { const v = JSON.stringify(await view()); same = v === was ? same + 1 : 0; was = v; await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))); await page.waitForTimeout(60); } };
+        const reset = async (pitch = 0) => { await page.evaluate((pitch) => { const m = window.__vtMap; m.stop(); m.jumpTo({ center: [-90, 35], zoom: 9, bearing: 0, pitch }); }, pitch); await page.waitForTimeout(350); };
+        /** fingers from their places by (dx, dy) each; `late` = the first goes this far alone before the second lands */
+        const hand = async (from, by, { late = 0, n = 12 } = {}) => {
+          let a = from[0];
+          await send("touchStart", [a]);
+          if (late) for (let i = 1; i <= 3; i++) { a = [from[0][0], from[0][1] + (late * i) / 3]; await send("touchMove", [a]); await page.waitForTimeout(16); }
+          const at0 = [a, ...from.slice(1)];
+          if (from.length > 1) await send("touchStart", at0);
+          for (let i = 1; i <= n; i++) { await send("touchMove", at0.map(([x, y], k) => [x + (by[k][0] * i) / n, y + (by[k][1] * i) / n])); await page.waitForTimeout(16); }
+          await send("touchEnd", []);
+          await settle();
+          return view();
+        };
+        const up = -Math.min(90, h / 5);
+        const TILTS = [
+          ["side by side", [[cx - 50, cy], [cx + 50, cy]], [[0, up], [0, up]]],
+          ["at a slant", [[cx - 40, cy + 60], [cx + 35, cy - 40]], [[0, up], [0, up]]],
+          ["one above the other", [[cx, cy + 60], [cx + 12, cy - 45]], [[0, up], [0, up]]],
+          ["a lazy thumb", [[cx - 40, cy + 60], [cx + 35, cy - 40]], [[4, up * 0.6], [10, up]]],
+          ["the first finger already moving", [[cx - 45, cy + 40], [cx + 40, cy]], [[0, up], [0, up]], { late: -14 }],
+        ];
+        for (const [name, from, by, o] of TILTS) {
+          await reset();
+          const v = await hand(from, by, o); info[name] = Math.round(v.pitch);
+          if (v.pitch < 20) fail(`two fingers ${name}: tilted ${v.pitch.toFixed(1)} degrees`);
+          if (Math.abs(v.zoom - 9) > 0.03) fail(`two fingers ${name}: zoomed by ${(v.zoom - 9).toFixed(2)}`);
+          if (Math.abs(v.bearing) > 0.5) fail(`two fingers ${name}: turned ${v.bearing.toFixed(1)} degrees`);
+        }
+        await reset(50);
+        { const v = await hand([[cx - 40, cy + 20], [cx + 35, cy - 60]], [[0, 70], [0, 70]]); info.down = Math.round(v.pitch); if (v.pitch > 25) fail(`two fingers down leave the view tilted ${v.pitch.toFixed(1)}`); }
+        // what must stay as it was
+        await reset(30);
+        { const v = await hand([[cx - 40, cy + 40], [cx + 40, cy - 40]], [[-40, 40], [40, -40]]); info.pinch = +(v.zoom - 9).toFixed(2); if (v.zoom < 9.6 || Math.abs(v.pitch - 30) > 0.5) fail(`a pinch: zoom ${v.zoom.toFixed(2)}, tilt ${v.pitch.toFixed(1)}`); }
+        await reset(30);
+        { const v = await hand([[cx - 70, cy], [cx + 70, cy]], [[0, 60], [0, -60]]); info.twist = Math.round(v.bearing); if (Math.abs(v.bearing) < 15 || Math.abs(v.pitch - 30) > 0.5) fail(`a twist: turned ${v.bearing.toFixed(1)}, tilt ${v.pitch.toFixed(1)}`); }
+        await reset(30);
+        { const v = await hand([[cx, cy]], [[-60, 40]]); info.pan = +(v.lng + 90).toFixed(3); if (Math.hypot(v.lng + 90, v.lat - 35) < 0.05 || Math.abs(v.pitch - 30) > 0.1 || Math.abs(v.zoom - 9) > 0.01) fail(`one finger: ${JSON.stringify(v)}`); }
+        await reset(30);
+        { const v = await hand([[cx - 30, cy + 60], [cx + 35, cy - 40]], [[-6, -14], [30, -60]]); info.sloppyPinch = [+(v.zoom - 9).toFixed(2), Math.round(v.pitch)]; if (v.zoom < 9.2 || Math.abs(v.pitch - 30) > 0.5) fail(`a pinch that drifts up: zoom ${v.zoom.toFixed(2)}, tilt ${v.pitch.toFixed(1)}`); }
+        // a followed plane: the same hands, and the plane stays where it is on the screen
+        {
+          await page.evaluate(() => { const m = window.__vtMap; m.stop(); m.jumpTo({ center: [-90, 29.8], zoom: 5, bearing: 0, pitch: 0 }); });
+          await page.waitForTimeout(2500);
+          const q = await page.evaluate(() => { const m = window.__vtMap, p = m.project([-88, 30.2]), r = m.getCanvas().getBoundingClientRect(); return { x: r.left + p.x, y: r.top + p.y }; });
+          await page.touchscreen.tap(q.x, q.y);
+          await page.waitForSelector(".vt-site-card", { timeout: 10000 }).catch(() => {});
+          await page.waitForTimeout(1500);
+          if (await page.locator(".vt-site-card-min").count()) await page.locator("[data-vt-bar-open]").first().click({ timeout: 2000 }).catch(() => {});
+          if (!(await page.waitForSelector("[data-vt-flight-follow]", { timeout: 8000 }).catch(() => null))) fail("the fixture plane opened no card");
+          else {
+            await page.waitForTimeout(1500);
+            await page.locator("[data-vt-flight-follow]").first().click({ timeout: 4000 }).catch(() => fail("Follow could not be pressed"));
+            await page.waitForTimeout(2500);
+            await page.locator("[data-vt-card-fold]").first().click({ timeout: 1500 }).catch(() => {});
+            await page.waitForTimeout(1500);
+            const v0 = await view(), midY = Math.round(h * 0.38);
+            let v = await hand([[cx - 40, midY + 50], [cx + 35, midY - 40]], [[0, v0.pitch > 40 ? 70 : -70], [0, v0.pitch > 40 ? 70 : -70]]); await page.waitForTimeout(500); v = await view();
+            info.follow = { from: Math.round(v0.pitch), to: Math.round(v.pitch) };
+            if (Math.abs(v.pitch - v0.pitch) < 15) fail(`following, two fingers at a slant: tilt ${v0.pitch.toFixed(1)} to ${v.pitch.toFixed(1)}`);
+            v = await hand([[cx - 40, midY + 40], [cx + 40, midY - 40]], [[-35, 35], [35, -35]]); await page.waitForTimeout(500); const v2 = await view();
+            info.follow.zoom = +(v2.zoom - v0.zoom).toFixed(2);
+            if (v2.zoom - v0.zoom < 0.3) fail(`following, a pinch: zoom by ${(v2.zoom - v0.zoom).toFixed(2)}`);
+            await page.screenshot({ path: path.join(OUT, `data-tilt-follow-${w}.png`) });
+            await page.keyboard.press("Escape"); await page.waitForTimeout(500);
+          }
+        }
+        // the compass button under a thumb
+        const b = await page.locator("[data-vt-nav-fab]").boundingBox();
+        if (!b) fail("no compass button");
+        else {
+          const at = [b.x + b.width / 2, b.y + b.height / 2];
+          await reset();
+          await send("touchStart", [at]);
+          for (let i = 1; i <= 12; i++) { await send("touchMove", [[at[0] + i * 0.8, at[1] - (Math.min(100, at[1] - 10) * i) / 12]]); await page.waitForTimeout(16); }
+          await page.waitForTimeout(400);
+          await page.screenshot({ path: path.join(OUT, `data-tilt-thumb-${w}.png`) });
+          await send("touchEnd", []); await settle();
+          let v = await view(); info.thumbUp = Math.round(v.pitch);
+          if (v.pitch < 35 || Math.abs(v.bearing) > 0.5) fail(`thumb up on the compass: tilt ${v.pitch.toFixed(1)}, turned ${v.bearing.toFixed(1)}`);
+          v = await hand([at], [[0, Math.min(80, h - at[1] - 4)]]); info.thumbDown = Math.round(v.pitch);
+          if (v.pitch > info.thumbUp - 15) fail(`thumb down on the compass: tilt ${v.pitch.toFixed(1)}`);
+          v = await hand([at], [[-80, 6]]); info.thumbSide = Math.round(v.bearing);
+          if (Math.abs(v.bearing) < 25) fail(`thumb sideways on the compass: turned ${v.bearing.toFixed(1)}`);
+          await page.touchscreen.tap(...at); await page.waitForTimeout(300); await settle(); v = await view();
+          if (Math.abs(v.bearing) > 1) fail(`a tap on the compass no longer faces north: ${v.bearing.toFixed(1)}`);
+          // in space the same stick goes over the body: the picture changes, and the view stays in space
+          if (w === 412) {
+            await page.evaluate(() => { const m = window.__vtMap; m.jumpTo({ zoom: m.getMinZoom() }); });
+            await page.mouse.move(cx, cy);
+            for (let i = 0; i < 40 && !(await page.evaluate(() => !!window.__vtSpace)); i++) { await page.mouse.wheel(0, 500); await page.waitForTimeout(150); }
+            await page.waitForTimeout(2500);
+            const sb = await page.locator("[data-vt-nav-fab]").boundingBox().catch(() => null);
+            if (!sb) info.space = "no compass here";
+            else {
+              const eye = () => page.evaluate(() => JSON.stringify(window.__vtSpace?.getStats?.() ?? null));
+              const clip = { x: 0, y: 70, width: w, height: h - 260 };
+              const a = await page.screenshot({ clip }); await page.waitForTimeout(300); const still = await page.screenshot({ clip });
+              await hand([[sb.x + 22, sb.y + 22]], [[2, -80]]); await page.waitForTimeout(700);
+              const c = await page.screenshot({ clip }); info.space = { still: a.equals(still), moved: !c.equals(still), stats: (await eye())?.slice(0, 200) };
+              await page.screenshot({ path: path.join(OUT, "data-tilt-space-412.png") });
+              if (c.equals(still)) fail("thumb up on the compass does nothing in space");
+              if (!(await page.evaluate(() => !!window.__vtSpace))) fail("the stick left space");
+              // at a site on the Moon and on Mars: two fingers at a slant and the stick lean the view, a pinch does not
+              for (const site of (process.env.VT_TILT_SITES ?? "apollo11,curiosity").split(",").filter(Boolean)) {
+                await page.evaluate((s) => window.__vtSpace.flyToSite(s), site); await page.waitForTimeout(9000);
+                await page.locator('[aria-label="Close details"]').first().click({ timeout: 2000 }).catch(() => {}); await page.waitForTimeout(1500);
+                const lean = () => page.evaluate(() => { const v = window.__vtSpace.view?.() ?? window.__vtSpace.getView?.() ?? null; return v; });
+                const p0 = await page.screenshot({ clip }), l0 = await lean();
+                await hand([[cx - 40, cy + 50], [cx + 35, cy - 40]], [[0, -70], [0, -70]]); await page.waitForTimeout(900);
+                const p1 = await page.screenshot({ clip }), l1 = await lean(); await page.screenshot({ path: path.join(OUT, `data-tilt-${site}-412.png`) });
+                await hand([[sb.x + 22, sb.y + 22]], [[2, 60]]); await page.waitForTimeout(900);
+                const p2 = await page.screenshot({ clip });
+                info[site] = { fingers: !p0.equals(p1), stick: !p1.equals(p2), l0, l1 };
+                if (p0.equals(p1)) fail(`${site}: two fingers at a slant do nothing`);
+                if (p1.equals(p2)) fail(`${site}: the stick does nothing`);
+              }
+            }
+          }
+        }
+      } catch (e) { fail("harness: " + String(e.message || e).split("\n")[0]); }
+      console.log("tilt", `${w}x${h}`, JSON.stringify(info));
+      await ctx.close();
+    }
+    console.log("\n[TILT] " + JSON.stringify(tlInfo) + (tlFailures.length ? "\n  ✗ " + tlFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "data-tilt", width: 412, label: "tilt by hand", screenshot: path.join(OUT, "data-tilt-thumb-412.png"),
+                   tti: null, perf: {}, failures: tlFailures, warnings: [], info: { tilt: tlInfo } });
+  }
+
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────
   // Measured on production: a visit to pricing, to the AI Engine page or to
   // the landing page, left normally, put the NEXT visit's map in reduced mode

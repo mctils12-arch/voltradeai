@@ -1,7 +1,7 @@
 // Run: npx tsx --test client/src/lib/twoFinger.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { TwoFingerGesture, type TwoFingerDelta } from "./twoFinger.ts";
+import { TwoFingerGesture, whichGesture, type TwoFingerDelta } from "./twoFinger.ts";
 
 const run = (steps: Array<[number, number, number]>, a = [100, 200], b = [200, 200]): TwoFingerDelta => {
   const g = new TwoFingerGesture();
@@ -54,4 +54,50 @@ test("one finger, a third finger, or a lifted finger gives nothing", () => {
   g.up(2);
   assert.equal(g.move(1, 90, 0), null);
   assert.equal(g.move(9, 1, 1), null, "a finger that never landed here");
+});
+
+// 2026-12-29 (owner, on his phone): "it's sort of hard to move like up and down, as in like your tilt"
+const drag = (a: [number, number], b: [number, number], da: [number, number], db: [number, number], n = 20) => {
+  const g = new TwoFingerGesture();
+  g.down(1, ...a); g.down(2, ...b);
+  const sum = { zoom: 0, bearing: 0, pitch: 0 };
+  for (let i = 1; i <= n; i++) {
+    const at = (p: [number, number], d: [number, number], id: number) => ({ id, x: p[0] + (d[0] * i) / n, y: p[1] + (d[1] * i) / n });
+    const d = g.moveAll([at(a, da, 1), at(b, db, 2)]);
+    if (d) { sum.zoom += d.zoom; sum.bearing += d.bearing; sum.pitch += d.pitch; }
+  }
+  return { ...sum, doing: g.doing };
+};
+
+test("a tilt is a tilt however the fingers lie: beside each other, at a slant, or one above the other", () => {
+  for (const b of [[200, 200], [180, 120], [110, 90], [100, 80], [150, 320]] as Array<[number, number]>) {
+    const t = drag([100, 200], b, [0, -80], [0, -80]);
+    assert.equal(t.doing, "tilt", String(b));
+    assert.ok(t.pitch > 34 && t.pitch <= 40, `${b}: ${t.pitch}`);
+    assert.deepEqual([t.zoom, t.bearing], [0, 0]);
+  }
+});
+
+test("a hand is not a ruler: a lazier thumb, a drift sideways, a little pinch or twist on the way is still a tilt", () => {
+  assert.equal(drag([100, 300], [180, 180], [6, -45], [14, -80]).doing, "tilt");
+  assert.equal(drag([100, 300], [180, 180], [-8, -70], [12, -78]).doing, "tilt");
+  assert.equal(drag([100, 200], [200, 230], [30, 60], [28, 70]).doing, "tilt");
+  assert.ok(drag([100, 200], [200, 230], [0, 60], [0, 70]).pitch < -25, "down is flatter");
+});
+
+test("a pinch or a twist stays one at any slant, also with the thumb planted", () => {
+  assert.equal(drag([100, 300], [180, 180], [0, 0], [30, -60]).doing, "zoom");
+  assert.equal(drag([100, 300], [100, 180], [0, 40], [0, -40]).doing, "zoom");
+  assert.equal(drag([100, 200], [200, 200], [0, 40], [0, -40]).doing, "zoom");
+  assert.equal(drag([100, 200], [200, 200], [60, 0], [60, 4]).doing, "zoom", "both sideways is the map's own pan");
+  // and with a hand that drifts up or down as it pinches: 60 px of finger, the thumb slipping the same way
+  for (const slip of [-18, -10, 10, 18]) {
+    const t = drag([100, 300], [170, 190], [-4, slip], [22, Math.sign(slip) * 60]);
+    assert.deepEqual([t.doing, t.pitch], ["zoom", 0], `thumb slips ${slip}`);
+  }
+});
+
+test("nothing is decided before the fingers have gone somewhere", () => {
+  const p = (x: number, y: number) => ({ x, y });
+  assert.equal(whichGesture(p(0, 0), p(100, 0), p(3, -5), p(98, -4)), null);
 });
