@@ -1049,6 +1049,7 @@ const PAGES = {
   // the stock page (client/src/stock, 2026-12-29): the owner's view with prices, and a member's, which asks for none
   stock: { route: "/app#/stock/CEG", map: false, fixtures: () => stockFixtures("CEG", true) },
   stockmember: { route: "/app#/stock/DUK", map: false, fixtures: () => stockFixtures("DUK", false) },
+  today: { route: "/app#/today", map: false, fixtures: () => ({ ...stockFixtures("CEG", true), "/api/watchlist": { tickers: ["CEG"] }, "/api/market/snapshots": { CEG: { dailyBar: { c: 318.4 }, prevDailyBar: { c: 323.8 } } } }) },
   scanner: { route: "/app#/scanner", map: false, fixtures: { "/api/market/scanner": tradeFx("trade_scanner.json") } },
   news: { route: "/app#/news", map: false, fixtures: { "/api/market/news": tradeFx("trade_news.json") } },
   // the Research tab: the harness types SPY into the look-up box (real captures answer it)

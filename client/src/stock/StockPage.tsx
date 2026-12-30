@@ -12,7 +12,7 @@ import {
   dayWords, isDown, isLow, kindCounts, kindWords, money, optionsAgainstPast, salesSentence, shortCompany, signedPct, tabsFor, toneOf,
   type Site, type TabKey,
 } from "./facts";
-import { useStock, type Stock } from "./useStock";
+import { useList, useStock, type Stock } from "./useStock";
 import type { Reading } from "./PriceChart";
 import "./stock.css";
 
@@ -29,14 +29,14 @@ export default function StockPage({ isOwner, authenticated }: { isOwner: boolean
 }
 
 // ── finding a company ───────────────────────────────────────────────────────
-function LookUp({ hint = "Look up a stock" }: { hint?: string }) {
+export function LookUp({ hint = "Look up a stock", onGo = setActiveTicker }: { hint?: string; onGo?: (sym: string) => void }) {
   const [v, setV] = useState("");
   const [bad, setBad] = useState(false);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = normalizeTicker(v);
     if (!t) { setBad(true); return; }
-    setBad(false); setV(""); setActiveTicker(t);
+    setBad(false); setV(""); onGo(t);
     (document.activeElement as HTMLElement | null)?.blur?.();
   };
   return (
@@ -47,9 +47,6 @@ function LookUp({ hint = "Look up a stock" }: { hint?: string }) {
       {bad && <span role="alert">Type a symbol, like CEG.</span>}
     </form>
   );
-}
-function useList(on: boolean) {
-  return useQuery<{ tickers: string[] }>({ queryKey: ["/api/watchlist"], queryFn: async () => (await apiRequest("GET", "/api/watchlist")).json(), enabled: on, staleTime: 60_000, retry: 1 });
 }
 function Start({ authenticated }: { authenticated: boolean }) {
   const mine = useList(authenticated).data?.tickers ?? [];

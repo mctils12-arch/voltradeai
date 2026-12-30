@@ -51,6 +51,7 @@ test("names read the way people say them", () => {
   assert.equal(personName("KING MARTIN JR"), "Martin King Jr");
   assert.equal(personName("BERKSHIRE HATHAWAY INC"), "BERKSHIRE HATHAWAY INC", "a company is not a person");
   assert.equal(shortCompany("CONSTELLATION ENERGY CORP", "CEG"), "Constellation Energy");
+  assert.equal(shortCompany("The Southern Company", "SO"), "Southern Company");
   assert.equal(shortCompany("SPY", "SPY"), "");
   assert.equal(dayWords("2027-02-17", NOW), "Feb 17");
   assert.equal(dayWords("2025-12-31", NOW), "Dec 31, 2025");

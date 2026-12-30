@@ -3,6 +3,22 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — The Today page: your stocks with what is new about each, and the reactors behind them (client/src/stock/{TodayPage.tsx,today.ts} new; client/src/pages/home.tsx; scripts/visual_check.mjs) (DRAFT, number at its turn)
+
+**Before.** The watchlist showed prices only. To learn that a company's reactor was off you had to open that company.
+
+**Built.** `#/today`, first in the Trade menu and the phone bar (News moves under More). Left: the account's own list, stocks with something to know on top (a reactor at 0%, then reduced, then a weather warning, then an insider's trade), each line with its source, by the stock page's own rules. Right: every US reactor under a third of full power, on a map, with the stock behind it and the day it went off; then the weather warnings over power plants. A press opens that stock's page.
+
+**Honest gaps.** A source that failed or is still filling is said to be missing; the page never calls the list quiet then. A plant with no matched listed company says "No stock". Start days need the shutdown record of the longer-charts update; without it they are left out.
+
+**Unchanged.** No server file. Prices are asked for only for the owner, in one request. No pick, score or direction.
+
+**Checked.** today.test.ts; every control at 1440 and 360 px; 360x780, 412x915, both sideways, 820 px; no list, 23 stocks, a failed source, a filling source.
+
+**Not checked.** Real prices and a real list in the owner's account; a real phone.
+
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
 - **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
 - **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
