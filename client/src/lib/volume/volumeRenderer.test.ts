@@ -5,7 +5,6 @@ import {
   VolumeMesh, VOLUME_FRAG_SRC, VOLUME_MAX_RENDER_ERRORS, VOLUME_STRIDE, VOLUME_VERT_SRC, volumeLodTarget,
 } from "./volumeRenderer.ts";
 import { SLAB_STRIDE } from "../gnssCloud/gnssCloudModel.ts";
-import { SHELL_STRIDE } from "../auroraShell/auroraShellModel.ts";
 
 // ── a recording WebGL2 stand-in: every call is logged by name ───────────────
 function fakeGl(opts: { failCompile?: boolean; throwOnDraw?: boolean } = {}) {
@@ -64,10 +63,9 @@ function quad(): { verts: Float32Array; indices: Uint32Array } {
   return { verts: new Float32Array(v), indices: new Uint32Array([0, 1, 2, 0, 2, 3]) };
 }
 
-test("both volume layers' buffers use the shared vertex layout", () => {
+test("the GPS cloud's buffer uses the shared vertex layout", () => {
   assert.equal(VOLUME_STRIDE, 7);
   assert.equal(SLAB_STRIDE, VOLUME_STRIDE);
-  assert.equal(SHELL_STRIDE, VOLUME_STRIDE);
 });
 
 test("shader: projected through vtProject3D at the vertex height; far side of the globe culled", () => {

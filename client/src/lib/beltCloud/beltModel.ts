@@ -26,8 +26,11 @@ import { KM_PER_MI, fmtKm, type UnitSystem } from "../units.ts";
 
 export const BELT_REGISTRY_ID = "radiation_belts";
 export const BELT_LAYER_ID = "radiation-belts-view";
-/** Nothing is drawn below camMinKm; full from camMinKm + fadeBandKm (the registry's lod; a test holds them equal). */
+/** The heights the registry names for it (its lod; a test holds them equal). */
 export const BELT_LOD = { camMinKm: 6000, fadeBandKm: 12000 } as const;
+/** How the cloud comes in: faint from well under BELT_LOD on, so that going up from the northern lights
+ *  (lib/auroraShell, full from 2,000 km) there is always light ahead, and as good as full where BELT_LOD had it at a third. */
+export const BELT_FADE = { camMinKm: 2000, fadeBandKm: 8000 } as const;
 export const EARTH_R_KM = 6371;
 
 export type V3 = readonly [number, number, number];
