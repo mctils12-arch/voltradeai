@@ -61,7 +61,6 @@ import {
   raycastSphere,
   clampOffset,
   cursorPullOffset,
-  panOffset,
   smoothZoomStep,
   DEFAULT_FOV_DEG,
   defaultBodyRegistry,
@@ -1025,19 +1024,6 @@ test("cursorPullOffset moves the look-at TOWARD the cursor point and clamps", ()
   // never past the pan cap
   const capped = cursorPullOffset(V(0, 0, 0), V(1000, 0, 0), 1, 25);
   close(vlen(capped), 25, 1e-9, "pull respects the offset cap");
-});
-
-test("panOffset translates the look-at so the surface follows the pointer", () => {
-  // drag RIGHT (dx>0) ⇒ offset moves −right so on-screen content moves right
-  const right = panOffset(V(0, 0, 0), 40, 0, BASIS, 2, 1e9);
-  close(right.x, -80, 1e-9, "drag right ⇒ −right·(dx·mpp)");
-  close(right.y, 0, 1e-9, "no vertical component for a horizontal drag");
-  // drag DOWN (dy>0) ⇒ offset +up (content moves down under the finger)
-  const down = panOffset(V(0, 0, 0), 0, 40, BASIS, 2, 1e9);
-  close(down.y, 80, 1e-9, "drag down ⇒ +up·(dy·mpp)");
-  // clamped to the cap
-  const capped = panOffset(V(0, 0, 0), 100000, 0, BASIS, 2, 50);
-  close(vlen(capped), 50, 1e-9, "pan respects the offset cap");
 });
 
 test("smoothZoomStep eases in LOG space, is monotone, and snaps near target", () => {

@@ -14036,8 +14036,8 @@ async function main() {
                top: c && cols[0] ? c.screenPointAt(0, cols[0].ceilM) : null, floor: c && cols[0] ? c.screenPointAt(0, cols[0].floorM) : null,
                alpha: c ? c.getAlpha() : null, renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null,
                outlined: c ? c.getResult().outlinedOnly : null,
-               eOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "E").length; } catch { return null; } })(),
-               tOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "T").length; } catch { return null; } })() };
+               eOutline: (() => { try { return m.querySourceFeatures("class-airspace", { sourceLayer: "shapes" }).filter((f) => f.properties?.c === "E").length; } catch { return null; } })(),
+               tOutline: (() => { try { return m.querySourceFeatures("class-airspace", { sourceLayer: "shapes" }).filter((f) => f.properties?.c === "T").length; } catch { return null; } })() };
     });
     const view = (lat = 42.1) => page.evaluate((la) => window.__vtMap.jumpTo({ center: [-71.0, la], zoom: 8.6, pitch: 60, bearing: 0 }), lat);
     const row = () => page.evaluate(() => (document.querySelector('[data-vt-layer="class_airspace"]')?.textContent || "").replace(/\s+/g, " "));

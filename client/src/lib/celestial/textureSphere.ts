@@ -510,11 +510,11 @@ export function dirToGalacticLonLat(d: Vec3, g: GalacticBasis): { lonDeg: number
  * z forward), one per pixel, xyz-interleaved. Fixed per (w, h, fov) —
  * built once and reused for every sky repaint.
  */
-export function buildSkyRays(w: number, h: number, fovDeg: number): Float32Array {
+export function buildSkyRays(w: number, h: number, fovDeg: number, midX = 0, midY = 0): Float32Array {
   const out = new Float32Array(w * h * 3);
   const k = h / 2 / Math.tan((fovDeg / 2) * DEG);
-  const cx = (w - 1) / 2;
-  const cy = (h - 1) / 2;
+  const cx = (w - 1) / 2 + midX;
+  const cy = (h - 1) / 2 + midY;
   for (let py = 0; py < h; py++) {
     for (let px = 0; px < w; px++) {
       const x = (px - cx) / k;

@@ -44,7 +44,7 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
   private readonly unregister: Array<() => void> = [];
   private readonly mesh: VolumeMesh;
   /** a file that landed and waits for RENDER; undefined = nothing new */
-  private pending: CaDoc | null | undefined = undefined;
+  private pending: CaColumnsResult | (() => CaColumnsResult) | undefined = undefined;
   private result: CaColumnsResult = EMPTY;
   private alpha = 0;
   private disposed = false;
@@ -68,10 +68,11 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
     );
   }
 
-  /** Store the file; its columns are raised on the next RENDER. */
-  setDoc(doc: CaDoc | null): void {
+  /** Store the file; its columns are raised on the next RENDER. `ready`: columnsOf(doc), if the caller has it already
+   *  (then the file itself isn't held here). */
+  setDoc(doc: CaDoc | null, ready?: CaColumnsResult): void {
     if (this.disposed) return;
-    this.pending = doc;
+    this.pending = ready ?? (() => columnsOf(doc));
   }
 
   getResult(): CaColumnsResult { return this.result; }
@@ -82,10 +83,11 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
     if (this.disposed) return;
     let repaint = false;
     if (this.pending !== undefined) {
-      this.result = columnsOf(this.pending);
+      this.result = typeof this.pending === "function" ? this.pending() : this.pending;
       this.pending = undefined;
       const g = buildColumnGeometry(this.result.columns);
-      this.mesh.setGeometry(g.verts, g.indices);
+      const { columns } = this.result;
+      this.mesh.setGeometry(g.verts, g.indices, () => buildColumnGeometry(columns)); // 30 MB, on the chip from the first frame on
       setGauge("classAirspace.columns", this.result.columns.length);
       setGauge("classAirspace.corners", this.result.corners);
       setGauge("classAirspace.sheets", this.result.sheets);
@@ -116,10 +118,10 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
   /** CSS px of column k's outer ring centre at height `altM` as the last frame drew it (harness taps here). */
   screenPointAt(k: number, altM: number): { x: number; y: number } | null {
     const ring = this.result.columns[k]?.rings[0];
-    if (!ring || ring.length < 2) return null;
+    if (!ring || ring.length < 4) return null;
     let lon = 0, lat = 0;
-    const n = ring.length - 1;
-    for (let i = 0; i < n; i++) { lon += ring[i][0]; lat += ring[i][1]; }
+    const n = ring.length / 2 - 1;
+    for (let i = 0; i < n; i++) { lon += ring[i * 2]; lat += ring[i * 2 + 1]; }
     return this.mesh.screenPoint(lon / n, lat / n, altM);
   }
 

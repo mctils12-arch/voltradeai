@@ -40,6 +40,11 @@ export interface ReliefData {
 }
 export interface ReliefRange { w: number; lo: Int16Array; hi: Int16Array }
 
+/** and back. */
+export function halfToNumber(h: number): number {
+  const e = (h >> 10) & 31, f = h & 1023, v = e ? (1 + f / 1024) * 2 ** (e - 15) : (f / 1024) * 2 ** -14;
+  return h & 0x8000 ? -v : v;
+}
 /** number to IEEE half: enough for |v| < 1, which is all this module stores. */
 export function toHalf(v: number): number {
   const s = v < 0 ? 0x8000 : 0;
@@ -247,8 +252,8 @@ export function wantedRelief(lonDeg: number, latDeg: number, altKm: number, max:
 }
 
 /** Bilinear height in a patch, metres; edges clamp. */
-export function samplePatchM(grid: Int16Array, x: number, y: number, n: number = RELIEF.PX): number {
+export function samplePatchM(grid: Int16Array, x: number, y: number, n: number = RELIEF.PX, as: (m: number) => number = (m) => m): number {
   const fx = Math.max(0, Math.min(n - 1, x * n - 0.5)), fy = Math.max(0, Math.min(n - 1, y * n - 0.5));
   const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = Math.min(n - 1, x0 + 1), y1 = Math.min(n - 1, y0 + 1), a = fx - x0, b = fy - y0;
-  return (grid[y0 * n + x0] * (1 - a) + grid[y0 * n + x1] * a) * (1 - b) + (grid[y1 * n + x0] * (1 - a) + grid[y1 * n + x1] * a) * b;
+  return (as(grid[y0 * n + x0]) * (1 - a) + as(grid[y0 * n + x1]) * a) * (1 - b) + (as(grid[y1 * n + x0]) * (1 - a) + as(grid[y1 * n + x1]) * a) * b;
 }

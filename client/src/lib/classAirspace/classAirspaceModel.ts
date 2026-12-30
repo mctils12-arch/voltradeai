@@ -55,6 +55,7 @@
 
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
 import { M_PER_FT } from "../units.ts";
+import { dropShapes, SHAPES_LAYER, type Shape } from "../leanShapes.ts";
 
 export const CLASS_AIRSPACE_LAYER_ID = "class-airspace-columns";
 export const CLASS_AIRSPACE_REGISTRY_ID = "class_airspace";
@@ -179,8 +180,8 @@ export interface CaColumn {
   cls: AirspaceClass;
   floorM: number;
   ceilM: number;
-  /** wall rings [lon, lat], closed, each at most MAX_WALL_CORNERS + 1 points (thinned) */
-  rings: Array<Array<[number, number]>>;
+  /** wall rings, closed, each at most MAX_WALL_CORNERS + 1 points (thinned): lon, lat, lon, lat … */
+  rings: Float64Array[];
   /** a Class E transition area: a band at its floor (floorM..ceilM = SHEET_BAND_M), no walls */
   sheet?: SheetKind;
 }
@@ -222,6 +223,9 @@ export function thinRing(ring: ReadonlyArray<ReadonlyArray<number>>, max = MAX_W
   return kept.length >= 3 ? [...kept, kept[0]] : [];
 }
 
+/** thinned rings as plain numbers: 16 bytes a corner in place of about 60 */
+const flatRings = (rings: ReadonlyArray<ReadonlyArray<readonly [number, number]>>): Float64Array[] => rings.map((r) => Float64Array.from(r.flat()));
+
 /** The file's rows -> columns at the FAA's published limits. Pure. */
 export function columnsOf(doc: CaDoc | null | undefined): CaColumnsResult {
   const rows = doc?.rows ?? [];
@@ -252,7 +256,7 @@ export function columnsOf(doc: CaDoc | null | undefined): CaColumnsResult {
     if (!rings.length) { skipped++; continue; }
     for (const ring of rings) corners += ring.length - 1;
     byClass[k.row.c]++;
-    columns.push({ i: k.i, cls: k.row.c, floorM: k.floorM, ceilM: k.ceilM, rings });
+    columns.push({ i: k.i, cls: k.row.c, floorM: k.floorM, ceilM: k.ceilM, rings: flatRings(rings) });
   }
   // sheets: their own corner budget, so 3,300 transition areas never thin a B/C/D wall
   const rawSheet = sheetUse.reduce((n, k) => n + k.row.r.reduce((m, ring) => m + Math.min(MAX_SHEET_RING_CORNERS, Math.max(0, ring.length - 1)), 0), 0);
@@ -267,7 +271,7 @@ export function columnsOf(doc: CaDoc | null | undefined): CaColumnsResult {
     for (const ring of rings) sheetCorners += ring.length - 1;
     byClass.E++;
     sheets++;
-    columns.push({ i: k.i, cls: "E", floorM: k.floorM, ceilM: k.floorM + SHEET_BAND_M, rings, sheet: k.kind });
+    columns.push({ i: k.i, cls: "E", floorM: k.floorM, ceilM: k.floorM + SHEET_BAND_M, rings: flatRings(rings), sheet: k.kind });
   }
   return { columns, skipped, capped, corners, thinnedForBudget, byClass, outlinedOnly, sheets, sheetCorners, sheetsThinned };
 }
@@ -295,7 +299,7 @@ export interface ColumnGeometry { verts: Float32Array; indices: Uint32Array }
 export function buildColumnGeometry(columns: readonly CaColumn[]): ColumnGeometry {
   let edges = 0, sheetEdges = 0;
   for (const c of columns) for (const ring of c.rings) {
-    if (c.sheet) sheetEdges += Math.max(0, ring.length - 1); else edges += Math.max(0, ring.length - 1);
+    if (c.sheet) sheetEdges += Math.max(0, ring.length / 2 - 1); else edges += Math.max(0, ring.length / 2 - 1);
   }
   const verts = new Float32Array((edges * VERTS_PER_EDGE + sheetEdges * SHEET_VERTS_PER_EDGE) * CLASS_AIRSPACE_STRIDE);
   const indices = new Uint32Array(edges * INDICES_PER_EDGE + sheetEdges * SHEET_INDICES_PER_EDGE);
@@ -317,14 +321,14 @@ export function buildColumnGeometry(columns: readonly CaColumn[]): ColumnGeometr
     if (c.sheet) {
       // a transition area: one band at its floor, no walls (its ceiling is not a height)
       const srgb = hexRgb(SHEET_COLOR[c.sheet]);
-      for (const ring of c.rings) for (let e = 0; e + 1 < ring.length; e++) quad(ring[e], ring[e + 1], c.floorM, c.ceilM, srgb, 0.5, 0.5);
+      for (const ring of c.rings) for (let e = 0; e + 3 < ring.length; e += 2) quad([ring[e], ring[e + 1]], [ring[e + 2], ring[e + 3]], c.floorM, c.ceilM, srgb, 0.5, 0.5);
       continue;
     }
     const rgb = hexRgb(AIRSPACE_CLASS_COLOR[c.cls]);
     const rim = rimHeightM(c);
     for (const ring of c.rings) {
-      for (let e = 0; e + 1 < ring.length; e++) {
-        const p = ring[e], q = ring[e + 1];
+      for (let e = 0; e + 3 < ring.length; e += 2) {
+        const p = [ring[e], ring[e + 1]] as const, q = [ring[e + 2], ring[e + 3]] as const;
         quad(p, q, c.floorM, c.ceilM, rgb, 0.04, 0.17);
         quad(p, q, c.ceilM - rim, c.ceilM, rgb, 0.6, 0.6);
         if (c.floorM > 0) quad(p, q, c.floorM, c.floorM + rim, rgb, 0.45, 0.45);
@@ -365,8 +369,8 @@ export function pickColumn(columns: readonly CaColumn[], project: Project, px: n
     let ok = true;
     for (const ring of c.rings) {
       const poly: Array<{ x: number; y: number }> = [];
-      for (let i = 0; i + 1 < ring.length; i++) {
-        const p = project(ring[i][0], ring[i][1], c.ceilM);
+      for (let i = 0; i + 3 < ring.length; i += 2) {
+        const p = project(ring[i], ring[i + 1], c.ceilM);
         if (!p) { ok = false; break; }
         poly.push(p);
       }
@@ -378,6 +382,17 @@ export function pickColumn(columns: readonly CaColumn[], project: Project, px: n
     if (a < bestA) { best = k; bestA = a; }
   }
   return best;
+}
+
+/** The surface outlines as the map's source takes them (leanShapes.ts), one shape per shelf. */
+export function outlineShapes(doc: CaDoc | null | undefined): Shape[] {
+  return (outlineFeatures(doc).features as { properties: Shape["props"]; geometry: { coordinates: Shape["rings"] } }[]).map((f) => ({ props: f.properties, rings: f.geometry.coordinates }));
+}
+
+const NO_RING: number[][] = [];
+/** Lets go of the corners once columns and outlines are made of them; the card only asks whether a shelf has a hole. */
+export function dropCorners(doc: CaDoc): void {
+  for (const r of doc.rows ?? []) if (Array.isArray(r?.r)) r.r = r.r.map(() => NO_RING);
 }
 
 /** GeoJSON for the surface outlines: one Polygon per shelf (holes kept), properties = row index and class only;
@@ -398,12 +413,12 @@ export function outlineLayerDefs(): Array<Record<string, unknown>> {
   const width = ["interpolate", ["linear"], ["zoom"], 3, ["match", ["get", "c"], "B", 1.0, "C", 0.8, 0.6], 8, ["match", ["get", "c"], "B", 1.8, "C", 1.5, 1.1], 12, ["match", ["get", "c"], "B", 2.6, "C", 2.2, 1.7]];
   const opacity = ["interpolate", ["linear"], ["zoom"], 3, 0.55, 7, 0.9];
   return [
-    { id: CLASS_AIRSPACE_LINE_SOLID, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, filter: ["in", ["get", "c"], ["literal", ["B", "C"]]],
+    { id: CLASS_AIRSPACE_LINE_SOLID, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, "source-layer": SHAPES_LAYER, filter: ["in", ["get", "c"], ["literal", ["B", "C"]]],
       layout: { "line-join": "round" }, paint: { "line-color": color, "line-width": width, "line-opacity": opacity } },
-    { id: CLASS_AIRSPACE_LINE_DASHED, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, filter: ["in", ["get", "c"], ["literal", [...AIRSPACE_CLASS_DASHED]]],
+    { id: CLASS_AIRSPACE_LINE_DASHED, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, "source-layer": SHAPES_LAYER, filter: ["in", ["get", "c"], ["literal", [...AIRSPACE_CLASS_DASHED]]],
       layout: { "line-join": "round" }, paint: { "line-color": color, "line-width": width, "line-opacity": opacity, "line-dasharray": [3, 2] } },
     // transition areas: thin and faint (the sheet at the floor carries the height), coloured by floor kind
-    { id: CLASS_AIRSPACE_LINE_TRANSITION, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, filter: ["==", ["get", "c"], "T"],
+    { id: CLASS_AIRSPACE_LINE_TRANSITION, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, "source-layer": SHAPES_LAYER, filter: ["==", ["get", "c"], "T"],
       layout: { "line-join": "round" },
       paint: { "line-color": ["match", ["get", "k"], "1200", SHEET_COLOR["1200"], "msl", SHEET_COLOR.msl, SHEET_COLOR["700"]],
         "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.4, 8, 0.9, 12, 1.4], "line-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0.3, 7, 0.6] } },
@@ -422,6 +437,7 @@ export function removeClassAirspaceOutlines(map: OutlineMap | null | undefined):
   try {
     for (const id of CLASS_AIRSPACE_LINE_LAYERS) if (map.getLayer(id)) map.removeLayer(id);
     if (map.getSource(CLASS_AIRSPACE_SOURCE_ID)) map.removeSource(CLASS_AIRSPACE_SOURCE_ID);
+    dropShapes(CLASS_AIRSPACE_SOURCE_ID);
   } catch (e) {
     console.warn("[VT] class airspace outlines not removed (map torn down first?):", e);
   }

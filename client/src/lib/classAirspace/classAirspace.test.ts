@@ -12,8 +12,10 @@ import {
   AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_ORDER, isOverlyingCeiling, CLASS_AIRSPACE_BAND_CEIL_M, CLASS_AIRSPACE_BAND_FLOOR_M, CLASS_AIRSPACE_HEIGHT_NOTE,
   CLASS_AIRSPACE_LAYER_ID, CLASS_AIRSPACE_LINE_DASHED, CLASS_AIRSPACE_LINE_SOLID, CLASS_AIRSPACE_REGISTRY_ID,
   CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_STRIDE, CLASS_AIRSPACE_URL, MAX_TOTAL_CORNERS, MAX_WALL_CORNERS, type CaDoc, type CaRow,
+  dropCorners, outlineShapes,
   sheetKindOf, SHEET_BAND_M, SHEET_COLOR, SHEET_KIND_ORDER, MAX_SHEET_CORNERS, MAX_SHEET_RING_CORNERS, CLASS_AIRSPACE_LINE_TRANSITION, CLASS_AIRSPACE_LINE_LAYERS,
 } from "./classAirspaceModel.ts";
+import { SHAPES_LAYER } from "../leanShapes.ts";
 import type { Map as MapLibreMap } from "maplibre-gl";
 
 const FT = 0.3048;
@@ -129,6 +131,7 @@ test("outlines: one polygon per shelf (holes kept), solid for B and C, dashed fo
   assert.equal(f1.geometry.coordinates.length, 2);
   const [solid, dashed] = outlineLayerDefs() as Array<{ id: string; type: string; paint: Record<string, unknown>; filter: unknown }>;
   assert.equal(solid.id, CLASS_AIRSPACE_LINE_SOLID);
+  for (const d of outlineLayerDefs()) assert.equal(d["source-layer"], SHAPES_LAYER, "drawn from the tiles of leanShapes.ts");
   assert.equal(dashed.id, CLASS_AIRSPACE_LINE_DASHED);
   assert.equal(solid.paint["line-dasharray"], undefined);
   assert.deepEqual(dashed.paint["line-dasharray"], [3, 2]);
@@ -216,6 +219,22 @@ test("the committed file: every row draws, every height inside the band, the hig
 const E_OVL = row({ c: "E", et: "E2", id: "ACK", icao: "KACK", n: "NANTUCKET CLASS E2", s: undefined, city: "NANTUCKET", lo: { ref: "SFC" }, hi: { ref: "OVL" }, h: "NOTAM", r: [box(41.25, -70.06, 0.06)] });
 const E_MSL = row({ c: "E", et: "E2", id: "MVY", icao: "KMVY", n: "MARTHAS VINEYARD CLASS E2", s: undefined, city: "VINEYARD HAVEN", lo: { ref: "SFC" }, hi: { ref: "MSL", ft: 2500 }, h: "NOTAM", r: [box(41.39, -70.61, 0.05)] });
 const E_EXT = row({ c: "E", et: "E4", id: "ACK", icao: "KACK", n: "NANTUCKET CLASS E4", s: undefined, city: "NANTUCKET", lo: { ref: "SFC" }, hi: { ref: "OVL" }, h: "NOTAM", r: [box(41.2, -70.0, 0.02)] });
+
+test("the corners are let go of once columns and outlines are made: same cards, same columns, and the layer never holds the file", () => {
+  const doc = JSON.parse(readFileSync(new URL("../../../public/airspace/class_airspace.json", import.meta.url), "utf8")) as CaDoc;
+  const cards = () => doc.rows!.map((_, i) => classAirspaceCard(i, doc, U)), before = cards(), columns = columnsOf(doc), shapes = outlineShapes(doc), first = shapes[0].rings[0].length;
+  assert.deepEqual(shapes.map((s) => s.props), outlineFeatures(doc).features.map((f) => (f as { properties: unknown }).properties));
+  dropCorners(doc);
+  assert.equal(doc.rows!.reduce((n, r) => n + r.r.reduce((m, ring) => m + ring.length, 0), 0), 0, "no corner is left in the file");
+  assert.deepEqual(cards(), before, "every card says what it said, holes too");
+  assert.equal(shapes[0].rings[0].length, first, "what was made of it is untouched");
+  const { loop, step } = manualLoop(), layer = new ClassAirspaceLayer({ map: fakeMap().map, loop });
+  layer.setDoc(doc, columns);
+  step(16);
+  assert.equal(layer.getResult(), columns, "the columns the caller had already, not worked out twice");
+  layer.dispose();
+  dropCorners({}); dropCorners({ rows: [null as unknown as CaRow] });
+});
 
 test("class E: the 'overlying airspace' ceiling is never a height — outlined, no column; a published ceiling stands", () => {
   assert.equal(limitM({ ref: "OVL" }), null);
