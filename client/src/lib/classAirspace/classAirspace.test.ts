@@ -13,7 +13,7 @@ import {
   CLASS_AIRSPACE_LAYER_ID, CLASS_AIRSPACE_LINE_DASHED, CLASS_AIRSPACE_LINE_SOLID, CLASS_AIRSPACE_REGISTRY_ID,
   CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_STRIDE, CLASS_AIRSPACE_URL, MAX_TOTAL_CORNERS, MAX_WALL_CORNERS, type CaDoc, type CaRow,
   dropCorners, outlineShapes,
-  sheetKindOf, SHEET_BAND_M, SHEET_COLOR, SHEET_KIND_ORDER, MAX_SHEET_CORNERS, MAX_SHEET_RING_CORNERS, CLASS_AIRSPACE_LINE_TRANSITION, CLASS_AIRSPACE_LINE_LAYERS,
+  CLASS_AIRSPACE_SHEET_LOD, CLASS_AIRSPACE_TRANSITION_MINZOOM, sheetKindOf, SHEET_BAND_M, SHEET_COLOR, SHEET_KIND_ORDER, MAX_SHEET_CORNERS, MAX_SHEET_RING_CORNERS, CLASS_AIRSPACE_LINE_TRANSITION, CLASS_AIRSPACE_LINE_LAYERS,
 } from "./classAirspaceModel.ts";
 import { SHAPES_LAYER } from "../leanShapes.ts";
 import type { Map as MapLibreMap } from "maplibre-gl";
@@ -412,6 +412,8 @@ test("transition areas: outlined thin on the surface as class T with the floor k
   assert.deepEqual(defs.map((d) => d.id), [...CLASS_AIRSPACE_LINE_LAYERS]);
   const t = defs.find((d) => d.id === CLASS_AIRSPACE_LINE_TRANSITION)!;
   assert.deepEqual(t.filter, ["==", ["get", "c"], "T"]);
+  assert.equal((t as { minzoom?: number }).minzoom, CLASS_AIRSPACE_TRANSITION_MINZOOM, "transition outlines start at a regional zoom (e5a)");
+  for (const d of defs.filter((x) => x.id !== CLASS_AIRSPACE_LINE_TRANSITION)) assert.equal((d as { minzoom?: number }).minzoom, undefined, `${d.id} keeps every zoom`);
   assert.equal(t.paint["line-dasharray"], undefined);
   assert.deepEqual(t.paint["line-color"], ["match", ["get", "k"], "1200", SHEET_COLOR["1200"], "msl", SHEET_COLOR.msl, SHEET_COLOR["700"]]);
   // the teardown removes the transition layer too
@@ -426,7 +428,7 @@ test("transition areas: the row counts the sheets; the card says the floor is dr
   const doc: CaDoc = { source_date: "2026-12-23T12:04:33Z", summary: { airports: 1, dropped: { ground_not_read: 2 } }, rows: [CORE, T700, T1200, TMSL, TCOL] };
   const r = columnsOf(doc);
   assert.equal(classAirspaceStatusNote(doc, r),
-    "5 shelves at their FAA limits around 1 airport · 3 transition areas as a sheet at its floor (above the median ground under each) · 1 B · 0 C · 0 D · 4 E · FAA data of 2026-12-23 · 2 transition areas left out: the ground under it could not be read");
+    "5 shelves at their FAA limits around 1 airport · 3 transition areas as a sheet at its floor (above the median ground under each; their outlines shown from a regional view in, the sheets only from close enough for that height to be seen) · 1 B · 0 C · 0 D · 4 E · FAA data of 2026-12-23 · 2 transition areas left out: the ground under it could not be read");
   const c = classAirspaceCard(2, doc, U)!;
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
   assert.equal(c.title, "Salmon Class E5");
@@ -444,4 +446,50 @@ test("transition areas: the row counts the sheets; the card says the floor is dr
   // an above-ground floor without its ground read opens no card
   assert.equal(classAirspaceCard(0, { rows: [{ ...T700, lo: { ref: "AGL", ft: 700 } }] }, U), null);
   assert.doesNotMatch(JSON.stringify(c), /NaN|undefined|null/);
+});
+
+// ── the sheets' own camera-height envelope (open_questions e5a, 2026-12-29) ──
+test("sheet envelope: sheets fade out far up and back in close; B/C/D walls never do", () => {
+  let altM = 270_000; // the harness's NYC regional view, about 270 km up
+  const fm = fakeMap();
+  (fm.map as unknown as { transform: { getCameraAltitude: () => number } }).transform = { getCameraAltitude: () => altM };
+  const { loop, step } = manualLoop();
+  const layer = new ClassAirspaceLayer({ map: fm.map, loop });
+  layer.setDoc({ ...DOC, rows: [CORE, RING, DEE, T700, T1200] });
+  step(16, 80);
+  const tri = layer.triangleCounts();
+  assert.ok(tri.walls > 0 && tri.sheets > 0, "walls and sheets in their own meshes");
+  assert.equal(tri.sheets, 2 * 4 * 2, "the sheet mesh holds only the two sheets' bands (4 edges, 2 triangles each)");
+  assert.ok(layer.getSheetAlpha() > 0.95, "close in, every sheet shows");
+  assert.ok(layer.getAlpha() > 0.95);
+  altM = 7_200_000; // a whole-CONUS view
+  step(16, 120);
+  assert.equal(layer.getSheetAlpha(), 0, "far up, the sheets are not drawn at all");
+  assert.ok(layer.getAlpha() > 0.95, "the walls keep the layer's opacity");
+  assert.equal(layer.getColumns().length, 5, "nothing is dropped from the data: a render choice only");
+  altM = (CLASS_AIRSPACE_SHEET_LOD.camMaxKm - CLASS_AIRSPACE_SHEET_LOD.fadeBandKm / 2) * 1000;
+  step(16, 80);
+  assert.ok(Math.abs(layer.getSheetAlpha() - 0.5) < 0.02, `inside the fade band the sheets are half drawn (${layer.getSheetAlpha()})`);
+  altM = 100_000;
+  step(16, 2);
+  const mid = layer.getSheetAlpha();
+  assert.ok(mid > 0.5 && mid < 0.99, "back in, the sheets come back by a lerp, not a pop");
+  step(16, 80);
+  assert.ok(layer.getSheetAlpha() > 0.95);
+  layer.dispose();
+  assert.equal(layer.getSheetAlpha(), 0);
+});
+
+test("sheet envelope: the bounds follow from a 700 ft (213 m) height under a pixel, and the NYC view keeps the sheets", () => {
+  const { camMaxKm, fadeBandKm } = CLASS_AIRSPACE_SHEET_LOD;
+  // top-down metres per pixel at a camera height H in a 900 px tall window: H / (0.5 x 900 / tan(fov / 2))
+  const mPerPx = (km: number) => (km * 1000) / (0.5 * 900 / Math.tan((36.87 / 2) * Math.PI / 180));
+  assert.ok(213 / mPerPx(camMaxKm - fadeBandKm) < 0.75, "the fade starts where 213 m is under 0.75 px");
+  assert.ok(213 / mPerPx(camMaxKm) < 0.5, "fully hidden only where 213 m is under 0.5 px");
+  assert.ok(camMaxKm - fadeBandKm > 300, "the NYC regional view (about 270 km up) keeps every sheet at full strength");
+  // the outlines start at zoom 6, below the NYC view's 7.2 and above a whole-CONUS 3.3, and before the sheets do:
+  // at zoom 6 and 40 deg N the camera is about 1,300 km up, over the sheets' 600 km bound
+  assert.ok(CLASS_AIRSPACE_TRANSITION_MINZOOM > 3.3 && CLASS_AIRSPACE_TRANSITION_MINZOOM < 7.2);
+  const camKmAtZoom = (z: number) => (78271.51696 * Math.cos(40 * Math.PI / 180) / 2 ** z) * (0.5 * 900 / Math.tan((36.87 / 2) * Math.PI / 180)) / 1000;
+  assert.ok(camKmAtZoom(CLASS_AIRSPACE_TRANSITION_MINZOOM) > camMaxKm, "an outline is never hidden where its sheet shows");
 });
