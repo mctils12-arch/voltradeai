@@ -187,6 +187,7 @@ import { gaugePoints, plantsNearGauges, powerplantTable } from "./riverPlants";
 import { plantsUnderAlerts } from "./plantsUnderAlerts";
 import { bootChainArchive } from "./optionsChainArchive";
 import { bootOiArchive } from "./optionsOiArchive";
+import { bootPaperLog } from "./optionsPaperLog";
 import { bootPricePanel } from "./pricePanel";
 import { bootWalkforward } from "./walkforward";
 import { bootEdgeP2 } from "./edgeP2";
@@ -1795,6 +1796,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   bootChainArchive();
   // Index-option open-interest sidecar (Edge P1 gate 1; optionsOiArchive.ts).
   bootOiArchive();
+  // LOG-ONLY test of one sold-put rule at real quotes (server/optionsPaperLog.ts):
+  // market-data reads and one JSON file, no orders. VOLTRADE_OPTIONS_PAPER_LOG=off.
+  bootPaperLog();
 
   // Survivorship-reduced 2016+ daily price panel (human order 2026-10-28;
   // server/pricePanel.ts): nightly 20:15-04:00 ET, paced, resumable, disk-

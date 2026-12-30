@@ -18,8 +18,8 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 344 | 4 | 4 | 25 | 11 |
-| Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
+| HTTP routes | 346 | 4 | 2 | 25 | 11 |
+| Diagnostic probes (token-gated) | 38 | 19 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
 Map layers: 303 in `datacore/layers.json` (302 live). The /data layers panel, the legend and
@@ -29,17 +29,15 @@ Of those, 163 are per-region layers of one family (power grid; groups `grid`, `g
 The panel shows the family as one row, and its regions are chosen on a map in the region picker
 (`client/src/components/RegionPicker.tsx`, rules in `client/src/lib/regionPicker.ts`).
 
-## Missing: user-relevant, no UI yet (5)
+## Missing: user-relevant, no UI yet (3)
 
 | Kind | Item | Backend location | What it is, and where it belongs in the existing UI |
 |---|---|---|---|
 | route | `GET /api/bot/stream` | `server/bot.ts` | Live event stream (SSE) of the bot's actions. No page listens to it: the AI Engine page polls. Placement: feed the existing activity log on the AI Engine page from the stream so it updates without a refresh. |
-| route | `GET /api/bot/chart-dates/:ticker` | `server/bot.ts` | Read by the stock page's chart (#2353), which is not on main yet. Take this note out when that page is in. |
 | route | `GET /api/data/disruptions` | `server/disruptionEvents.ts` | RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet. |
-| route | `GET /api/data/nrc-reactor-status/shutdowns` | `server/routes.ts` | Read by the stock page's chart (#2353), which is not on main yet. Take this note out when that page is in. |
 | probe | `shadow` | `server/bot.ts /api/diag/shadow` | Would-be entries from the 2026-10-28..11-04 shadow period and how they did. No UI. Placement: a closed section on the Overview once labelled; low priority. |
 
-## Partial (26)
+## Partial (27)
 
 | Kind | Item | Backend location | What it is, and where it belongs in the existing UI |
 |---|---|---|---|
@@ -53,6 +51,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `fdic_gate2` | `server/bot.ts /api/diag/fdic_gate2` | as above |
 | probe | `insider_cusum_gate2` | `server/bot.ts /api/diag/insider_cusum_gate2` | as above |
 | probe | `chain_iv30` | `server/bot.ts /api/diag/chain_iv30` | Option-chain archive readings. The Trade page shows a live IV figure; the archive's history is not shown. Placement: Trade page IV chart, once the archive has enough days. |
+| probe | `options_paper_log` | `server/bot.ts /api/diag/options_paper_log` | The daily job is on Pipeline health with every other scheduled job: its row says how many puts are logged, how many are open and how far the test is from its verdict. Not on a page: the interim profit figures, which are not a result until the test's one pre-registered reading (UI rule: a signal is shown after ladder gate 2). Placement after the verdict: the Overview's evidence section. |
 | probe | `options_entitlements` | `server/bot.ts /api/diag/options_entitlements` | Which options data the account is entitled to. Since 2026-11-20 the Book says which QUOTE feed applies (indicative today) under its options, through /api/bot/options-feed. The rest of the report (historical trades, bars, open interest per vendor) has no UI; it is an execution-layer Phase 0 fact. |
 | probe | `lazy_prices` | `server/bot.ts /api/diag/lazy_prices` | as above (backfill progress and gate reading) |
 | probe | `earnings_qoq` | `server/bot.ts /api/diag/earnings_qoq` | as above |
@@ -130,7 +129,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (388)
+## Surfaced (390)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -203,6 +202,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `POST /api/bot/trade` | `server/bot.ts` | a page calls it |
 | route | `POST /api/bot/close` | `server/bot.ts` | a page calls it |
 | route | `GET /api/bot/bars/:ticker` | `server/bot.ts` | a page calls it |
+| route | `GET /api/bot/chart-dates/:ticker` | `server/bot.ts` | a page calls it |
 | route | `GET /api/bot/market-status` | `server/bot.ts` | a page calls it |
 | route | `GET /api/bot/last-scan` | `server/bot.ts` | a page calls it |
 | route | `GET /api/bot/calendar` | `server/bot.ts` | a page calls it |
@@ -355,6 +355,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/vix-term-structure` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/crop-conditions` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/crop-conditions/history` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/nrc-reactor-status/shutdowns` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/nrc-reactor-status` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/vehicle-complaints` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/attention` | `server/routes.ts` | a page calls it |

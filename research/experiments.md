@@ -3,6 +3,48 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
+- **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
+- **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
+- **Unchanged:** the symbols, their colours, what a tap does, "Not to scale" and the credits.
+- **Test:** at the Moon seen whole no name meets another name or symbol, on 1440 x 900; a name on any side opens its card.
+- **Not checked yet:** a real screen and phone.
+- ROLLBACK: revert.
+
+## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions") [PRODUCT] — THE LANDERS AND ROVERS STAND ON THE MOON IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/{moonCraft,moonLanders}.ts new, moonGlobe.ts, moonGlobeMath.ts, moonRelief.ts, spaceFrame.ts, spaceCards.ts, lunarMissions.ts, scripts/models/{landers,nasa,build}.mjs, client/public/models/moon_*.vtm + nasa_lm.vtm) (v1.0.1989)
+- **What stands there.** 30 craft at 26 sites: the six Apollo landers and three cars, Luna 9, 13, 16, 17, 20, 21, 24, both Lunokhods, Surveyor 1 and 3, Chang'e 3 with Yutu, 4, 5 and 6, Vikram, SLIM (on its nose), IM-1 (leaning), IM-2 (on its side) and Blue Ghost. The Apollo lander is NASA's own model (NASA 3D Resources, public domain); the other sixteen are ours, from published sizes and mission photos, sources in MODELS.json.
+- **Not drawn.** Whatever crashed, and the two rovers whose resting place is not published (Yutu-2, Pragyan). They keep the symbol or the card's words.
+- **What is not known is said on the card:** which way a craft faces (only Apollo's landers, Apollo 16's car and SLIM are published), Chang'e 5 and 6's size, and sites never found. Places are the LROC lists already in lunarMissions.ts. Yutu's parking spot is on them too (44.1208, 340.4878, 12.9 m); the note that said it was not published is corrected.
+- **Seeing them.** Inspect and Orbit go beside the craft, looking across the ground; zoom goes down to its own length and out again. Close in, the symbol steps aside and the name stands over the craft. A tap anywhere on it opens the card. Heights and the scale bar are in feet or metres there; they read "0 mi" before.
+- **The ground beside them.** The best picture has a pixel every 0.5 to 10 m, one flat smear at eye height. Within 900 m up and 1.5 km of a craft, small dips and dust are drawn over it by formula. It is made up and the card says so.
+- **Finer elevation arriving late** moved the ground up to 25 m under a camera that stayed put: one site was seen from inside the lander, another from 128 ft. The camera now rides with the ground. A camera under 17 m up was treated as 17 m above the mean Moon, so the ground under it was never cut finer.
+- **Cost.** 0.54 MB for all of them, 7 to 270 KB each, asked for only when one would show; at most four kept on the graphics chip. Timed on a software chip at 1200 x 750, before and after: whole Moon 55 to 63 and 54 to 57 ms, a site from 58 miles 23 to 24 and 24 ms, so no change there. Right beside a lander 40 and 180 ms: 100 of that is the smoothing of thin legs, which a real chip does in hardware. It is left out while moving where frames come late, comes back once the view rests, and is never used on phones or sharp screens.
+- **Not checked yet:** a real graphics chip and a real phone; the test pictures have no Kaguya or Apollo strips in them, only the maps we ship.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, 14:36 ET: "it like i can rotate under it and it get all messed up"; and 2026-12-28: any view, any angle) [PRODUCT] — THE VIEW TURNS ALL THE WAY ROUND A SATELLITE (client/src/lib/orbital/{craftCamera,craftCameraMap,craftPose,modelLayer}.ts) (v1.0.1988)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1987 (the flicker and the freeze).
+BEFORE: the view stopped straight above and straight below the satellite.
+NOW: a drag goes on over the top and underneath, any number of turns. MapLibre's tilt ends at 0 and 180; past either end the same view is the opposite compass way, the tilt counted back and the picture turned 180 degrees (its roll). At the end itself both are exactly one picture, so nothing jumps.
+WITH IT: upside down a sideways drag still takes the sky along with the hand, and two fingers turning take the picture along looking up as well as down (looking up it went the other way before). Orbit, Inspect, Onboard, another satellite and letting go all come back upright by the shorter way.
+UNCHANGED: on board, the view goes from straight down to straight up and round the compass, which is every direction there is.
+CHECKED: MapLibre's own globe transform, five orbits (190 km to 35,786 km), two screens, slow (0.4 degrees a frame) and fast (7), three whole turns both ways: every frame turns the picture by what was asked, within 0.15 degrees; the satellite stays on its spot; the camera stays above the ground; no hole in the ground photos upside down. The site's own page without a screen, also with all 303 layers on: no error, no stop, the same time per frame as before.
+CHANGED TESTS: seven checks used "tilt by 180 and stop there"; they now ask for straight up by its number.
+NOT CHECKED YET: the owner's Chrome, a finger on a phone.
+PRIOR: 85% that the owner finds it smooth. Risk: some may not expect an upside-down picture; Orbit brings it upright.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, 14:33 ET, following STARLINK-36264: "i broke the sat by going to a tilt up flatter, and it flicker and froze on me", then "Yes, again") [REPAIR] — A SATELLITE VIEW PAST THE HORIZON NO LONGER FLICKERS OR FREEZES (client/src/lib/terrainCamera.ts, lib/orbital/{craftCameraHost,globeCenterElevation}.ts) (v1.0.1987)
+TERRITORY: T-CLIENT, satellite follow and the 3D ground's camera guard. ONE CHANGE.
+FLICKER, WHY: terrainCamera keeps the camera above the mountains while 3D ground is on. It took the centre of the view for a place on the ground. A held satellite's centre is at the satellite. From a tilt of about 90 to 95 on it found the camera "underground" and jumped the map to a flat view at sea level; the satellite camera put its own back on the next frame; the jump's 'moveend' called the guard again. A wrong picture every 120 ms for as long as the view stayed there. Live since the satellite camera came under the craft (2026-12-28), not from 1979 to 1982.
+FREEZE, WHY: two things at once, both only with 3D ground on. (1) Every wrong picture threw the ground photos away and asked for others. (2) MapLibre takes a tile whose heights have not arrived to reach up to the centre's height; around a satellite that is a tower hundreds of km high, so tiles all around were "in view" with only stars on the screen: loaded, found flat, dropped, forgotten, loaded again.
+NOW: while the globe's centre is raised the guard stands aside (the satellite camera has its own floor); a followed plane, ship or helicopter is judged at the height its centre really has; a jump that names no place does nothing while a satellite is held; ground not known yet counts as sea level around a satellite.
+REPRODUCED AND MEASURED on the site's own page without a screen (3D ground, day/night, borders, time zones, places, belts, sensors, satellites; 1280x551; a satellite at 465 km, tilt 45 to 139 in 200 frames, then 120 at rest): ground photos asked for 5,022 before, 21 now; "the map arrived" 42 times before, 5 now; page time 5.8 s before, 1.7 s now; wrong pictures: none. Zoomed in: 1,636 to 14, 3.0 s to 1.7 s.
+TESTS that fail before: craftCamera (five orbits, two screens, three views, tilt to straight up with 3D ground on: no frame from anywhere else, no jump), terrainCamera (raised centre), globeCenterElevation (no tiles with only space in view; no holes in the ground with heights unknown). One old check changed on purpose: a jump that names no place used to pass through to the map; it is dropped now.
+NOT CHECKED YET: the owner's Chrome.
+PRIOR: 95% that the flicker is gone, 85% that the freeze is.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "i want the same controls in space vs the moon idk if the compass still works as we're in space and are not using the Earth as a reference") [PRODUCT] — SPACE AND THE MOON HAVE THE MAP'S OWN CONTROLS, AND A COMPASS THAT SHOWS THE NORTH OF THE BODY YOU ARE AT (client/src/components/MapNavCluster.tsx, client/src/lib/celestial/spaceFrame.ts, client/src/pages/datamap.tsx) (v1.0.1985)
 - **What differed.** In space only zoom and Fly home were left: no compass, no turn, tilt or pan, no keys but + and -. The compass was hidden. A right-button drag and two fingers slid the view sideways everywhere but low over the Moon. A double click did nothing. A map turned to 40 degrees jumped to north up on the way out.
 - **Now.** One set of buttons in the same places, drawn once: compass, turn, tilt, zoom, pan, their keys (Q E R F, arrows, + -), at the map's own speeds. Right button (or Ctrl or Shift) turns and tilts; two fingers pinch, twist and tilt; a double click steps in, with Shift out. The view's turn goes out to space and back with the camera.
@@ -129239,6 +129281,15 @@ STARVED: no. Queued: jobs that run beside the site and never stop for a release 
 **Not checked.** The private network between the two services: only the live main server can ask.
 
 **Rollback:** VOLTRADE_PAGE_SERVER=0 on the main service (the page it was built with), then clear the page's lines from its watch paths.
+## 2026-12-27 (owner-asked, options question) [RULE-REVIEW] — A LOG-ONLY test of one sold-put rule at real quotes both ends: no earnings report before expiry, no 21-day close (server/optionsPaperLog.ts, research/options_paper_log_2026-12-27.md) (v1.0.1991)
+TERRITORY: T-BOT, a new read-only module; a small read helper (server/alpacaDataGet.ts), one boot line in server/routes.ts, one probe in server/bot.ts + diag.ts, one job in jobHeartbeat.ts. Opened as a DRAFT for the owner on a branch the auto-merge job does not take. No strategy, parameter, sizing, risk-limit or order code is edited, and no existing measurement changes: no before/after to state.
+WHY: the owner asked why options lost and whether it was how they are bought and sold. A replay of the 447 archived puts (07-06 to 10-26, entries re-dated to their true session) found today's exits at about even at the midpoint and a loss at the full spread; the best of 12 cells kept +$12 a contract at the midpoint with the stock's move removed (95% -15 to 31), +$1 at the bot's limit price. Its exits were MODEL prices, because the archive's names rotate. He said to draft the forward log.
+PRIOR (before any data): 10% that it passes.
+CHANGE: after the evening chain archive, up to 10 puts the bot's selection would have sold (drawn by a hash of date + name, never by price) are logged, then marked once a day at their own closing bid and ask under today's exits and under the tested ones, at three prices, with the stock's move removed. One pre-registered reading: 900 matured puts or 2027-12-31, taken once by the code.
+UI: the job's row on Pipeline health says how far the test is. Profit figures stay off the pages until the one reading (ladder gate 2).
+TESTS: server/optionsPaperLog.test.ts (21). Server, client, tsc ratchet, counter ratchet and both smokes green here; python 6,048 passed, 1 failed (test_earnings_language_gate2: it reads Yahoo, which this container blocks; same on untouched main).
+KILL DATE: 2027-12-31 (it stops opening rows by itself). OFF SWITCH: VOLTRADE_OPTIONS_PAPER_LOG=off. ROLLBACK: revert; no trading code reads the log.
+FIRST LOOK OWED: the first trading evening after merge, `GET /api/diag/options_paper_log?rows=1`: rows opened, quotes found for them the next day, few lookups failed.
 STARVED: no.
 
 ## 2026-12-29 — [REPAIR] No frame places every label of the map at once (v1.0.1980)
@@ -129295,6 +129346,31 @@ STARVED: yes. Queued: what grows with the window, page and chip, counted part by
 **Holds the self-tuning of 1.0.1992 too,** because both change which tiles are looked through.
 **Rollback:** revert.
 STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
+
+## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — One page per company: the price, what to know today, its sites and its filings (client/src/stock/ new; client/src/pages/home.tsx; scripts/visual_check.mjs)
+
+**Found.** To learn about one stock today a person opens up to twelve panels, two of which can disagree about it, and the one thing other services don't have, what is happening at the company's own plants, is on the map and not on any stock.
+
+**Built.** `#/stock/<SYMBOL>`: price and chart, "What to know today" (fixed rules in client/src/stock/facts.ts, each line with its source: reactors at 0% or reduced from the NRC's daily report, NWS warnings over its sites, Form 4 buys and sales of the past month, the next report, the newest headline), four numbers, then Overview, Sites, Options, Company, Who's buying, News and filings. Only routes that exist already. No Sites tab where no site is linked, and no filler line on a quiet day.
+
+**Left out on purpose.** The rule-made call in /api/analyze ("Buy puts" and the like), ranked spreads, gamma lines and the research score: none has passed a gate. A test fails if the page reads them. Option prices are described as what traders pay for, not a forecast.
+
+**Who sees what.** Prices, options and headlines are asked for only for the owner, because the market data plan is for personal use. Other accounts see the public records: sites, reactors, warnings, filings.
+
+**Checked.** client/src/stock/facts.test.ts; the harness pages `stock` and `stockmember` at 390, 768 and 1440 px, no hard failure; a scripted run at 1440 and 360 px over every tab, range, look-up, list button, Back, the hand-over to the live map, a member's view, a source still filling, and every source failing (each loading line ends within 30 s).
+
+**Not checked.** The live site's data. The live answers behind the longer ranges. The chart asks /api/bot/bars for a start day, which that route does not read yet; until it does the page opens on today, and says that the longer ranges, the averages and three of the marks turn on with the server update.
+
+**The chart (owner, 19:30Z: "can we get a better graph more choices").** It opens as one line with volume, the full width of the page. Nine ranges from a day to everything held; area, line, candles and bars; drag, pinch, wheel, keys and buttons to move and zoom; up to three stocks or the S&P 500 beside it as percent change; 20, 50 and 200-day averages, VWAP, RSI 14 and MACD 12/26/9; marks for insider trades, results, dividends and reactor shutdowns, each with its date and source. Each choice says in a sentence what it shows, and that RSI and MACD describe past prices, since nothing in research/ supports more. The page says how far back the prices and the reactor reports really go.
+**The look (owner, 20:36Z: "Make it look more high-end looks cheap").** One accent, two soft colours for up and down (they differ in lightness too, so they hold for colour-blind readers), grey volume, no upright grid lines, plain text ranges, and four words (Compare, Style, Indicators, Marks) that each open one short list, from the bottom on a phone. The large price reads the day under the pointer, so the figures sit in one place. The four boxes of numbers became plain rows. The site-wide scan-line texture is off on this page, because it showed as stripes in the chart's shade.
+**Phones.** Looked at once more at 360 by 780 and 412 by 915, upright and sideways. Held sideways, the chart was taller than the screen and the lists hid it; now the whole chart and its ranges fit, and a list stands at the left, clear of the newest prices.
+**Own drawing, no package.** lightweight-charts 5.4.0 (Apache-2.0, about 62 KB gzipped) was the other candidate; its notice asks for a credit and a link to TradingView on the page. The bot page's chart already had the scales and the zoom, so this one reuses them: 14 KB gzipped, loaded only where prices show.
+**Checked.** chart/series.test.ts (RSI against Wilder's own worked series), and a scripted run at 1440 and 360 wide with mouse, keys and touch: every range and option, drag, pinch, hold and slide, a tap on a mark, a symbol with no prices, today's server, no bars, every source failing.
+
+**Known gaps.** Only companies in datacore/entity_map.json have sites. The registry still gives FirstEnergy three plants it no longer has; the page leaves them out until the map is corrected.
+
+**Rollback:** revert. The older trading panels are unchanged.
+STARVED: no.
 
 ## 2026-12-29 (owner-asked, 18:22Z: "let's implement that today"; 19:30Z: "can we get a better graph more choices") [PRODUCT] — What the stock page's chart needs from the server (server/alpacaFeed.ts, stockDates.ts, nrcReactorStatus.ts)
 **Found.** `/api/bot/bars` passes no start to Alpaca, whose documented default is the current day, so a chart of a month or a year has nothing to draw.

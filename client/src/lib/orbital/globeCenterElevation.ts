@@ -175,7 +175,11 @@ function tileSum(p: number, a: number, b: number): number {
 }
 
 interface TileOptions { calculateTileZoom?: (centerZoom: number, lateral: number) => number }
-interface Provider { distanceToTile2d: (x: number, y: number, id: unknown, bv: unknown) => number; allowVariableZoom: (t: unknown, o: TileOptions) => boolean }
+interface Provider {
+  distanceToTile2d: (x: number, y: number, id: unknown, bv: unknown) => number;
+  getTileBoundingVolume: (id: unknown, wrap: number, elevation: number, options: unknown) => unknown;
+  allowVariableZoom: (t: unknown, o: TileOptions) => boolean;
+}
 
 function raisedProvider(base: Provider, t: Vpt): Provider {
   const unit = 1 / (2 * Math.PI * Math.max(0.05, Math.cos(t.center.lat * D2R))); // Earth radii -> mercator units at the centre
@@ -193,6 +197,10 @@ function raisedProvider(base: Provider, t: Vpt): Provider {
   };
   const p = Object.create(base) as Provider;
   p.distanceToTile2d = (_x, _y, id, bv) => base.distanceToTile2d(camX, camY, id, bv);
+  // With 3D ground on, a tile whose heights have not arrived is taken to reach up to the centre's height: right for a
+  // centre on a mountain, but around a craft it made every such tile a tower into space, in view with only stars on the
+  // screen. They were loaded, found flat, dropped, forgotten and loaded again. Ground not known yet is at sea level.
+  p.getTileBoundingVolume = (id, wrap, _elevation, o) => base.getTileBoundingVolume(id, wrap, 0, o);
   // asked once per source, before its tiles are walked, with the options that walk reads its rule from
   p.allowVariableZoom = (_t, o) => { o.calculateTileZoom = zoomAt; return true; };
   return p;

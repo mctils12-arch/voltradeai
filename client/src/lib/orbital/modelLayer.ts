@@ -465,7 +465,7 @@ export class SatModelLayer implements CustomLayerInterface {
     // craft, tilt looks over/under it.
     const c = this.course == null ? null : this.map?.getCenter();
     const flown = this.course != null && c && anchor
-      ? modelRotation({ lng: c.lng, lat: c.lat, bearing: this.map?.getBearing() ?? 0, pitch: this.map?.getPitch() ?? 0 },
+      ? modelRotation({ lng: c.lng, lat: c.lat, bearing: this.map?.getBearing() ?? 0, pitch: this.map?.getPitch() ?? 0, roll: this.map?.getRoll?.() ?? 0 },
         { lonDeg: anchor.mercX * 360 - 180, latDeg: (2 * Math.atan(Math.exp(Math.PI * (1 - 2 * anchor.mercY))) * 180) / Math.PI - 90 }, this.course)
       : null;
     const attitude = flown ?? rotationMat3(0.6 - bearingRad, 0.3 + pitchRad * 0.7);

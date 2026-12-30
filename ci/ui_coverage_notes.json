@@ -184,14 +184,6 @@
   "GET /api/data/disruptions": [
    "missing",
    "RAW disruption detections (World Replay B3 PR 1, 2026-12-06): GPS integrity onsets, strait crossing drops, FAA-declared ground stops and delay programs. The UI is B3 PR 2, split by the lead: markers on the Time Machine's scrub bar that jump the playhead and frame the event, and a plain list the new search sheet reads (UI agent). Placement: inside the Time Machine and the search sheet."
-  ],
-  "GET /api/bot/chart-dates/:ticker": [
-   "missing",
-   "Read by the stock page's chart (#2353), which is not on main yet. Take this note out when that page is in."
-  ],
-  "GET /api/data/nrc-reactor-status/shutdowns": [
-   "missing",
-   "Read by the stock page's chart (#2353), which is not on main yet. Take this note out when that page is in."
   ]
  },
  "probes": {
@@ -386,6 +378,10 @@
   "chain_vs": [
    "plumbing",
    "research diagnostic"
+  ],
+  "options_paper_log": [
+   "partial",
+   "The daily job is on Pipeline health with every other scheduled job: its row says how many puts are logged, how many are open and how far the test is from its verdict. Not on a page: the interim profit figures, which are not a result until the test's one pre-registered reading (UI rule: a signal is shown after ladder gate 2). Placement after the verdict: the Overview's evidence section."
   ],
   "options_entitlements": [
    "partial",
