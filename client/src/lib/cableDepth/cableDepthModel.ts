@@ -11,7 +11,8 @@
 import { curveCableLines, withoutSuperseded } from "../submarineCables.ts";
 import { KM_PER_MI, M_PER_FT, type UnitSystem } from "../units.ts";
 
-export interface CableLine { id: string; name: string; pts: ReadonlyArray<readonly [number, number]>; box: readonly [number, number, number, number] }
+/** pts: lon and lat by turns, one block a line: as pairs the world's cables held twice the memory */
+export interface CableLine { id: string; name: string; pts: Float64Array; box: readonly [number, number, number, number] }
 export interface CableRun { id: string; name: string; lon: Float64Array; lat: Float64Array; km: Float64Array }
 export interface View { lon: number; lat: number; radiusKm: number }
 
@@ -38,7 +39,9 @@ export function parseCables(doc: unknown): CableLine[] {
       let w = 180, s = 90, e = -180, n = -90;
       for (const [x, y] of pts) { w = Math.min(w, x); e = Math.max(e, x); s = Math.min(s, y); n = Math.max(n, y); }
       if (e - w > 180) continue; // crosses the date line: left to the flat line
-      out.push({ id: String(p.id ?? ""), name: typeof p.n === "string" ? p.n : "", pts, box: [w, s, e, n] });
+      const flat = new Float64Array(pts.length * 2);
+      pts.forEach(([x, y], i) => { flat[i * 2] = x; flat[i * 2 + 1] = y; });
+      out.push({ id: String(p.id ?? ""), name: typeof p.n === "string" ? p.n : "", pts: flat, box: [w, s, e, n] });
     }
   }
   return out;
@@ -63,8 +66,8 @@ export function runsInView(lines: readonly CableLine[], v: View, stepKm: number,
       if (lon.length > 1) found.push({ near, run: { id: l.id, name: l.name, lon: Float64Array.from(lon), lat: Float64Array.from(lat), km: Float64Array.from(km) } });
       lon = []; lat = []; km = []; near = Infinity;
     };
-    for (let i = 0; i + 1 < l.pts.length; i++) {
-      const [ax, ay] = l.pts[i], [bx, by] = l.pts[i + 1], leg = kmBetween(ax, ay, bx, by), n = Math.min(4000, Math.max(1, Math.ceil(leg / stepKm)));
+    for (let i = 0; i + 3 < l.pts.length; i += 2) {
+      const ax = l.pts[i], ay = l.pts[i + 1], bx = l.pts[i + 2], by = l.pts[i + 3], leg = kmBetween(ax, ay, bx, by), n = Math.min(4000, Math.max(1, Math.ceil(leg / stepKm)));
       for (let k = i === 0 ? 0 : 1; k <= n; k++) {
         const x = ax + ((bx - ax) * k) / n, y = ay + ((by - ay) * k) / n, d = kmBetween(v.lon, v.lat, x, y);
         if (d <= v.radiusKm) { lon.push(x); lat.push(y); km.push(along + (leg * k) / n); near = Math.min(near, d); } else close();

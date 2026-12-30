@@ -16,6 +16,7 @@ test("planned cables, ferry and mooring lines and date-line crossings are not pu
   const got = parseCables(doc(line([[0, 0], [1, 0]]), line([[0, 0], [1, 0]], { st: "planned" }), line([[0, 0], [1, 0]], { t: "other" }), line([[179, 0], [-179, 0]]), line([[0, 0]])));
   assert.equal(got.length, 1);
   assert.deepEqual(got[0].box, [0, 0, 1, 0]);
+  assert.deepEqual(got[0].pts, Float64Array.of(0, 0, 1, 0), "one block of numbers, not a list of pairs");
   assert.deepEqual(parseCables(null), []);
 });
 
