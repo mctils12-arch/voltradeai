@@ -1,10 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { existsSync, readFileSync, readdirSync } from "node:fs";
-import { MODEL_M, MOON_CRAFT, craftFloorM, craftNote, craftSizeM, groundOffsetM, liftM, nearestCraft, siteCraft } from "./moonCraft.ts";
+import { footing, meshStepM, placeAxes, MODEL_M, MOON_CRAFT, craftFloorM, craftNote, craftSizeM, groundOffsetM, liftM, nearestCraft, siteCraft } from "./moonCraft.ts";
 import { standOn } from "./moonLanders.ts";
 import { LUNAR_SITES } from "./lunarMissions.ts";
-import { MOON_RADIUS_M, lonLatToBody, type Vec3 } from "./moonGlobeMath.ts";
+import { MOON_RADIUS_M, PATCH_SEGS, selectTiles, lonLatToBody, type Vec3 } from "./moonGlobeMath.ts";
 
 const dir = new URL("../../../public/models/", import.meta.url);
 const list = JSON.parse(readFileSync(new URL("MODELS.json", dir), "utf8"));
@@ -70,4 +70,34 @@ test("the card says what is known of the model and what is not", () => {
   assert.match(craftNote("luna9", true)!, /exact spot was never found.*Which way it faces is not known/s);
   for (const s of LUNAR_SITES) assert.equal(craftNote(s.id, false) !== null, !!siteCraft(s.id));
   for (const s of LUNAR_SITES) assert.ok(!/[\u2013\u2014]/.test(craftNote(s.id, true) ?? ""));
+});
+
+test("OWNER 2026-12-29 (the feet are embedded in the ground): every corner of the ground a foot stands on is held to the craft's own plane, on a phone and a computer, from every side", () => {
+  const D = Math.PI / 180, mix = (a: Vec3, p: number, b: Vec3, q: number): Vec3 => ({ x: a.x * p + b.x * q, y: a.y * p + b.y * q, z: a.z * p + b.z * q });
+  let checked = 0;
+  for (const [w, h, dpr, splitPx, maxTiles] of [[412, 915, 1.5, 1.7, 150], [360, 640, 2, 1.7, 150], [1440, 900, 1, undefined, 260]] as const) {
+    for (const c of MOON_CRAFT) for (const [far, tilt, head] of [[1.2, 80, 0], [2, 87, 120], [4, 30, 240], [12, 70, 60], [40, 60, 300]]) {
+      const { e, n, up } = placeAxes(c.lon, c.lat), size = MODEL_M[c.model][0], d = (size * far) / MOON_RADIUS_M;
+      const ahead = mix(n, Math.cos(head * D), e, Math.sin(head * D)), f = mix(ahead, Math.sin(tilt * D), up, -Math.cos(tilt * D)), u = mix(ahead, Math.cos(tilt * D), up, Math.sin(tilt * D));
+      const r = { x: f.y * u.z - f.z * u.y, y: f.z * u.x - f.x * u.z, z: f.x * u.y - f.y * u.x };
+      const tiles = selectTiles({ eye: mix(up, 1 + 2 / MOON_RADIUS_M, f, -d), r, u, f, k: h / 2 / Math.tan(22.5 * D), cx: w / 2, cy: h / 2, w, h, dpr, sun: up }, { splitPx, maxTiles, groundTo: 16, range: () => [-500, 500] });
+      const [hold, go] = footing(size, meshStepM(tiles, c));
+      assert.ok(go > hold && go < 6 * size + 120, `${c.site}: the ground is only flat close by (${go.toFixed(0)} m)`);
+      for (let a = 0; a < 360; a += 30) {
+        const fe = Math.cos(a * D) * size * 0.6, fn = Math.sin(a * D) * size * 0.6;
+        for (const { frame: q } of tiles) {
+          const o = groundOffsetM(c.lon, c.lat, q.lon0 / D, q.lat0 / D), half = q.half * MOON_RADIUS_M, wide = half * Math.cos(c.lat * D);
+          const x = (fe - o.e) / wide, y = (fn - o.n) / half;
+          if (Math.abs(x) > 1 || Math.abs(y) > 1) continue;
+          const i = Math.floor((x + 1) * PATCH_SEGS / 2), j = Math.floor((y + 1) * PATCH_SEGS / 2);
+          for (const [ci, cj] of [[i, j], [i + 1, j], [i, j + 1], [i + 1, j + 1]]) {
+            const dist = Math.hypot(o.e + ((ci * 2) / PATCH_SEGS - 1) * wide, o.n + ((cj * 2) / PATCH_SEGS - 1) * half);
+            assert.ok(dist <= hold, `${c.site} ${c.model} ${w}px at ${far}: a corner ${dist.toFixed(1)} m out, held to ${hold.toFixed(1)}`);
+            checked++;
+          }
+        }
+      }
+    }
+  }
+  assert.ok(checked > 5000, `${checked}`);
 });
