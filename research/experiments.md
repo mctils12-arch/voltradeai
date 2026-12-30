@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner-asked, on a call, 18:12 ET) [REPAIR] — TILTING THE MAP WITH TWO FINGERS WORKS HOWEVER THEY LAND, AND THE COMPASS BUTTON TILTS UNDER ONE THUMB
+TERRITORY: T-CLIENT, touch only. No server file, no data source, no layer. A mouse, the buttons and the keys are as they were.
+ASK (the owner, on his phone): "It's sort of hard to move like up and down, as in like your tilt."
+FOUND: the map library refuses a tilt when the two fingers land more above than beside each other, which is how a thumb and a finger land, and when the first finger has already begun to pan. Real touch points on 412 x 915, live version: side by side 47 degrees, at a slant 0, one above the other 0, with a lazier thumb 0.
+CHANGED: 1 lib/twoFinger decides by what two fingers do together against what they do about their middle (2 to 1, after 9 px), so a slant, a lazy thumb and a finger already moving all tilt, and a pinch that drifts does not. The camera rig applies it, on the map as it already did on a followed plane. 2 The phone's compass button is a stick too: up and down tilts, sideways turns, whichever way it starts is the way it stays; a tap still faces north. It works the same on the map, on a followed craft and in space.
+NOT CHANGED: a locked satellite on the map. One finger tilts there and two slide it, its own scheme.
+TESTS: twoFinger (4 new); visual_check --page tilt (new): five ways to hold two fingers, down again, a pinch, a pinch that drifts, a twist, one finger, a followed plane, the stick up, down and sideways, space, a site on the Moon and one on Mars; 412 x 915, 360 x 780, 780 x 360.
+FALSIFIED BY: a pinch on a real phone that tilts the view, or two fingers up that do not.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions", then "then what about mars") [PRODUCT] — THE ROVERS AND LANDERS STAND ON MARS IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/marsCraft.ts new, moonCraft.ts, moonLanders.ts, marsGlobe.ts, globeKit.ts, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, spaceCards.ts, scripts/models/{marslanders.mjs,blend2glb.py} new, nasa.mjs, nasa.json, client/public/models/{nasa_*,mars_*}.vtm) (v1.0.1993)
 - **What stands there.** 12 craft at 12 sites. NASA's own models (NASA 3D Resources, public domain): Perseverance, Curiosity, Ingenuity, InSight, Viking 1 and 2, Spirit and Opportunity. Ours, from published sizes and mission photos: Phoenix, Pathfinder with Sojourner on it, Zhurong, Beagle 2. Sources are in MODELS.json. Inspect and Orbit go beside them.
 - **What the card says is not known.** Zhurong's and Sojourner's last places are not published, so each is shown where it landed. Pathfinder's direction is worked out by us; Spirit, Opportunity, Zhurong and Beagle 2 face some way because no source says which. Perseverance, Curiosity and Ingenuity face as NASA's own position data has them.
