@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-30 (owner-asked, on a call, 18:05 to 18:14 ET Dec 29) [PRODUCT] — ON A PHONE THE LAYERS MENU IS A SHEET FROM THE BOTTOM: HALF THE SCREEN, ALL OF IT, OR PUSHED AWAY (client/src/components/LayersSheet.tsx new, layersSheet.css new, lib/swipeAway.ts new, lib/rowStay.ts new, lib/cardSheet.ts, pages/datamap.tsx, main.tsx) (v1.0.2024)
+TERRITORY: T-CLIENT, the Layers menu below 640 px wide. No server file, no data source, no layer added or removed. From 640 px up the menu looks and works as before; a finger can also push it off to the right there.
+ASK (the owner): "the X is almost like halfway off my screen, and then it's got the little slide back and forth … I just want to be able to see it all"; "it's okay to like maybe take up the whole space, but then you got to be able to get rid of it. Or just push it, slide it back to the side"; "it's like halfway"; "you have to click more".
+FOUND: the menu was a 320 px column at the right over a phone's whole height: the map was covered while layers were switched, there was one way out (the X), and a row switched on jumped to the top of the list, so the next tap hit another layer.
+CHANGED: 1 it comes up from the bottom over the lower half, so a layer is seen arriving; its bar pulls it to the whole screen, back, or down and away; a push to the right anywhere on it slides it off. It opens where it was left. 2 one heading, one search box and the open group's name stay on top while the list scrolls. 3 a row is its name and one quiet line. 4 a row switched on stays under the finger until the menu is closed. 5 menu and card take turns: opening one puts the other away. The site's bar, the profile page and the way back into the map are untouched.
+TESTS: swipeAway, rowStay, cardSheet stops (new); visual_check --page layersheet (new), real touch points at 360 x 780, 384 x 832, 412 x 915 and 780 x 360: every stop, a flick, a small push, the X whole and free, nothing sideways, a row on and off under one finger, card and menu in turns.
+FALSIFIED BY: a phone on which the menu cannot be put away with one thumb, or on which its X is cut.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner, on a phone, 18:29 ET, locked on a satellite with the ground spot on: "i scroll around on the ground point, it like messes up ... almost switches it up") [REPAIR] — A SWIPE PAST STRAIGHT DOWN NO LONGER STANDS THE PICTURE ON ITS HEAD (client/src/lib/orbital/craftCamera.ts, client/src/components/MapNavCluster.tsx) (v1.0.1996)
 TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1988 (the full turn).
 BEFORE: since v1.0.1988 a drag went on over the top wherever it ran past straight down. A followed satellite opens on a view straight down, so any swipe down the screen did it at once: the picture upside down, the ground spot above the satellite instead of below it, and the next sideways drag turning the other way.

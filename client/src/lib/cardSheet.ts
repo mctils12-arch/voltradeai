@@ -33,6 +33,17 @@ export function sheetRest(pct: number, v = 0): SheetRest {
   return { at: "part", pct: Math.round(pct) };
 }
 
+/** the half-open layers sheet, percent of the map (components/LayersSheet.tsx) */
+export const LAYERS_PCT = 56;
+/** Where the layers sheet comes to rest: the whole map, its half, or away ("bar"). A flick goes one stop on from where
+ *  the finger took it (`from`), so a quick pull down from the whole screen ends at the half and not off the map. Pure. */
+export function layersRest(pct: number, v = 0, from = LAYERS_PCT): SheetRest {
+  const half: SheetRest = { at: "part", pct: LAYERS_PCT };
+  if (v > FLICK) return pct > LAYERS_PCT - 8 ? { at: "page" } : half;
+  if (v < -FLICK) return from > 80 && pct > 34 ? half : { at: "bar" };
+  return pct >= 78 ? { at: "page" } : pct <= 34 ? { at: "bar" } : half;
+}
+
 export function savedSheetPct(): number {
   const h = getPanelPrefs(PREF_ID).size?.h;
   return h && h > SHEET_BAR_PCT && h < SHEET_PAGE_PCT ? h : SHEET_PCT;
@@ -43,7 +54,7 @@ interface SheetPointer { clientY: number; pointerId: number; timeStamp: number; 
 
 /** Drag handlers for the sheet's bar. The height is written straight to the
  *  element while the finger moves; React hears only where it came to rest. */
-export function sheetDragProps(getEl: () => HTMLElement | null, rest: (r: SheetRest) => void) {
+export function sheetDragProps(getEl: () => HTMLElement | null, rest: (r: SheetRest) => void, stops: (pct: number, v: number, from: number) => SheetRest = sheetRest) {
   let d: { id: number; y: number; h: number; mapH: number; moved: boolean; ly: number; lt: number; v: number } | null = null;
   return {
     onPointerDown(e: SheetPointer) {
@@ -76,7 +87,7 @@ export function sheetDragProps(getEl: () => HTMLElement | null, rest: (r: SheetR
       el.removeAttribute("data-vt-sheet-held");
       el.style.removeProperty("--vt-sheet-h");
       const v = e.timeStamp - g.lt > 80 ? 0 : g.v; // it stood still before it was let go
-      rest(sheetRest(((g.h + g.y - e.clientY) / g.mapH) * 100, v));
+      rest(stops(((g.h + g.y - e.clientY) / g.mapH) * 100, v, (g.h / g.mapH) * 100));
     },
     onPointerCancel() {
       const el = getEl();

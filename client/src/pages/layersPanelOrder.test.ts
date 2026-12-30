@@ -65,7 +65,7 @@ const at = (needle: string | RegExp, from = 0): number => {
 };
 
 // the panel, from its opening tag to the floating Legend that follows it
-const panelStart = at('<div className="vt-layer-panel om-sb" role="region" aria-label="Map layers">');
+const panelStart = at("<LayersSheet onClose={closeLayers}>");
 const panelEnd = at("{/* FLOATING LEGEND", panelStart);
 // the "Dashboards & data" group and the list inside it
 const groupStart = at('<div className="vt-layer-group" data-vt-dashboards>', panelStart);
@@ -132,7 +132,7 @@ test("the Dashboards group holds every launcher button in the file and nothing s
   assert.match(datamap.slice(groupStart, listStart), /data-vt-dashboards-count>\{DASHBOARD_PAGE_COUNT\} pages</);
   // last in the panel: after the group closes, only the panel's own closing tags remain
   const after = datamap.slice(listEnd, panelEnd).replace(/\s+/g, " ").trim();
-  assert.equal(after, "</div> )} </div> </div> )} </div>", "the Dashboards group is the last block of the panel");
+  assert.equal(after, "</div> )} </div> </LayersSheet> )} </div>", "the Dashboards group is the last block of the panel");
   // and it comes after every other group the panel renders
   for (const marker of ["{PANEL_GROUPS.flatMap((g) => {", '<div className="vt-layer-group" data-vt-celestial>', 'renderPanelGroup("_more", "More", orphans)']) {
     const p = at(marker, panelStart);

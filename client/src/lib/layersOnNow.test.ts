@@ -45,7 +45,7 @@ test('datamap: count line and On now sit directly above the groups, and the grou
   const settings = src.slice(src.indexOf('const renderMapSettings = '), src.indexOf('const renderOnNow = '));
   assert.match(settings, /<div className="vt-units-toggle" role="group" aria-label="Unit system">/, 'the unit switch lives in Map settings');
   const grp = src.slice(src.indexOf('const renderPanelGroup = '), src.indexOf('const renderPanelGroup = ') + 2500);
-  assert.match(grp, /const rows = groupRowsOff\(members, isLayerOn\);/);
+  assert.match(grp, /const rows = rowStayRef\.current\.groupRows\(members, isLayerOn\);/);
   assert.match(grp, /\{onCount\}\/\{members\.length\} on/, 'the group count still counts the whole group');
   const on = src.slice(src.indexOf('const renderOnNow = '), src.indexOf('const renderPanelGroup = '));
   assert.match(on, /renderLayerRow\(l\)/, 'each On-now row is the same row, toggle included');

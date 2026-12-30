@@ -50,8 +50,9 @@ test("a read that was on its way when the flight was picked, or left, does not d
 });
 
 test("Escape, the same row again, the time bar, the map and the card all take the one way back", () => {
-  const esc = body("// Escape closes card / tooltip", "clearTrail();");
-  assert.ok(esc.indexOf("if (backToLiveRef.current()) return;") < esc.indexOf("setDetail(null)"));
+  const esc = body("// Escape closes card / tooltip", "endSelection();\n");
+  assert.match(esc, /if \(backToLiveRef\.current\(\)\) return;\s*$/); // the past flight first; the card's one close only after
+  assert.match(body("const endSelection = ", "/** Paint/refresh"), /setDetail\(null\);[\s\S]*clearTrail\(\);/);
   const row = body("data-vt-trip-row", "vt-trip-when");
   assert.match(row, /if \(on\) \{ if \(backToLiveRef\.current\(\)/);
   assert.match(page, /onBackToLive=\{tripReplay != null \? \(\) => \{ backToLiveRef\.current\(\); \} : undefined\}/);
