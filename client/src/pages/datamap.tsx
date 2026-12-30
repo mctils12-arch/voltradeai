@@ -20,7 +20,8 @@ import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
 import { versioned } from "@/lib/fileVersions";
-import { LeanShapes, serveShapes, shapesSource } from "@/lib/leanShapes";
+import { fixedSource } from "@/lib/leanPoints";
+import { dropShapes, LeanShapes, serveShapes, SHAPES_LAYER, shapesSource } from "@/lib/leanShapes";
 import { DeviceStoreRow } from "@/components/DeviceStoreRow";
 import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, SHEET_COLOR, SHEET_KIND_ORDER, SHEET_LABEL, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, dropCorners, outlineShapes, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
 import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
@@ -10695,6 +10696,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         if (map.getLayer("tz-borders")) map.removeLayer("tz-borders");
         if (map.getLayer("tz-dateline")) map.removeLayer("tz-dateline");
         if (map.getSource("tz-lines")) map.removeSource("tz-lines");
+        dropShapes("tz-lines");
       } catch {}
       setStatus("timezones", "off");
       return;
@@ -10707,12 +10709,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const d = await r.json();
         if (signal.aborted) return;
         if (!map.getSource("tz-lines")) {
-          map.addSource("tz-lines", { type: "geojson", data: d as any } as any);
+          map.addSource("tz-lines", fixedSource("tz-lines", d));
         }
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
         if (!map.getLayer("tz-borders")) {
           map.addLayer({
-            id: "tz-borders", type: "line", source: "tz-lines",
+            id: "tz-borders", type: "line", source: "tz-lines", "source-layer": SHAPES_LAYER,
             filter: ["==", ["get", "kind"], "border"],
             paint: {
               "line-color": "rgba(167,139,250,0.6)",
@@ -10722,7 +10724,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         }
         if (!map.getLayer("tz-dateline")) {
           map.addLayer({
-            id: "tz-dateline", type: "line", source: "tz-lines",
+            id: "tz-dateline", type: "line", source: "tz-lines", "source-layer": SHAPES_LAYER,
             filter: ["==", ["get", "kind"], "dateline"],
             paint: {
               "line-color": "rgba(251,178,76,0.7)",
@@ -15381,9 +15383,10 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const d = await r.json();
         if (signal.aborted) return;
         addMineralLayer(map, d);
+        const meta = d?.meta ?? null; // the cards need this much of the file, the map has the rest
         detach.push(attachLayerInteractions(map, MINERAL_LAYER_ID, (e: { features?: Array<{ properties: MineralProps }> }) => {
           const f = e.features?.[0]; if (!f) return;
-          setDetail({ kind: "criticalmineral", ...mineralDetail(f.properties, d?.meta ?? null) });
+          setDetail({ kind: "criticalmineral", ...mineralDetail(f.properties, meta) });
         }));
         setStatus("critical_minerals", "active", d?.features?.length, withDatasetAge(mineralStatusNote(d), "critical_minerals"));
       },

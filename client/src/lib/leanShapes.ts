@@ -35,8 +35,8 @@ export function lineShapes(features: ReadonlyArray<{ properties?: unknown; geome
   return out;
 }
 
-const projectX = (x: number): number => x / 360 + 0.5;
-const projectY = (y: number): number => {
+export const projectX = (x: number): number => x / 360 + 0.5;
+export const projectY = (y: number): number => {
   const sin = Math.sin((y * Math.PI) / 180), y2 = 0.5 - (0.25 * Math.log((1 + sin) / (1 - sin))) / Math.PI;
   return y2 < 0 ? 0 : y2 > 1 ? 1 : y2;
 };
@@ -73,7 +73,7 @@ function weigh(p: Float64Array, first: number, last: number, least: number): voi
 const FINEST = EXTENT * 2 ** LAST_ZOOM;
 
 /** Bytes that grow. */
-class Bytes {
+export class Bytes {
   buf = new Uint8Array(64); at = 0;
   room(n: number): void { if (this.at + n > this.buf.length) { const b = new Uint8Array(Math.max(this.buf.length * 2, this.at + n)); b.set(this.buf.subarray(0, this.at)); this.buf = b; } }
   int(v: number): void { if (this.at + 5 > this.buf.length) this.room(5); while (v > 127) { this.buf[this.at++] = (v & 127) | 128; v >>>= 7; } this.buf[this.at++] = v; }
@@ -93,7 +93,7 @@ class Bytes {
 const TEXT = new TextEncoder();
 
 /** a tag as a tile holds it; a list or an object as its JSON, as MapLibre writes it into the tiles of a GeoJSON source */
-type Value = string | number | boolean;
+export type Value = string | number | boolean;
 const asValue = (v: unknown): Value => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : JSON.stringify(v));
 
 function valueBytes(v: Value): Uint8Array {
@@ -103,6 +103,58 @@ function valueBytes(v: Value): Uint8Array {
   else if (Number.isInteger(v) && v >= 0 && v < 2 ** 31) { b.int(5 << 3); b.int(v); }
   else { b.int((3 << 3) | 1); b.raw(new Uint8Array(new Float64Array([v]).buffer)); }
   return b.done();
+}
+
+/** Names and values by number while a list is read, and the tags of its shapes as pairs of those numbers. */
+export class TagList {
+  private readonly nameNo = new Map<string, number>(); private readonly valueNo = new Map<Value, number>(); private readonly pairs: number[] = [];
+  /** the tags of the next shape; where they start */
+  add(props: ShapeProps): number {
+    const at = this.pairs.length;
+    for (const [name, v] of Object.entries(props)) {
+      if (v == null) continue;
+      const value = asValue(v);
+      if (!this.nameNo.has(name)) this.nameNo.set(name, this.nameNo.size);
+      if (!this.valueNo.has(value)) this.valueNo.set(value, this.valueNo.size);
+      this.pairs.push(this.nameNo.get(name)!, this.valueNo.get(value)!);
+    }
+    return at;
+  }
+  get length(): number { return this.pairs.length; }
+  get tags(): Uint32Array { return Uint32Array.from(this.pairs); }
+  get names(): Uint8Array[] { return [...this.nameNo.keys()].map((n) => TEXT.encode(n)); }
+  get values(): Value[] { return [...this.valueNo.keys()]; }
+}
+
+/** One layer of a map tile as it is written: its shapes, and the names and values they use, each once. */
+export class TileLayer {
+  private readonly out = new Bytes(); private readonly shape = new Bytes(); private readonly told = new Bytes();
+  private readonly used: number[] = []; private readonly usedValues: number[] = []; private readonly nameNo: Int32Array; private readonly valueNo: Int32Array;
+  constructor(private readonly names: Uint8Array[], private readonly values: Value[]) { this.nameNo = new Int32Array(names.length).fill(-1); this.valueNo = new Int32Array(values.length).fill(-1); }
+  /** a shape: its tags from `at` to `to`, what it is (1 point, 2 line, 3 polygon) and its corners */
+  add(tags: Uint32Array, at: number, to: number, kind: 1 | 2 | 3, geo: Bytes): void {
+    const { told, shape, nameNo, valueNo } = this;
+    shape.at = told.at = 0;
+    for (let t = at; t < to; t += 2) {
+      const name = tags[t], value = tags[t + 1];
+      if (nameNo[name] < 0) nameNo[name] = this.used.push(name) - 1;
+      if (valueNo[value] < 0) valueNo[value] = this.usedValues.push(value) - 1;
+      told.int(nameNo[name]); told.int(valueNo[value]);
+    }
+    shape.hold(2, told); shape.int(3 << 3); shape.int(kind); shape.hold(4, geo);
+    this.out.hold(2, shape);
+  }
+  /** the tile, empty when nothing was added */
+  done(): Uint8Array {
+    if (!this.out.at) return new Uint8Array(0);
+    const layer = new Bytes(), all = new Bytes();
+    layer.int(15 << 3); layer.int(2); layer.part(1, TEXT.encode(SHAPES_LAYER)); layer.raw(this.out.done());
+    for (const name of this.used) layer.part(3, this.names[name]);
+    for (const value of this.usedValues) layer.part(4, valueBytes(this.values[value]));
+    layer.int(5 << 3); layer.int(EXTENT);
+    all.part(3, layer.done());
+    return all.done().slice();
+  }
 }
 
 /** all that LeanShapes holds, to move it to the helper without a copy */
@@ -125,7 +177,7 @@ export class LeanShapes {
   /** tags of each shape: name and value by number, `tagAt` like `shapeAt`; and those names and values, ready for a tile */
   private readonly tags: Uint32Array;
   private readonly tagAt: Uint32Array;
-  private readonly names: Uint8Array[] = [];
+  private readonly names: Uint8Array[];
   private readonly values: Value[];
   readonly count: number;
 
@@ -140,7 +192,7 @@ export class LeanShapes {
     this.size = new Float64Array(rings);
     this.box = new Float64Array(shapes.length * 4);
     this.tagAt = new Uint32Array(shapes.length + 1);
-    const names = new Map<string, number>(), values = new Map<Value, number>(), tags: number[] = [];
+    const list = new TagList();
     const least = (TOLERANCE / (2 ** LAST_ZOOM * EXTENT)) ** 2;
     let at = 0, ring = 0;
     shapes.forEach((s, i) => {
@@ -164,19 +216,10 @@ export class LeanShapes {
         at += r.length;
       });
       this.box.set([x0, y0, x1, y1], i * 4);
-      this.tagAt[i] = tags.length;
-      for (const [name, v] of Object.entries(s.props)) {
-        if (v == null) continue;
-        const value = asValue(v);
-        if (!names.has(name)) names.set(name, names.size);
-        if (!values.has(value)) values.set(value, values.size);
-        tags.push(names.get(name)!, values.get(value)!);
-      }
+      this.tagAt[i] = list.add(s.props);
     });
-    this.shapeAt[shapes.length] = ring; this.ringAt[ring] = at; this.tagAt[shapes.length] = tags.length;
-    this.tags = Uint32Array.from(tags);
-    for (const name of names.keys()) this.names.push(TEXT.encode(name));
-    this.values = [...values.keys()];
+    this.shapeAt[shapes.length] = ring; this.ringAt[ring] = at; this.tagAt[shapes.length] = list.length;
+    this.tags = list.tags; this.names = list.names; this.values = list.values;
   }
 
   parts(): LeanParts {
@@ -192,7 +235,7 @@ export class LeanShapes {
   tile(z: number, x: number, y: number): Uint8Array {
     const z2 = 2 ** z, m = MARGIN / EXTENT, tol = z === LAST_ZOOM ? 0 : TOLERANCE / (z2 * EXTENT), weight = z === LAST_ZOOM ? -1 : tol * tol;
     const lo = [(x - m) / z2, (y - m) / z2], hi = [(x + 1 + m) / z2, (y + 1 + m) / z2], B = this.box, { corners, weight: weights, closed } = this;
-    const out = new Bytes(), shape = new Bytes(), geo = new Bytes(), told = new Bytes(), names: number[] = [], values: number[] = [], nameNo = new Int32Array(this.names.length).fill(-1), valueNo = new Int32Array(this.values.length).fill(-1), pen: Pen = { x: 0, y: 0 };
+    const layer = new TileLayer(this.names, this.values), geo = new Bytes(), pen: Pen = { x: 0, y: 0 };
     // a shape across the 180° line shows on both sides: the world's copies, in MapLibre's order
     for (const shift of [1, 0, -1]) for (let i = 0; i < this.count; i++) {
       const b = i * 4, x0 = B[b] + shift, x1 = B[b + 2] + shift;
@@ -222,25 +265,9 @@ export class LeanShapes {
           draw(geo, pen, n, closed, outer, z2, x, y);
         }
       }
-      if (!geo.at) continue;
-      shape.at = told.at = 0;
-      for (let t = this.tagAt[i]; t < this.tagAt[i + 1]; t += 2) {
-        const name = this.tags[t], value = this.tags[t + 1];
-        if (nameNo[name] < 0) nameNo[name] = names.push(name) - 1;
-        if (valueNo[value] < 0) valueNo[value] = values.push(value) - 1;
-        told.int(nameNo[name]); told.int(valueNo[value]);
-      }
-      shape.hold(2, told); shape.int(3 << 3); shape.int(this.closed ? 3 : 2); shape.hold(4, geo);
-      out.hold(2, shape);
+      if (geo.at) layer.add(this.tags, this.tagAt[i], this.tagAt[i + 1], closed ? 3 : 2, geo);
     }
-    if (!out.at) return new Uint8Array(0);
-    const layer = new Bytes(), all = new Bytes();
-    layer.int(15 << 3); layer.int(2); layer.part(1, TEXT.encode(SHAPES_LAYER)); layer.raw(out.done());
-    for (const name of names) layer.part(3, this.names[name]);
-    for (const value of values) layer.part(4, valueBytes(this.values[value]));
-    layer.int(5 << 3); layer.int(EXTENT);
-    all.part(3, layer.done());
-    return all.done().slice();
+    return layer.done();
   }
 }
 

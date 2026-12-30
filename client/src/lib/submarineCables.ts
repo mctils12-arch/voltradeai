@@ -28,7 +28,8 @@ import { notPublishedRow } from "./cardText.ts";
 import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, KM_PER_NM, splitUnit } from "./units.ts";
 import { faultsForCable, faultFactRows, removeFaultLayer, type ReportedFault } from "./cableFaults.ts";
 import { densifyFeatureCollection, type DensifyStats } from "../../../shared/geodesic.ts";
-import { dropShapes, LeanShapes, lineShapes, SHAPES_LAYER, shapesSource } from "./leanShapes.ts";
+import { fixedSource } from "./leanPoints.ts";
+import { dropShapes, SHAPES_LAYER } from "./leanShapes.ts";
 import { CABLE_LINE_STYLE, lineWidthExpression } from "./lineHierarchy.ts";
 import { SERVICE_COLOR, SERVICE_ORDER, type LineColorMode, type ServiceState } from "./serviceState.ts";
 
@@ -763,7 +764,7 @@ export function cableEndLayerDef(): Record<string, unknown> {
 
 /** The lines of one file as a map source: held once, in a helper, and cut into map tiles there (leanShapes.ts). */
 const cableLines = (id: string, data: unknown, attribution: string) =>
-  ({ ...shapesSource(id, new LeanShapes(lineShapes((data as { features?: [] } | null)?.features ?? []), false)), attribution });
+  ({ ...fixedSource(id, data), attribution });
 
 export function addCableLayers(map: CableMap, data: unknown, beforeId?: string): void {
   if (!map.getSource(CABLE_SOURCE_ID)) {
@@ -822,7 +823,7 @@ export function cableExtraLayerDefs(): Record<keyof typeof CABLE_EXTRA_LAYER_IDS
 export function cableLandingLayerDef(): Record<string, unknown> {
   return {
     // from zoom 3 and small until zoomed in: 1,400 stations would otherwise blanket every coast at world scale
-    id: CABLE_LANDING_LAYER_ID, type: "symbol", source: CABLE_LANDING_SOURCE_ID, minzoom: 3,
+    id: CABLE_LANDING_LAYER_ID, type: "symbol", source: CABLE_LANDING_SOURCE_ID, "source-layer": SHAPES_LAYER, minzoom: 3,
     layout: {
       "icon-image": CABLE_LANDING_ICON,
       "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.18, 6, 0.34, 10, 0.55],
@@ -842,7 +843,7 @@ export function addCableExtraLayers(map: CableMap, extra: CableExtraDoc, beforeI
   for (const k of ["schematic", "route", "routeDisused", "routePlanned"] as const) {
     if (!map.getLayer(defs[k].id as string)) map.addLayer(defs[k], beforeId);
   }
-  if (!map.getSource(CABLE_LANDING_SOURCE_ID)) map.addSource(CABLE_LANDING_SOURCE_ID, { type: "geojson", data: cableLandingPoints(extra) });
+  if (!map.getSource(CABLE_LANDING_SOURCE_ID)) map.addSource(CABLE_LANDING_SOURCE_ID, fixedSource(CABLE_LANDING_SOURCE_ID, cableLandingPoints(extra)));
   if (!map.getLayer(CABLE_LANDING_LAYER_ID)) map.addLayer(cableLandingLayerDef());
 }
 
@@ -860,7 +861,7 @@ export function removeCableLayers(map: CableMap): boolean {
     removeFaultLayer(map); // the reported-fault markers belong to this layer (lib/cableFaults.ts)
     if (map.getSource(CABLE_END_SOURCE_ID)) map.removeSource(CABLE_END_SOURCE_ID);
     if (map.getSource(CABLE_SOURCE_ID)) map.removeSource(CABLE_SOURCE_ID);
-    for (const id of [CABLE_SOURCE_ID, CABLE_EXTRA_SOURCE_ID, CABLE_APPROX_SOURCE_ID]) dropShapes(id);
+    for (const id of [CABLE_SOURCE_ID, CABLE_EXTRA_SOURCE_ID, CABLE_APPROX_SOURCE_ID, CABLE_LANDING_SOURCE_ID]) dropShapes(id);
     return true;
   } catch {
     return false;

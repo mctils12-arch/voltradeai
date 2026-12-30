@@ -19,6 +19,9 @@
 //
 // Hermetic: no React, no maplibre import. `npx tsx --test client/src/lib/criticalMinerals.test.ts`.
 
+import { fixedSource } from "./leanPoints.ts";
+import { dropShapes, SHAPES_LAYER } from "./leanShapes.ts";
+
 export type MineralClass = "ree" | "battery" | "pgm" | "uranium" | "alloy" | "industrial" | "base" | "other";
 export type MineralCategory = "recent" | "past_res" | "resources" | "past_noncm" | "past" | "unknown";
 
@@ -87,7 +90,7 @@ export function mineralColorExpression(): unknown[] {
 
 export function mineralLayerDef(): Record<string, unknown> {
   return {
-    id: MINERAL_LAYER_ID, type: "symbol", source: MINERAL_SOURCE_ID,
+    id: MINERAL_LAYER_ID, type: "symbol", source: MINERAL_SOURCE_ID, "source-layer": SHAPES_LAYER,
     layout: {
       "icon-image": mineralIconExpression(),
       "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.3, 6, 0.44, 10, 0.62, 14, 0.78],
@@ -111,7 +114,7 @@ export interface MineralMap {
 
 /** A symbol layer: lib/drapeOrder.ts keeps it above every line and fill, so no beforeId. */
 export function addMineralLayer(map: MineralMap, data: unknown): void {
-  if (!map.getSource(MINERAL_SOURCE_ID)) map.addSource(MINERAL_SOURCE_ID, { type: "geojson", data, attribution: MINERAL_ATTRIBUTION });
+  if (!map.getSource(MINERAL_SOURCE_ID)) map.addSource(MINERAL_SOURCE_ID, { ...fixedSource(MINERAL_SOURCE_ID, data), attribution: MINERAL_ATTRIBUTION });
   if (!map.getLayer(MINERAL_LAYER_ID)) map.addLayer(mineralLayerDef());
 }
 
@@ -120,6 +123,7 @@ export function removeMineralLayer(map: MineralMap): boolean {
   try {
     if (map.getLayer(MINERAL_LAYER_ID)) map.removeLayer(MINERAL_LAYER_ID);
     if (map.getSource(MINERAL_SOURCE_ID)) map.removeSource(MINERAL_SOURCE_ID);
+    dropShapes(MINERAL_SOURCE_ID);
     return true;
   } catch {
     return false;

@@ -13311,7 +13311,7 @@ async function main() {
         await page.waitForTimeout(600);
         return page.evaluate(() => {
           const m = window.__vtMap; const b = m.getBounds();
-          const inView = m.querySourceFeatures("offshore-platforms").filter((f) => b.contains(f.geometry.coordinates));
+          const inView = m.querySourceFeatures("offshore-platforms", { sourceLayer: "shapes" }).filter((f) => b.contains(f.geometry.coordinates));
           return { drawn: m.queryRenderedFeatures({ layers: ["offshore-platforms"] }).length, inView: new Set(inView.map((f) => JSON.stringify(f.geometry.coordinates))).size };
         });
       };
