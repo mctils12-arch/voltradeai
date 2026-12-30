@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   SOURCE_UPDATE_BUDGET_MS, SOURCE_UPDATE_MIN,
-  createFastTileZoom, endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, placementSliceMs,
+  createFastTileZoom, endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, keepOneList, mapWorkerCount, placementSliceMs,
   type TileZoomFn,
 } from "./manyLayers.ts";
 
@@ -475,4 +475,33 @@ test("datamap uses all seven, in the order they need", () => {
   assert.ok(at("installFastTileZoom(map") > created);
   assert.ok(at("installSourceUpdateBudget(map") > created);
   assert.match(datamap, /endFirstPaintPlacement\(map\);\s*setMapSettled\(true\);\s*\}, 4000\);/, "ended before the settled layers mount");
+});
+
+test("keepOneList: the first list is let go of, the newest is what the source writes out", () => {
+  // the parts of MapLibre's source that matter here, pinned below against the installed one
+  class GeoJSONSource {
+    _data: { geojson: unknown }; _options: Record<string, unknown>; loads: unknown[] = []; map: unknown;
+    constructor(options: Record<string, unknown>) { this._data = { geojson: options.data }; this._options = { ...options }; }
+    onAdd(map: unknown) { this.map = map; this.loads.push(this._data.geojson); }
+    setData(data: unknown) { this._data = { geojson: data }; }
+    serialize() { return { ...this._options, type: "geojson", data: this._data.geojson }; }
+  }
+  const undo = keepOneList({ GeoJSONSource }), first = { features: [1] }, next = { features: [2] };
+  const s = new GeoJSONSource({ data: first, cluster: true });
+  s.onAdd("map");
+  assert.deepEqual([s.map, s.loads], ["map", [first]], "the source is added and loaded as before");
+  assert.equal("data" in s._options, false);
+  assert.deepEqual(s.serialize(), { type: "geojson", cluster: true, data: first });
+  s.setData(next);
+  assert.deepEqual(s.serialize(), { type: "geojson", cluster: true, data: next }, "what a lost graphics context is rebuilt from");
+  undo();
+  const plain = new GeoJSONSource({ data: first }); plain.onAdd("map");
+  assert.equal(plain._options.data, first);
+  keepOneList(null)(); keepOneList({})();
+  const src = ml("source/geojson_source.ts");
+  assert.match(src, /this\._options = extend\(\{\}, options\);/); assert.match(src, /onAdd\(map: Map\) \{\s*this\.map = map;\s*this\.load\(\);/);
+  assert.match(src, /return extend\(\{\}, this\._options, \{\s*type: this\.type,\s*data: this\._data\.updateable \?/);
+  assert.equal(src.match(/_options\.data/g), null, "nothing in the source reads the first list again");
+  assert.match(ml("index.ts"), /^    GeoJSONSource,$/m);
+  assert.ok(datamap.indexOf("keepOneList(maplibregl)") > 0 && datamap.indexOf("keepOneList(maplibregl)") < datamap.indexOf("new maplibregl.Map("), "before the map is made");
 });

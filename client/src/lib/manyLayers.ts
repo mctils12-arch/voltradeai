@@ -507,3 +507,20 @@ export function installPlacementPace(map: unknown, now: () => number = () => per
     paced.on = null;
   };
 }
+
+/** One list per source. A GeoJSON source keeps the list it was made with for as long as it is on the map (_options.data),
+ *  beside the newest one (_data), and nothing reads the first again: serialize() writes the newest over it. For ships,
+ *  cameras and other lists that are renewed that was a second full list. The options let go of it once the source is on
+ *  the map; the list itself stays where it is in use. Works for every source made after this call. */
+export function keepOneList(maplibre: unknown): () => void {
+  type Source = { _options?: { data?: unknown }; _data?: unknown };
+  const proto = (maplibre as { GeoJSONSource?: { prototype?: { onAdd?: (this: Source, map: unknown) => void } } } | null)?.GeoJSONSource?.prototype;
+  const stock = proto?.onAdd;
+  if (!proto || !stock) return () => undefined;
+  const wrapped = function (this: Source, map: unknown): void {
+    stock.call(this, map);
+    if (this._data && this._options) delete this._options.data;
+  };
+  proto.onAdd = wrapped;
+  return () => { if (proto.onAdd === wrapped) proto.onAdd = stock; };
+}

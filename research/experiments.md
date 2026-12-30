@@ -129463,3 +129463,10 @@ STARVED: no.
 
 **Rollback:** revert (one PR; data file untouched).
 STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E surface outlines), e5g (the 390 tap), e5b (airport tie).
+
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — A live list isn't kept twice (v1.0.2025)
+**MEASURED (the site's own page run without a screen, every layer on, main memory only):** MapLibre keeps the first list a GeoJSON source was made with for as long as the layer is on, beside the newest one. Nothing reads it again. After the first renewals that was a second full list of the ships and, from the ten-minute refresh on, of the cameras.
+**After:** the source lets go of it once it is on the map (keepOneList in manyLayers.ts). With 18,400 cameras and 6,000 ships renewed at least once: the page holds 234 MB instead of 248.
+**Nothing visible changes:** the newest list stays where it was, and it is what MapLibre writes out when the map is rebuilt after a lost graphics context; tried on the page, the same shapes are back. A test pins the four places in the installed MapLibre that this rests on.
+**Rollback:** revert.
+STARVED: no. Queued: a new count of what holds the memory, with these four drafts in.
