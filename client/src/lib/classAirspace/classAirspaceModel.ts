@@ -113,6 +113,22 @@ export const SHEET_LABEL: Readonly<Record<SheetKind, string>> = {
 /** a sheet's band: thin enough to read as a floor, thick enough to see edge-on when tilted */
 export const SHEET_BAND_M = 30;
 
+/** The camera-height envelope of the transition-area SHEETS only (open_questions e5a, 2026-12-29); Class B,
+ *  C, D and every surface outline keep the layer's own envelope. What a sheet shows over its surface outline
+ *  is its height above the ground, at least 700 ft (213 m). Top-down at a camera height H the map draws about
+ *  H / 1,350 m per pixel in a 900 px tall window (cameraToCenterDistance = 0.5 x height / tan(fov / 2), fov
+ *  36.87 deg), so from 400 km up 213 m is under 0.75 px and from 600 km under 0.5 px: there the sheet cannot be
+ *  told from the outline drawn under it, and its 3,300 bands only cost the frame (the real file doubled the
+ *  layer's frame p95). Hidden there, faded in over 200 km; the NYC regional view (zoom 7.2, pitch 60, about
+ *  270 km up) keeps every sheet. A render choice, reversed by zooming in; the row says so. */
+export const CLASS_AIRSPACE_SHEET_LOD = { camMaxKm: 600, fadeBandKm: 200 } as const;
+/** The transition areas' surface OUTLINES start at this map zoom (about 1,300 km up at 40 deg N in a 900 px
+ *  window; MapLibre's own layer zoom range, no camera handler). Measured 2026-12-29 on the harness (software
+ *  GL, whole-CONUS view, sheets already hidden): the 3,344 outlines were the layer's largest single frame
+ *  cost (p95 133 ms with them, 117 ms from this zoom; 50 ms with no layer), and at a whole-country view they
+ *  are a faint pink haze, not a readable outline. B/C/D and Class E surface outlines keep every zoom. */
+export const CLASS_AIRSPACE_TRANSITION_MINZOOM = 6;
+
 /** Law IV: the most shelves drawn (equals the builder's MAX_FEATURES; test_class_airspace_build.py holds them equal). */
 export const maxFeatures = 6000;
 /** corners of one ring's walls; a longer ring is thinned evenly for the walls only */
@@ -419,9 +435,9 @@ export function outlineLayerDefs(): Array<Record<string, unknown>> {
       layout: { "line-join": "round" }, paint: { "line-color": color, "line-width": width, "line-opacity": opacity, "line-dasharray": [3, 2] } },
     // transition areas: thin and faint (the sheet at the floor carries the height), coloured by floor kind
     { id: CLASS_AIRSPACE_LINE_TRANSITION, type: "line", source: CLASS_AIRSPACE_SOURCE_ID, "source-layer": SHAPES_LAYER, filter: ["==", ["get", "c"], "T"],
-      layout: { "line-join": "round" },
+      minzoom: CLASS_AIRSPACE_TRANSITION_MINZOOM, layout: { "line-join": "round" },
       paint: { "line-color": ["match", ["get", "k"], "1200", SHEET_COLOR["1200"], "msl", SHEET_COLOR.msl, SHEET_COLOR["700"]],
-        "line-width": ["interpolate", ["linear"], ["zoom"], 3, 0.4, 8, 0.9, 12, 1.4], "line-opacity": ["interpolate", ["linear"], ["zoom"], 3, 0.3, 7, 0.6] } },
+        "line-width": ["interpolate", ["linear"], ["zoom"], 6, 0.7, 8, 0.9, 12, 1.4], "line-opacity": ["interpolate", ["linear"], ["zoom"], 6, 0.5, 7, 0.6] } },
   ];
 }
 
@@ -454,7 +470,7 @@ export function classAirspaceStatusNote(doc: CaDoc | null | undefined, r: CaColu
   const s = doc?.summary ?? {};
   const parts = [`${plural(r.columns.length, "shelf", "shelves")} at their FAA limits${s.airports ? ` around ${plural(s.airports, "airport")}` : ""}`];
   if (r.outlinedOnly) parts.push(`${plural(r.outlinedOnly, "Class E surface area")} outlined, no column (ceiling "to the overlying airspace" is not a height)`);
-  if (r.sheets) parts.push(`${plural(r.sheets, "transition area")} as a sheet at its floor (above the median ground under each)`);
+  if (r.sheets) parts.push(`${plural(r.sheets, "transition area")} as a sheet at its floor (above the median ground under each; their outlines shown from a regional view in, the sheets only from close enough for that height to be seen)`);
   // B, C and D always (a 0 says the class is absent); E only when the file has any, counting its outlined areas too
   const eRows = r.byClass.E + r.outlinedOnly;
   parts.push(AIRSPACE_CLASS_ORDER.filter((c) => c !== "E" || eRows > 0)
