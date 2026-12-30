@@ -57,7 +57,7 @@ export const LOL_LOOKS: readonly number[] = [0, 3];
 export const LOL_KEEP = 0.8;
 /** one area every 6 s: at most 10 requests a minute to any feed */
 export const STEP_MS = 6_000;
-export const TURN_WAIT_MS = 4_000;
+export const CHECK_TURN_WAIT_MS = 4_000;
 export const TIMEOUT_MS = 8_000;
 export const EXPIRES_MS = 4 * 86_400_000;
 export const RADIUS_NM = 100;
@@ -263,7 +263,7 @@ export function createFeedCheck(deps: CheckDeps = {}): FeedCheck {
         const held = fly?.month?.heldUntil(began) ?? 0;
         if (!fly || held > 0) { r.left_alone.F = "its month is nearly used"; return { r, whole: false }; }
         const turn = !!fiBudget && !!fiLane && !fiLane.heldUntil()
-          && await fiBudget.acquire(CHECK_CALLER, TURN_WAIT_MS, sleep, now, { rank: TURN_ORDER.ground + 1, asked: began })
+          && await fiBudget.acquire(CHECK_CALLER, CHECK_TURN_WAIT_MS, sleep, now, { rank: TURN_ORDER.ground + 1, asked: began })
           && (flyBudget ? flyBudget.tryTake(now(), CHECK_CALLER, "fg") : true);
         if (!turn) r.skipped.turn++;
         else {
@@ -271,7 +271,7 @@ export function createFeedCheck(deps: CheckDeps = {}): FeedCheck {
           if (lol && (gov.quotaBlocked(now()) || !gov.dayTrackAllowed(now(), LOL_KEEP))) { lol = false; r.skipped.lol_kept_for_others++; }
           const [A, F, L] = await Promise.all([
             ask("A", area, async () => {
-              const out = await fiLane!.send(CHECK_CALLER, () => { r.asked.A++; return get(ADSB_FI.endpoints.disc!(area.lat, area.lon, RADIUS_NM), { ...UA }); }, TURN_WAIT_MS);
+              const out = await fiLane!.send(CHECK_CALLER, () => { r.asked.A++; return get(ADSB_FI.endpoints.disc!(area.lat, area.lon, RADIUS_NM), { ...UA }); }, CHECK_TURN_WAIT_MS);
               return out.sent ? out.res : null;
             }),
             ask("F", area, async () => {
