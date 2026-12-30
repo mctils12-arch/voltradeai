@@ -39,6 +39,7 @@ test("the oil stands as high as the reading; a tank without a level is grey and 
     assert.doesNotMatch(JSON.stringify([c.title, c.subtitle, c.stats, c.peek, c.body]), /% full|\d%/, id);
     assert.ok(!c.facts.some((f) => /Oil/.test(f.label)), id);
     assert.equal(c.tankPanel, "");
+    assert.match(c.subtitle, { shut: /closed roof/, tiny: /too small/, dark: /no clear picture/ }[id]!, "the reason stands at the top of the card");
   }
   assert.deepEqual(g.points.features.map((f) => f.properties.id), ["a", "low"]);
   assert.equal(g.hub.features[0].properties.text, "28M barrels");

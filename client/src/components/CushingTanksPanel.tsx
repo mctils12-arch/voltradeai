@@ -16,7 +16,7 @@ function TimeChart({ title, series, lo, hi, show, axis }: { title: string; serie
   const all = series.flatMap((s) => s.points);
   if (all.length < 2) return <div className="vt-tanks-note">Not enough readings yet for a chart.</div>;
   const ticks = valueTicks(lo, hi), xs = all.map((p) => dayMs(p[0]));
-  const f: Frame = { x0: Math.min(...xs), x1: Math.max(...xs), lo: ticks[0], hi: ticks[ticks.length - 1], w: W, h: H, left: 34, right: 8, top: 8, bottom: 22 };
+  const f: Frame = { x0: Math.min(...xs), x1: Math.max(...xs), lo: ticks[0], hi: ticks[ticks.length - 1], w: W, h: H, left: 40, right: 8, top: 8, bottom: 22 };
   const read = (e: PointerEvent) => {
     const r = svg.current?.getBoundingClientRect();
     if (r) setAt(Math.max(f.x0, Math.min(f.x1, msAt(f, ((e.clientX - r.left) / r.width) * W))));

@@ -181,7 +181,7 @@ export function tankDetail(t: Tank, d: TankDoc, units: UnitSystem = getUnits()):
       : `No clear picture of this tank in the 45 days up to ${day(d.picture)}, so its level isn't shown.`;
   return {
     title: read ? `Oil tank, ${levelWords(t.pct!)}` : "Oil tank",
-    subtitle: read ? `Cushing, Oklahoma · ${day(t.date!)}` : "Cushing, Oklahoma · no level",
+    subtitle: read ? `Cushing, Oklahoma · ${day(t.date!)}` : `Cushing, Oklahoma · ${t.k === "f" ? "closed roof, level hidden" : t.k === "s" ? "too small to read" : "no clear picture lately"}`,
     peek: read ? `${levelWords(t.pct!).replace(/^./, (c) => c.toUpperCase())} on ${day(t.date!)}` : why,
     body: read ? `${READ_FROM} ${tankSureness(d)}\n\n${NOT_A_SIGNAL}` : why,
     stats: read ? [{ label: "Full", value: levelText(t.pct!) }, { label: "Barrels", value: t.pct! < LOW_PCT ? `<${roundBbl(tankOilBbl({ ...t, pct: LOW_PCT }))}` : `~${roundBbl(tankOilBbl(t))}` }] : [{ label: "Wide", value: wide }, { label: "High", value: high }],

@@ -16540,12 +16540,13 @@ async function main() {
     const openAt = async (what, w) => {
       const spot = await page.evaluate(([kind]) => {
         const m = window.__vtMap, rect = m.getContainer().getBoundingClientRect();
-        const list = m.queryRenderedFeatures({ layers: [kind === "hub" ? "cushing-hub" : "cushing-tanks-shell"] });
+        // on the round Earth MapLibre answers a question about the whole screen with nothing: ask the source where they are
+        const list = m.querySourceFeatures(kind === "hub" ? "cushing-hub" : "cushing-tanks").filter((f) => !f.properties.in);
         let best = null;
         for (const f of list) {
           if (kind !== "hub" && f.properties.k !== kind) continue;
           const g = f.geometry.type === "Point" ? f.geometry.coordinates : f.geometry.coordinates[0].slice(0, -1).reduce((a, p, _, q) => [a[0] + p[0] / q.length, a[1] + p[1] / q.length], [0, 0]);
-          const p = m.project(g), x = rect.left + p.x, y = rect.top + p.y, top = document.elementFromPoint(x, y);
+          const p = m.project(g); if (!(p.x > 0 && p.y > 0 && p.x < rect.width && p.y < rect.height)) continue; const x = rect.left + p.x, y = rect.top + p.y, top = document.elementFromPoint(x, y);
           if (!top?.closest("canvas.maplibregl-canvas")) continue;
           const d = Math.hypot(p.x - rect.width / 2, p.y - rect.height * 0.35);
           if (!best || d < best.d) best = { d, x, y, id: f.properties.id };
