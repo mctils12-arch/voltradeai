@@ -3,6 +3,15 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, dragging the map through clouds: "it almost looks like it's tiling ... I don't like that"; low and flat: "the cloud structure sort of seems weird", "sort of low to the earth") [REPAIR] — THE 3D CLOUDS NO LONGER LOOK TILED, AND FROM LOW DOWN THEY ARE A SEA OF CLOUD (client/src/lib/clouds3d/: shader, satellites, renderer, view)
+TERRITORY: T-CLIENT, page only, on top of the faster start.
+- **Tiling.** Three causes, each seen in pictures before and after: noise that repeated every 23 km, a straight edge where the sharp part ends, squares torn out while the last picture slides under a moving view.
+- **Low down.** Hills are drawn 1.3 times too tall and swallowed clouds that stood at true height; low cloud now goes up with them. A deck further off is no longer see-through; the sky above it is blue by day.
+- **Cost.** One walk as before. Details: research/clouds_3d.md.
+NOT CHECKED: a real graphics card or phone.
+TESTS: ground.test.ts new.
+ROLLBACK: revert; page only.
+
 ## 2026-12-29 (follow-up on the owner's "it can't be at the cost of a huge rendering project"; own finding, 17.7 s to the first cloud on his laptop) [PRODUCT] — THE 3D CLOUDS SHOW IN ABOUT 2 SECONDS, THEN FILL IN (client/src/lib/clouds3d/: line.ts new, worker, air, satellites, renderer, view, pace, cloudCard; hooks/useClouds3d.ts)
 TERRITORY: T-CLIENT, page only. Off by default, as before.
 - **Cause.** Nothing was drawn before 10 MB for the whole Earth was in, with the radar and the map's tiles on the same line. Reproduced at 10 Mbit a second, 60 ms: 17.4 s.

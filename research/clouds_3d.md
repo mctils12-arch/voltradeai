@@ -100,6 +100,26 @@ on (9,000 made-up planes, terrain, airspace, satellites) the clouds take about 0
 **Not measured yet:** the faster start on real graphics hardware or a real phone, and the graphics chip's own time with
 many layers on.
 
+## Dragging, and seen from low down
+
+The owner, dragging the map through clouds: "it almost looks like it's tiling"; from low down: "sort of low to the earth".
+
+- **Tiles, three causes.** The billows came from one block of noise, repeated every 23 km, with streaks that all ran east
+  to west: now it is read from a place that changes slowly, so it never comes back, and the streaks turn. The sharp
+  close-up ended in a straight line: now it fades over its outer half along a ragged one, the coarser cloud beyond has
+  edges as ragged, and on a long drag the next close-up is asked for before the edge is reached. And while the last
+  picture slides under a moving camera, clear sky had no distance, which tore small squares out of the cloud beside it:
+  now it has the ground's. A lone satellite dot is a small round cloud, no longer a brick.
+- **Heights.** The map draws hills 1.3 times too tall (its own setting) while cloud stood at its true height, so mountains
+  swallowed it. Cloud as low as the hills now goes up with them, from the peaks up less and less, and nothing moves 8 km
+  above them or over flat land. So peak and cloud keep their relation. Planes stay at their true height: one below that,
+  over high mountains, can look up to 1.3 km lower than the cloud beside it.
+- **Look.** Within some 15 km cloud stays see-through, so the ground under you can be read; further off a deck is a sea of
+  cloud. By day the sky above it is blue instead of black, up to about 40 km. Far cloud melts into the air sooner.
+
+One walk costs what it did (268 against 261 ms moving, 1,422 against 1,482 at rest, software-drawn, one run each): air
+over a deck and under its base is no longer worked out.
+
 ## The horizon
 
 Low down the map draws its sky from a line that its ground does not reach, which left a dark strip; the layer lays air
