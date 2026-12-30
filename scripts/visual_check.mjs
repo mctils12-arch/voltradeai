@@ -2599,7 +2599,7 @@ const FIXTURES = {
   },
   "/api/data/graph": {
     kind: "raw", built_at: 1,
-    counts: { nodes: 42, edges: 65, company: 9, person: 14, facility: 16, vessel: 3, insider_of: 18, operates: 12, calls_at: 31, owns: 4 },
+    counts: { nodes: 42, edges: 65, company: 9, person: 14, facility: 16, vessel: 3, institution: 2, insider_of: 18, operates: 12, calls_at: 31, owns: 4 },
     caveat: "RAW graph — every edge asserts a relationship with provenance (fixture).",
     note: "pass ?entity=<ticker|MMSI|CIK|facility id>&hops=1 for a neighborhood query",
   },
@@ -18911,6 +18911,77 @@ async function main() {
     }
     console.log("\n[TAP PICK] " + JSON.stringify(tkInfo) + (tkFailures.length ? "\n  ✗ " + tkFailures.join("\n  ✗ ") : ""));
     results.push({ page: "data-tappick", width: 412, label: "tap pick", screenshot: path.join(OUT, "data-tappick-412.png"), tti: null, perf: {}, failures: tkFailures, warnings: [], info: { tappick: tkInfo } });
+  }
+
+  // ── PHONE PAGES sweep (2026-12-30; owner: "building out the whole website's phone UI", "any phone in general"). Every
+  // page this harness knows, at phone and tablet sizes: nothing wider than the screen, no text cut at its edge, no word
+  // broken in the middle, controls big enough for a thumb, no text under 11 px. PP_SIZES, PP_ONLY and PP_SHARD ("1/3")
+  // narrow it. `--page phonepages` runs it alone; the pictures are phonepages-<page>-<size>.png.
+  if (only === "phonepages") {
+    const sizes = (process.env.PP_SIZES || "360x780,412x915").split(",").map((x) => x.split("x").map(Number));
+    const [part, parts] = (process.env.PP_SHARD || "1/1").split("/").map(Number);
+    const names = Object.keys(PAGES).filter((n) => PAGES[n].route && (process.env.PP_ONLY ? process.env.PP_ONLY.split(",").includes(n) : n !== "data")).filter((_, i) => i % parts === part - 1);
+    const ppFailures = [], ppInfo = {};
+    for (const name of names) for (const [w, h] of sizes) {
+      const cfg = PAGES[name], at = `${name} ${w}x${h}`;
+      PAGE_FIXTURES = typeof cfg.fixtures === "function" ? cfg.fixtures() : cfg.fixtures || {};
+      const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: true, hasTouch: true, deviceScaleFactor: 1 }), page = await ctx.newPage();
+      page.on("pageerror", (e) => ppFailures.push(`${at}: pageerror: ${e.message}`));
+      try {
+        await page.route("**/*", (r) => (r.request().url().startsWith(`http://127.0.0.1:${port}`) ? r.fallback() : r.abort()));
+        await page.goto(`http://127.0.0.1:${port}${cfg.route}`, { waitUntil: "load", timeout: 30000 });
+        await page.waitForTimeout(1800);
+        const m = await page.evaluate(() => {
+          const W = document.documentElement.clientWidth, name = (e) => `${e.tagName.toLowerCase()}${e.id ? "#" + e.id : ""}${typeof e.className === "string" && e.className ? "." + e.className.trim().split(/\s+/).slice(0, 2).join(".") : ""} "${(e.getAttribute("aria-label") || e.textContent || "").trim().replace(/\s+/g, " ").slice(0, 28)}"`;
+          const seen = (e) => { const r = e.getBoundingClientRect(), c = getComputedStyle(e); return r.width > 1 && r.height > 1 && c.visibility !== "hidden" && c.display !== "none" && +c.opacity > 0.05; };
+          const inScroller = (e) => { for (let p = e.parentElement; p && p !== document.body; p = p.parentElement) { const c = getComputedStyle(p); if (/auto|scroll/.test(c.overflowX) && p.scrollWidth > p.clientWidth + 1) return p; } return null; };
+          const out = { page: 0, wide: [], sideways: [], cut: [], broken: [], small: [], tiny: [], long: document.documentElement.scrollHeight };
+          out.page = Math.max(document.documentElement.scrollWidth, document.body.scrollWidth) - W;
+          const all = [...document.querySelectorAll("body *")].filter((e) => !e.closest("svg") || e.tagName === "svg");
+          for (const e of all) {
+            if (!seen(e)) continue;
+            const r = e.getBoundingClientRect(), c = getComputedStyle(e);
+            if (/auto|scroll/.test(c.overflowX) && e.scrollWidth > e.clientWidth + 1 && e.clientWidth > 40) { if (out.sideways.length < 8) out.sideways.push(`${name(e)} by ${e.scrollWidth - e.clientWidth}`); }
+            else if ((r.right > W + 1 || r.left < -1) && r.width < 4000 && !inScroller(e) && ![...e.children].some((k) => { const q = k.getBoundingClientRect(); return q.right > W + 1; })) { if (out.wide.length < 8) out.wide.push(`${name(e)} ${Math.round(r.left)}-${Math.round(r.right)}`); }
+            const own = [...e.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim());
+            if (own) {
+              if (/hidden|clip/.test(c.overflowX) && c.textOverflow !== "ellipsis" && e.scrollWidth > e.clientWidth + 1 && out.cut.length < 8) out.cut.push(name(e));
+              if (parseFloat(c.fontSize) < 11 && out.tiny.length < 400) out.tiny.push(`${c.fontSize} ${name(e)}`);
+              for (const n of e.childNodes) {
+                if (n.nodeType !== 3 || out.broken.length >= 8) continue;
+                for (const w of n.textContent.matchAll(/[A-Za-z]{4,20}/g)) { const g = document.createRange(); g.setStart(n, w.index); g.setEnd(n, w.index + w[0].length); const tops = new Set([...g.getClientRects()].map((q) => Math.round(q.top))); if (tops.size > 1) { out.broken.push(`"${w[0]}" in ${name(e)}`); break; } }
+              }
+            }
+            if (/^(BUTTON|INPUT|SELECT|SUMMARY)$/.test(e.tagName) || (e.tagName === "A" && c.display !== "inline") || e.getAttribute("role") === "button") {
+              const pad = getComputedStyle(e, "::before"), after = getComputedStyle(e, "::after"), grown = [pad, after].some((q) => q.content !== "none" && q.position === "absolute");
+              if (!grown && Math.min(r.height, 44) < 32 && r.width > 4 && !(e.tagName === "INPUT" && e.closest("label"))) out.small.push(`${Math.round(r.width)}x${Math.round(r.height)} ${name(e)}`);
+            }
+          }
+          // two controls or texts of one row may not stand on each other
+          out.over = [];
+          for (const box of all) {
+            const kids = [...box.children].filter((k) => seen(k) && /static|relative/.test(getComputedStyle(k).position) && (k.textContent.trim() || /INPUT|SELECT|BUTTON/.test(k.tagName)));
+            if (!/flex|grid/.test(getComputedStyle(box).display) || kids.length < 2 || kids.length > 40) continue;
+            const q = kids.map((k) => k.getBoundingClientRect());
+            for (let i = 1; i < q.length && out.over.length < 6; i++) for (let k = 0; k < i; k++) if (Math.min(q[i].right, q[k].right) - Math.max(q[i].left, q[k].left) > 3 && Math.min(q[i].bottom, q[k].bottom) - Math.max(q[i].top, q[k].top) > 3) { out.over.push(`${name(kids[k])} and ${name(kids[i])}`); break; }
+          }
+          out.tiny = [out.tiny.length, ...out.tiny.slice(0, 3)]; out.small = [out.small.length, ...out.small.slice(0, 5)];
+          return out;
+        });
+        ppInfo[at] = m;
+        if (m.page > 1) ppFailures.push(`${at}: the page slides sideways by ${m.page}px`);
+        if (m.wide.length) ppFailures.push(`${at}: past the edge: ${m.wide.join("; ")}`);
+        if (m.over.length) ppFailures.push(`${at}: one on the other: ${m.over.join("; ")}`);
+        if (m.cut.length) ppFailures.push(`${at}: text cut: ${m.cut.join("; ")}`);
+        if (m.broken.length) ppFailures.push(`${at}: a word broken in the middle: ${m.broken.join("; ")}`);
+        await page.screenshot({ path: path.join(OUT, `phonepages-${name}-${w}x${h}.png`) });
+      } catch (e) { ppFailures.push(`${at}: harness: ${String(e.message || e).split("\n")[0]}`); }
+      await ctx.close();
+    }
+    PAGE_FIXTURES = {};
+    if (process.env.PP_OUT) writeFileSync(process.env.PP_OUT, JSON.stringify(ppInfo));
+    console.log("\n[PHONE PAGES] " + names.length + " pages" + (ppFailures.length ? "\n  ✗ " + ppFailures.join("\n  ✗ ") : ""));
+    results.push({ page: "phonepages", width: 412, label: "phone pages", screenshot: OUT, tti: null, perf: {}, failures: ppFailures, warnings: [], info: {} });
   }
 
   // ── BOOT MARKER battery (2026-11-19) ────────────────────────────────────

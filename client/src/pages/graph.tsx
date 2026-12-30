@@ -129,11 +129,11 @@ export default function GraphView({ onBack }: { onBack: () => void }) {
       <div className="vt-graph-body">
         {summary?.counts && (
           <div className="vt-graph-counts" role="group" aria-label="Graph entity counts">
-            <span><Building2 size={12} /> {summary.counts.company.toLocaleString()} companies</span>
-            <span><User size={12} /> {summary.counts.person.toLocaleString()} people</span>
-            <span><Factory size={12} /> {summary.counts.facility.toLocaleString()} facilities</span>
-            <span><Ship size={12} /> {summary.counts.vessel.toLocaleString()} vessels</span>
-            <span><Landmark size={12} /> {summary.counts.institution.toLocaleString()} institutions</span>
+            <span><Building2 size={12} /> {(summary.counts.company ?? 0).toLocaleString()} companies</span>
+            <span><User size={12} /> {(summary.counts.person ?? 0).toLocaleString()} people</span>
+            <span><Factory size={12} /> {(summary.counts.facility ?? 0).toLocaleString()} facilities</span>
+            <span><Ship size={12} /> {(summary.counts.vessel ?? 0).toLocaleString()} vessels</span>
+            <span><Landmark size={12} /> {(summary.counts.institution ?? 0).toLocaleString()} institutions</span>
           </div>
         )}
 

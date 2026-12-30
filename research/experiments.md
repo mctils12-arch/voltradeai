@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-30 (owner-asked, on a call, 18:03 ET Dec 29) [PRODUCT] — EVERY DATA PAGE HAS ONE PHONE DESIGN: PLAIN TYPE YOU CAN READ, A ROW'S NAME THEN ITS FACTS, NO BOXES (client/src/dataPhone.css new, lib/noteFold.ts new, main.tsx, pages/graph.tsx) (v1.0.2025)
+TERRITORY: T-CLIENT, the 59 pages built on .vt-filings-page, below 640 px wide only. No server file, no figure, no wording changed. From 640 px up nothing changes.
+ASK (the owner): "building out the whole website's phone UI … it just doesn't look great"; "any phone in general".
+FOUND, on all 90 pages at 360 x 780 and 412 x 915: the data pages were the desktop tables folded up. 11.5 px code lettering for whole paragraphs; the last figure of every row had lost its name (a price stood alone at the left); a row's name was squeezed beside its reason and broke inside words; the title bar and its text held a fifth of the screen while the list scrolled under them; Everything Graph crashed when one of its counts was missing.
+CHANGED: 1 one scroll per page, the way back always at the top. 2 a 24 px title, 14 to 17 px text in the site's own type. 3 a row is its name, then name and value pairs, the last one named too; a reason stands under the name at full width. 4 filters are plain words, a field is a line. 5 tiles, cards and charts stand on the page between hairlines. 6 a long note shows three lines and opens on a tap; its whole text is always in the page. 7 a missing count on Everything Graph reads 0.
+TESTS: noteFold (new); visual_check --page phonepages (new): every page this harness knows, at the sizes asked for: nothing past the edge or sideways, no cut text, no word broken in the middle, nothing on top of its neighbour. 59 of 59 data pages pass at 360 x 780 and 412 x 915.
+FALSIFIED BY: a data page on a phone that slides sideways, or a figure without its name.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner: "Can we get the weather on earth to to look like the gas i guess radiation belts"; "And there bases") [PRODUCT] — CLOUDS AND RAIN AS SEE-THROUGH 3D GAS AT TRUE HEIGHT (client/src/lib/clouds3d/ new, hooks/useClouds3d.ts new, lib/weather/grib2.ts, pages/datamap.tsx) (v1.0.1995)
 TERRITORY: T-CLIENT, with its row in the server's layer list and one read-only route (`/api/data/cloud-bases`, server/airportWx.ts): one feature, one release. Off until switched on.
 - **Before.** Weather on the map was flat radar.
