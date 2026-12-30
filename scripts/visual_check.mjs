@@ -9454,6 +9454,10 @@ async function main() {
       }));
       await page.route("**/tiles-r2/**", (route) => route.fulfill({ status: 404, body: "" }));
       const press = (loc) => (vp.touch ? loc.tap({ timeout: 4000 }) : loc.click({ timeout: 4000 }));
+      // the power grid's group: its name, with the arrow, opens and closes it (Mike, 2026-12-29)
+      const gridHead = '.vt-layer-panel [data-vt-group="family_powergrid"] > .vt-layer-group-head';
+      const gridOpen = () => page.evaluate((q) => document.querySelector(q)?.getAttribute("aria-expanded") === "true", gridHead);
+      const foldGrid = async () => { const h = page.locator(gridHead); await h.evaluate((e) => e.scrollIntoView({ block: "center" })); await press(h); await page.waitForTimeout(200); };
       const boot = async () => {
         await page.goto(`http://127.0.0.1:${port}${PAGES.data.route}`, { waitUntil: "load", timeout: 30000 });
         for (let i = 0; i < 60; i++) {
@@ -9463,8 +9467,9 @@ async function main() {
         await page.waitForTimeout(800);
         await page.locator('.vt-device-notice button[aria-label="Dismiss"]').click({ timeout: 800 }).catch(() => {});
         if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 1500 }).catch(() => {});
-        await page.waitForSelector('.vt-layer-panel [data-vt-family="powergrid"]', { timeout: 8000 }).catch(() => {});
+        await page.waitForSelector(gridHead, { timeout: 8000 }).catch(() => {});
         await page.locator('.vt-device-notice button[aria-label="Dismiss"]').click({ timeout: 500 }).catch(() => {});
+        if (!(await gridOpen())) await foldGrid();
       };
       // the picker's box, the map page's box, the panel's box, and what the picker says
       const readPicker = () => page.evaluate(() => {
@@ -9519,15 +9524,33 @@ async function main() {
             familyRows: p.querySelectorAll('[data-vt-family="powergrid"]').length,
             regionRows: [...p.querySelectorAll("[data-vt-layer]")].filter((x) => set.has(x.getAttribute("data-vt-layer"))).length,
             byRegionHeads: [...p.querySelectorAll(".vt-layer-group-head")].filter((h) => /\((by state|by province|by country)\)/i.test(h.textContent || "")).length,
-            otherGrids: [...p.querySelectorAll('[data-vt-layer^="powergrid"]')].map((x) => x.getAttribute("data-vt-layer")).filter((id) => id !== "powergrid_hifld_plants"),
+            gridRows: [...p.querySelectorAll('[data-vt-group="family_powergrid"] [data-vt-layer]')].map((x) => x.getAttribute("data-vt-layer")),
+            strayGrids: [...p.querySelectorAll('[data-vt-layer^="powergrid"], [data-vt-layer^="family_"]')].filter((x) => !x.closest('[data-vt-group="family_powergrid"]')).map((x) => x.getAttribute("data-vt-layer")).filter((id) => id !== "powergrid_hifld_plants"),
           };
         }, regionIdsAll);
         if (panel.familyRows !== 1) fails.push(`regionpicker: ${panel.familyRows} power-grid family rows in the panel (want exactly 1)`);
         if (panel.regionRows !== 0) fails.push(`regionpicker: ${panel.regionRows} per-region rows still listed in the panel (want 0 of ${regionIdsAll.length})`);
         if (panel.byRegionHeads !== 0) fails.push(`regionpicker: ${panel.byRegionHeads} by-state/province/country drop-downs still in the panel`);
-        // 2026-12-29 (owner: "should just be like one spot for those"): the all-grids switch, the whole-continent rows and
-        // the official US rows are choices in the picker, not rows
-        if (panel.otherGrids.length) fails.push(`regionpicker: power-grid rows beside the one row: ${panel.otherGrids.join(", ")}`);
+        // 2026-12-29 (owner: "should just be like one spot for those"): one group holds all of it, in this order
+        if (panel.gridRows.join() !== "family_powergrid_all,family_powergrid,powergrid_hifld,powergrid_hifld_sub") fails.push(`regionpicker: the Power grid group lists ${panel.gridRows.join(", ")}`);
+        if (panel.strayGrids.length) fails.push(`regionpicker: power-grid rows outside their group: ${panel.strayGrids.join(", ")}`);
+        // ... and its arrow folds it away and brings it back
+        await foldGrid();
+        const folded = await page.evaluate(() => document.querySelectorAll('[data-vt-group="family_powergrid"] [data-vt-layer]').length);
+        if (await gridOpen() || folded) fails.push(`regionpicker: a tap on the group's name left ${folded} of its rows showing`);
+        await page.locator(gridHead).screenshot({ path: shot("folded") }).catch(() => {});
+        await foldGrid();
+        if (!(await gridOpen())) fails.push("regionpicker: a second tap on the group's name did not open it again");
+        // one switch for every light picture
+        const allSw = page.locator('[data-vt-layer="family_powergrid_all"] [role=switch]');
+        await allSw.evaluate((el) => el.scrollIntoView({ block: "center" }));
+        await press(allSw); await page.waitForTimeout(300);
+        const allOn = await page.evaluate(() => ({ all: document.querySelector('[data-vt-layer="family_powergrid_all"] [role=switch]')?.getAttribute("aria-checked"),
+          chosen: document.querySelector('[data-vt-layer="family_powergrid"] [role=switch]')?.getAttribute("aria-checked"),
+          count: document.querySelector('[data-vt-group="family_powergrid"] .vt-layer-group-count')?.textContent }));
+        if (allOn.all !== "true" || allOn.chosen !== "false" || !/^1\/4 on$/.test(allOn.count || "")) fails.push(`regionpicker: All power grids on reads ${JSON.stringify(allOn)}`);
+        await page.locator('[data-vt-group="family_powergrid"]').screenshot({ path: shot("group") }).catch(() => {});
+        await press(allSw); await page.waitForTimeout(300);
         const st0 = await famStatus();
         if (!new RegExp(`off · ${regionIdsAll.length} regions`).test(st0)) fails.push(`regionpicker: family row reads "${st0}" (want off · ${regionIdsAll.length} regions)`);
         const famRow = page.locator('.vt-layer-panel [data-vt-family="powergrid"]').first();
@@ -9549,7 +9572,7 @@ async function main() {
         if (pk.hscroll) fails.push("regionpicker: the page scrolls sideways with the picker open");
         if (vp.w <= 639 && pk.small.length) fails.push(`regionpicker: targets under 44px on a phone: ${pk.small.slice(0, 6).join(", ")}`);
         await page.screenshot({ path: shot("world") });
-        // (2b) Everything: the five light pictures on in one tap, said in the foot, and off again; the official US map is listed
+        // (2b) Everything: the five light pictures on in one tap, said in the foot, and off again
         const row = (id) => page.locator(`[data-vt-rp-row="${id}"] [role=checkbox]`);
         await press(row("whole:world")); await page.waitForTimeout(300);
         pk = await readPicker();
@@ -9559,7 +9582,6 @@ async function main() {
         await page.screenshot({ path: shot("everything") });
         await press(row("whole:world")); await page.waitForTimeout(300);
         if (!/^off/.test((await readPicker()).status)) fails.push(`regionpicker: second Everything tap left "${(await readPicker()).status}"`);
-        for (const id of ["powergrid_hifld", "powergrid_hifld_sub"]) if (await rowChecked(id) !== "false") fails.push(`regionpicker: ${id} is not a choice in the picker`);
         if (vp.w <= 639) {
           const slides = await page.evaluate(() => [...document.querySelectorAll("[data-testid=region-picker] :is(.vt-rp-actions, .vt-rp-crumbs, .vt-rp-list)")].filter((e) => e.scrollWidth > e.clientWidth + 1).map((e) => e.className));
           if (slides.length) fails.push(`regionpicker: slides sideways: ${slides.join(", ")}`);
@@ -9642,8 +9664,8 @@ async function main() {
         if (!(await page.locator(".vt-layer-panel").count())) fails.push("regionpicker: the layers panel did not come back after the picker closed");
         const st1 = await famStatus();
         if (!nOn.test(st1)) fails.push(`regionpicker: family row reads "${st1}" with ${nView} regions on`);
-        const onNowFam = await page.evaluate(() => !!document.querySelector('[data-testid=layers-on-now] [data-vt-family="powergrid"]'));
-        if (!onNowFam) fails.push("regionpicker: the power-grid family is not listed under On now while regions are on");
+        const famAt = await page.evaluate(() => [...document.querySelectorAll('.vt-layer-panel [data-vt-family="powergrid"]')].map((e) => !!e.closest('[data-vt-group="family_powergrid"]')));
+        if (famAt.length !== 1 || !famAt[0]) fails.push(`regionpicker: with regions on, the power-grid row must stay in its own place, once (${JSON.stringify(famAt)})`);
         await page.screenshot({ path: shot("panel") });
         // (10) persistence: a reload keeps the selection (the map view memory
         //      stores the per-region ids, exactly as before the picker)
@@ -9652,7 +9674,7 @@ async function main() {
         const st2 = await famStatus();
         if (!nOn.test(st2)) fails.push(`regionpicker: after a reload the family row reads "${st2}" (selection not kept)`);
         // (11) the switch: off remembers, on restores
-        const sw = page.locator('[data-testid=layers-on-now] [data-vt-family="powergrid"] [role=switch]');
+        const sw = page.locator('[data-vt-group="family_powergrid"] [data-vt-family="powergrid"] [role=switch]');
         await sw.evaluate((el) => el.scrollIntoView({ block: "center" }));
         await press(sw); await page.waitForTimeout(300);
         if (!/^off/.test(await famStatus())) fails.push(`regionpicker: family switch off left "${await famStatus()}"`);
@@ -20544,7 +20566,7 @@ async function main() {
           const b = page.locator("[data-vt-all-off]");
           if (!(await b.count())) fail("no Turn all off button with two layers on"); else await b.click();
           await page.waitForTimeout(900);
-          const left = await page.evaluate(() => [...document.querySelectorAll('[data-testid="layers-on-now"] [data-vt-layer]')].map((e) => e.getAttribute("data-vt-layer")));
+          const left = await page.evaluate(() => [...document.querySelectorAll('.vt-layer-group [data-vt-layer]')].filter((e) => e.querySelector('[role=switch][aria-checked=true]')).map((e) => e.getAttribute("data-vt-layer")));
           if (left.join() !== "imagery") fail(`Turn all off left ${left.join()}`);
           if (await page.evaluate(() => !!window.__vtMap.getLayer("ocean-sensors"))) fail("Turn all off left the ocean layer on the map");
         }
@@ -21159,19 +21181,17 @@ async function main() {
           return {
             groups: heads.map(label),
             firstVisible: firstVisible ? label(firstVisible) : null,
-            // Part 17 (2026-12-15, Mike): the count line and "On now" (the active
-            // layers, each with its toggle) sit above the groups by design: the
-            // offset is measured from below On now. 2026-12-16: the units/time
-            // settings left this spot for the settings popover, so the reference
-            // moved UP from the settings' bottom edge to On now's: anything put
-            // between On now and the groups now counts against the limit
+            // the count line and the bar for the layers that are on (show only those,
+            // turn them all off) sit above the groups by design: the offset is
+            // measured from below the bar. 2026-12-29 (Mike): a layer that is on
+            // stays in its group; the "On now" list that stood here is gone
             firstVisibleOffset: firstVisible ? Math.round(firstVisible.getBoundingClientRect().top - Math.max(pr.top,
-              ...[...panel.querySelectorAll("[data-testid=layers-on-now]")].map((u) => u.getBoundingClientRect().bottom))) : null,
+              ...[...panel.querySelectorAll("[data-testid=layers-on-bar]")].map((u) => u.getBoundingClientRect().bottom))) : null,
             firstVisibleWhole: firstVisible ? (() => { const r = firstVisible.getBoundingClientRect(); const hit = document.elementFromPoint(r.left + 24, r.top + r.height / 2); return !!hit && (hit === firstVisible || firstVisible.contains(hit)); })() : false,
-            onNow: (() => { const o = panel.querySelector("[data-testid=layers-on-now]"); const c = panel.querySelector("[data-testid=layers-count-line]");
+            onBar: (() => { const o = panel.querySelector("[data-testid=layers-on-bar]"); const c = panel.querySelector("[data-testid=layers-count-line]");
               if (!o || !c) return null;
               const firstGroup = heads[0]?.getBoundingClientRect().top ?? Infinity;
-              return { rows: o.querySelectorAll("[data-vt-layer]").length, switches: o.querySelectorAll("[role=switch]").length,
+              return { rows: o.querySelectorAll("[data-vt-layer]").length, button: !!o.querySelector("[data-vt-only-on]"),
                 count: (c.textContent || "").trim(), above: o.getBoundingClientRect().bottom <= firstGroup, underCount: c.getBoundingClientRect().bottom <= o.getBoundingClientRect().top + 1 }; })(),
             onInGroups: [...panel.querySelectorAll(".vt-layer-group [role=switch][aria-checked=true]")].length,
             firstExpanded: firstVisible ? firstVisible.getAttribute("aria-expanded") : null,
@@ -21193,15 +21213,15 @@ async function main() {
         if (top.groups[0] !== "Live tracking" || top.groups[1] !== "Base") poFailures.push(`panelorder: the groups start ${JSON.stringify(top.groups.slice(0, 2))} (must be Live tracking, then Base)`);
         if (top.firstExpanded !== "true") poFailures.push("panelorder: Live tracking is not open on a fresh visit");
         if (top.layerRowsInView < 3) poFailures.push(`panelorder: only ${top.layerRowsInView} layer row(s) are in view when the panel opens (the layers must be what it opens on)`);
-        if (top.firstVisibleOffset == null || top.firstVisibleOffset > 160) poFailures.push(`panelorder: Live tracking starts ${top.firstVisibleOffset}px below On now (something besides the count line and On now is stacked above the layer groups)`);
+        if (top.firstVisibleOffset == null || top.firstVisibleOffset > 160) poFailures.push(`panelorder: Live tracking starts ${top.firstVisibleOffset}px below the bar for what is on (something besides the count line and that bar is stacked above the layer groups)`);
         // hd-3 (2026-12-16): "wholly in view" also means nothing lies on it: the group's head is on top where a person reads its name
         if (top.firstVisible && !top.firstVisibleWhole) poFailures.push(`panelorder: the first group's head ("${top.firstVisible}") is in the panel's box but something lies over it`);
-        if (!top.onNow) poFailures.push("panelorder: no count line + On now section at the top of the panel (Part 17)");
+        if (!top.onBar) poFailures.push("panelorder: no count line + bar for the layers that are on at the top of the panel");
         else {
-          if (!/^\d+ on, \d+ off$/.test(top.onNow.count)) poFailures.push(`panelorder: count line reads "${top.onNow.count}" (want "N on, M off")`);
-          if (!top.onNow.above || !top.onNow.underCount) poFailures.push("panelorder: On now is not between the count line and the groups");
-          if (top.onNow.rows !== top.onNow.switches) poFailures.push(`panelorder: On now has ${top.onNow.rows} rows but ${top.onNow.switches} toggles (each active layer needs its toggle)`);
-          if (top.onInGroups !== 0) poFailures.push(`panelorder: ${top.onInGroups} layer(s) that are on are still listed in their group (they belong in On now)`);
+          if (!/^\d+ on, \d+ off$/.test(top.onBar.count)) poFailures.push(`panelorder: count line reads "${top.onBar.count}" (want "N on, M off")`);
+          if (!top.onBar.above || !top.onBar.underCount) poFailures.push("panelorder: the bar for the layers that are on is not between the count line and the groups");
+          if (top.onBar.rows || !top.onBar.button) poFailures.push(`panelorder: the bar holds ${top.onBar.rows} layer rows (none belongs there) and ${top.onBar.button ? "a" : "no"} "Show what's on" button`);
+          if (!top.onInGroups) poFailures.push("panelorder: no layer that is on is listed in its group");
         }
         if (top.launchersInDom !== 0) poFailures.push(`panelorder: ${top.launchersInDom} page launcher(s) are rendered while Dashboards & data is closed`);
         if (!top.dash || !top.dashIsLast) poFailures.push("panelorder: the Dashboards & data group is missing or is not the last block of the panel");
@@ -21221,6 +21241,50 @@ async function main() {
         if (top.panel.right > top.vw + 1 || top.panel.left < -1 || top.panel.bottom > top.vh + 1 || top.panel.top < -1) poFailures.push(`panelorder: the panel leaves the window: ${JSON.stringify(top.panel)} in ${top.vw}x${top.vh}`);
         if (top.pageOverflowX > 1) poFailures.push(`panelorder: the page overflows sideways by ${top.pageOverflowX}px`);
         await page.screenshot({ path: shot });
+
+        // 1b ── a layer that is turned on keeps its place (Mike, 2026-12-29: "when I turn it on, it goes to the top ... just
+        //       keep it where it is"); the group's name counts it; one button shows only what is on, and brings the rest back
+        await dismissNotice();
+        const readList = () => page.evaluate(() => {
+          const panel = document.querySelector(".vt-layer-panel"), shown = (e) => e.getClientRects().length > 0;
+          const head = [...panel.querySelectorAll(".vt-layer-group-head")].filter(shown)[0], bar = panel.querySelector("[data-testid=layers-on-bar]");
+          const rows = [...panel.querySelectorAll(".vt-layer-group [data-vt-layer]")].filter((e) => shown(e) && e.querySelector("[role=switch]"));
+          const n = head?.querySelector(".vt-layer-group-count");
+          return { rows: rows.map((e) => e.getAttribute("data-vt-layer")), on: rows.filter((e) => e.querySelector("[role=switch][aria-checked=true]")).map((e) => e.getAttribute("data-vt-layer")),
+            count: (n?.textContent || "").trim(), lit: !!n?.hasAttribute("data-vt-some-on"), line: (panel.querySelector("[data-testid=layers-count-line]")?.textContent || "").trim(),
+            sideways: panel.scrollWidth - panel.clientWidth, buttons: [...(bar?.querySelectorAll("button") || [])].map((x) => ({ t: (x.textContent || "").trim(), h: Math.round(x.getBoundingClientRect().height), cut: x.scrollWidth > x.clientWidth + 1 })) };
+        });
+        const list0 = await readList();
+        const pick = await page.evaluate(() => { const e = [...document.querySelectorAll(".vt-layer-panel .vt-layer-group [data-vt-layer]")].find((r) => r.querySelector("[role=switch][aria-checked=false]:not(:disabled)")); if (!e) return null; e.scrollIntoView({ block: "center" }); return e.getAttribute("data-vt-layer"); });
+        if (!pick) poFailures.push("panelorder: no layer that is off to turn on in the open groups");
+        else {
+          const rowSel = `.vt-layer-panel .vt-layer-group [data-vt-layer="${pick}"]`, topOf = () => page.evaluate((q) => Math.round(document.querySelector(q)?.getBoundingClientRect().top ?? NaN), rowSel);
+          const y0 = await topOf();
+          await press(page.locator(`${rowSel} [role=switch]`));
+          await page.waitForTimeout(500);
+          const list1 = await readList(), y1 = await topOf();
+          poInfo.stay = { pick, y0, y1, on: list1.on, count: list1.count, line: list1.line, buttons: list1.buttons };
+          if (!list1.on.includes(pick)) poFailures.push(`panelorder: ${pick} did not turn on`);
+          if (JSON.stringify(list1.rows) !== JSON.stringify(list0.rows)) poFailures.push(`panelorder: turning ${pick} on moved the rows: ${JSON.stringify(list0.rows.slice(0, 6))} became ${JSON.stringify(list1.rows.slice(0, 6))}`);
+          if (!(Math.abs(y1 - y0) <= 2)) poFailures.push(`panelorder: ${pick} moved from y ${y0} to ${y1} under the finger that turned it on`);
+          if (!/^[1-9]\d*\/\d+ on$/.test(list1.count) || !list1.lit) poFailures.push(`panelorder: the first group's name counts "${list1.count}", lit ${list1.lit}, with layers on in it`);
+          await page.screenshot({ path: path.join(OUT, `data-panelorder-${vp.tag}-stays.png`) });
+          const only = page.locator(".vt-layer-panel [data-vt-only-on]");
+          await only.evaluate((e) => e.scrollIntoView({ block: "center" }));
+          await press(only); await page.waitForTimeout(400);
+          const list2 = await readList();
+          if (!list2.rows.length || JSON.stringify(list2.rows) !== JSON.stringify(list2.on)) poFailures.push(`panelorder: "Show what's on" lists ${JSON.stringify(list2.rows.slice(0, 8))}, of which ${JSON.stringify(list2.on.slice(0, 8))} are on`);
+          if (list1.on.some((id) => !list2.on.includes(id))) poFailures.push(`panelorder: "Show what's on" leaves out ${list1.on.filter((id) => !list2.on.includes(id)).join(", ")}`);
+          for (const x of [...list1.buttons, ...list2.buttons]) if (x.h < 44 || x.cut) poFailures.push(`panelorder: the button "${x.t}" is ${x.h}px high${x.cut ? " and its words are cut" : ""}`);
+          if (list1.sideways > 1 || list2.sideways > 1) poFailures.push(`panelorder: the panel slides sideways (${list1.sideways} and ${list2.sideways}px)`);
+          await page.screenshot({ path: path.join(OUT, `data-panelorder-${vp.tag}-whatson.png`) });
+          await press(only); await page.waitForTimeout(400);
+          const list3 = await readList();
+          if (JSON.stringify(list3.rows) !== JSON.stringify(list1.rows)) poFailures.push("panelorder: \"Show all layers\" does not bring the list back as it was");
+          await page.evaluate((q) => document.querySelector(q)?.scrollIntoView({ block: "center" }), rowSel);
+          await press(page.locator(`${rowSel} [role=switch]`)); await page.waitForTimeout(300);
+          if (JSON.stringify((await readList()).rows) !== JSON.stringify(list0.rows)) poFailures.push(`panelorder: turning ${pick} off moved the rows`);
+        }
 
         // 2 ── keyboard: focus the group's head, Enter opens it, Tab walks every launcher in order
         await dismissNotice();

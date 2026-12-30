@@ -28,7 +28,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { X, Search, ChevronRight } from "lucide-react";
 import {
   familyTree, regionIds, nodeState, toggleNode, setNodes, invertNodes, selectExactly, onIds,
-  searchRegions, searchMembers, regionsInView, inScope, wholeOver, familyStatus, decodeShape, clampPicker, readPickerPrefs, writePickerPrefs,
+  searchRegions, searchWholes, regionsInView, inScope, wholeOver, familyStatus, decodeShape, clampPicker, readPickerPrefs, writePickerPrefs,
   PICKER_DEFAULT_W, PICKER_MIN_W, PICKER_MIN_H, PICKER_DEFAULT_H, HEAVY_REGION_COUNT,
   type RegionFamily, type ShapeAsset, type ViewBounds, type ContinentNode, type CountryNode, type Region,
 } from "@/lib/regionPicker";
@@ -233,9 +233,8 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
   const scopeIds = ctry ? regionIds(ctry) : cont ? regionIds(cont) : allIds;
   const scopeName = ctry ? ctry.name : cont ? cont.label : "all regions";
 
-  // one light picture of the level shown, and the other maps of it
+  // one light picture of the level shown
   const wholes = inScope(family.wholes, cont?.id, ctry?.code);
-  const options = inScope(family.options, cont?.id, ctry?.code);
 
   // a stale path (registry changed under us) falls back to the top
   useEffect(() => {
@@ -388,8 +387,6 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
   const inLight = (key: string) => (covered(key) ? <span className="vt-rp-sub">on in the light picture</span> : undefined);
   const wholeRow = (list: typeof wholes) => (list.length === 0 ? null : checkbox(list.map((w) => w.id),
     level === "world" ? "Everything" : `All of ${list.length === 1 ? list[0].name : cont?.label ?? ""}`, LIGHT, undefined, `whole:${ctry?.code ?? cont?.id ?? "world"}`, "whole"));
-  const optionRows = (list: typeof options) => list.map((o) => checkbox([o.id], o.name, <span className="vt-rp-sub">{o.sub}</span>, undefined, o.id, o.id));
-  const heading = (key: string, text: string) => <li key={key} className="vt-rp-divider">{text}</li>;
   const checkbox = (ids: string[], label: string, extra?: React.ReactNode, drill?: () => void, testId?: string, key?: string) => {
     const st = rowState(ids);
     const n = ids.filter((id) => enabled[id]).length;
@@ -413,10 +410,10 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
 
   let rows: React.ReactNode;
   if (results) {
-    const more = searchMembers(family, query);
-    rows = results.length + more.wholes.length + more.options.length === 0
+    const pictures = searchWholes(family, query);
+    rows = results.length + pictures.length === 0
       ? <li className="vt-rp-empty">No region matches “{query.trim()}”.</li>
-      : <>{more.wholes.map((w) => checkbox([w.id], `All of ${w.name}`, LIGHT, undefined, w.id, w.id))}{optionRows(more.options)}{results.slice(0, 60).map((r: Region) =>
+      : <>{pictures.map((w) => checkbox([w.id], `All of ${w.name}`, LIGHT, undefined, w.id, w.id))}{results.slice(0, 60).map((r: Region) =>
           checkbox([r.id], r.name,
             <span className="vt-rp-sub">{r.level === "subdivision" ? (countryName(r.country) ?? (r.country === "us" ? "United States" : r.country === "ca" ? "Canada" : r.country.toUpperCase())) : (tree.find((c) => c.id === r.continent)?.label ?? "")}</span>,
             undefined, r.id, r.id))}</>;
@@ -430,14 +427,8 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
     rows = (ctry?.regions ?? []).map((r) => checkbox([r.id], r.name, undefined, undefined, r.id, r.id));
   }
 
-  if (!results && (wholes.length > 0 || options.length > 0)) {
-    rows = <>
-      {wholeRow(wholes)}
-      {wholes.length > 0 && heading("by-region", "Region by region, in detail")}
-      {rows}
-      {options.length > 0 && heading("official", "Official US map")}
-      {optionRows(options)}
-    </>;
+  if (!results && wholes.length > 0) {
+    rows = <>{wholeRow(wholes)}<li key="by-region" className="vt-rp-divider">Region by region, in detail</li>{rows}</>;
   }
 
   const heavy = onList.length > HEAVY_REGION_COUNT;
@@ -475,7 +466,7 @@ export default function RegionPicker({ family, enabled, setEnabled, getViewBound
         </label>
         <div className="vt-rp-actions" role="group" aria-label={`Bulk actions for ${scopeName}`}>
           <button type="button" className="vt-rp-btn" onClick={() => apply((s) => setNodes(s, scopeIds, true), scopeIds.length > HEAVY_REGION_COUNT ? `${scopeIds.length} regions on — the heavy option.` : undefined)} data-vt-rp-action="all-on">All on</button>
-          <button type="button" className="vt-rp-btn" onClick={() => apply((s) => setNodes(s, [...scopeIds, ...wholes.map((w) => w.id), ...options.map((o) => o.id)], false))} data-vt-rp-action="all-off">All off</button>
+          <button type="button" className="vt-rp-btn" onClick={() => apply((s) => setNodes(s, [...scopeIds, ...wholes.map((w) => w.id)], false))} data-vt-rp-action="all-off">All off</button>
           <button type="button" className="vt-rp-btn" onClick={() => apply((s) => invertNodes(s, scopeIds))} data-vt-rp-action="invert">Invert</button>
           <button type="button" className="vt-rp-btn vt-rp-btn-accent" onClick={inView} disabled={!asset} data-vt-rp-action="in-view"
                   aria-label="Regions in my current view">{phone ? "In my view" : "Regions in my current view"}</button>

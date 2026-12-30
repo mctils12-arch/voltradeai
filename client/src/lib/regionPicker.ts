@@ -44,19 +44,18 @@ export interface RegionFamilySpec {
   bareCountry: string;
   /** layers that draw a whole country or continent as one light picture */
   wholes?: readonly WholeSpec[];
-  /** other maps of the same thing, switched beside the regions */
-  options?: readonly OptionSpec[];
+  /** other layers of the same thing: rows of their own, in the family's group */
+  beside?: readonly string[];
 }
 
 export interface WholeSpec { id: string; name: string; continent: string; country?: string }
-/** `short` is how the panel's row says it is on; `also` is what else a person may type to find it */
-export interface OptionSpec { id: string; name: string; short: string; sub: string; continent: string; country?: string; also: string }
 
 export const REGION_FAMILY_STEMS: readonly RegionFamilySpec[] = [
   {
     stem: "grid", id: "powergrid", label: "Power grid", bareCountry: "us",
-    // ONE SPOT (2026-12-29; owner: "multiple areas for power grids ... should just be like one spot for those"): these
-    // seven stood in rows of their own, five under Facilities and an "All power grids" switch above this family
+    // ONE SPOT (2026-12-29; owner: "multiple areas for power grids ... should just be like one spot for those", then
+    // "there's no ... arrow on the side to like minimize it or maximize it"): the family is a group with an arrow, and
+    // holds these seven, which stood in rows of their own under Facilities
     wholes: [
       { id: "powergrid", name: "United States", continent: "na", country: "us" },
       { id: "powergrid_canada", name: "Canada", continent: "na", country: "ca" },
@@ -64,10 +63,7 @@ export const REGION_FAMILY_STEMS: readonly RegionFamilySpec[] = [
       { id: "powergrid_europe", name: "Europe", continent: "eu" },
       { id: "powergrid_asia", name: "Asia", continent: "as" },
     ],
-    options: [
-      { id: "powergrid_hifld", name: "US transmission lines", short: "official US lines", sub: "the government's own map (HIFLD), 69 kV and up", continent: "na", country: "us", also: "official hifld high voltage" },
-      { id: "powergrid_hifld_sub", name: "US substations", short: "official US substations", sub: "the government's own map (HIFLD), 69 kV and up", continent: "na", country: "us", also: "official hifld transmission" },
-    ],
+    beside: ["powergrid_hifld", "powergrid_hifld_sub"], // the government's own US map
   },
 ];
 
@@ -122,7 +118,7 @@ export interface RegionFamily {
   regions: Region[];
   /** the ones of the spec's that the registry carries live */
   wholes: WholeSpec[];
-  options: OptionSpec[];
+  beside: string[];
 }
 
 /** The family spec a registry group belongs to, if any. */
@@ -182,15 +178,15 @@ export function regionFamilies(layers: readonly FamilyLayer[]): RegionFamily[] {
     const r = parseRegion(spec, l);
     if (!r) continue;
     let f = byId.get(spec.id);
-    if (!f) { f = { spec, groups: [], regions: [], wholes: (spec.wholes ?? []).filter((w) => live.has(w.id)), options: (spec.options ?? []).filter((o) => live.has(o.id)) }; byId.set(spec.id, f); }
+    if (!f) { f = { spec, groups: [], regions: [], wholes: (spec.wholes ?? []).filter((w) => live.has(w.id)), beside: (spec.beside ?? []).filter((id) => live.has(id)) }; byId.set(spec.id, f); }
     if (!f.groups.includes(r.group)) f.groups.push(r.group);
     f.regions.push(r);
   }
   return [...byId.values()];
 }
 
-/** Every layer the family's one row stands for: its regions, its whole-continent pictures and its other maps. */
-export const memberIds = (f: RegionFamily): string[] => [...f.regions, ...f.wholes, ...f.options].map((m) => m.id);
+/** Every layer of the family: its regions, its whole-continent pictures and the layers beside them. */
+export const memberIds = (f: RegionFamily): string[] => [...[...f.regions, ...f.wholes].map((m) => m.id), ...f.beside];
 
 /** The members that are on. */
 export const membersOn = (enabled: Record<string, boolean>, f: RegionFamily): string[] => memberIds(f).filter((id) => enabled[id]);
@@ -206,7 +202,7 @@ export function wholeOver(enabled: Record<string, boolean>, f: RegionFamily, con
   return over.length > 0 && over.every((w) => enabled[w.id]);
 }
 
-/** id → family id, for every layer the family's row stands for. */
+/** id → family id, for every layer of the family. */
 export function familyIndex(families: readonly RegionFamily[]): Map<string, string> {
   const m = new Map<string, string>();
   for (const f of families) for (const id of memberIds(f)) m.set(id, f.spec.id);
@@ -295,13 +291,12 @@ export function familyStatusLine(on: number, total: number): string {
   return on === 0 ? "off" : on === total ? `all ${total} regions on` : `${on} of ${total} regions on`;
 }
 
-/** The whole family in words: "7 of 163 regions on · Europe as one light picture · official US lines". */
+/** What the picker's own choices show, in words: "7 of 163 regions on · Europe, one light picture". */
 export function familyStatus(enabled: Record<string, boolean>, f: RegionFamily): string {
   const n = onIds(enabled, f).length, whole = f.wholes.filter((w) => enabled[w.id]);
   const said = [
     n > 0 ? familyStatusLine(n, f.regions.length) : "",
     whole.length === 0 ? "" : whole.length === f.wholes.length ? "everything, one light picture" : `${whole.map((w) => w.name).join(", ")}, one light picture`,
-    ...f.options.filter((o) => enabled[o.id]).map((o) => o.short),
   ].filter(Boolean);
   return said.length ? said.join(" · ") : familyStatusLine(0, f.regions.length);
 }
@@ -310,24 +305,40 @@ export function familyStatus(enabled: Record<string, boolean>, f: RegionFamily):
  *  region is its own tile set; the continental masters are the light way). */
 export const HEAVY_REGION_COUNT = 20;
 
-// ── the family master switch ───────────────────────────────────────────────
-// ON = anything of the family on. Turning it OFF remembers what was on; ON
-// restores it. With nothing remembered it turns on everything as one light
-// picture per continent, what the separate "All power grids" switch did, and
-// never the 163 regions; a family with no such picture opens the picker.
+// ── the family's two rows ──────────────────────────────────────────────────
+// "all" is every light picture at once; "chosen" is what was picked, region by
+// region. A layer that is on belongs to one of them: the pictures are "all"
+// only while every one is on, and Europe's alone is a choice like Germany.
 
-export function familyMasterNext(
-  enabled: Record<string, boolean>, f: RegionFamily, remembered: readonly string[] | undefined,
+export type FamilyPart = "all" | "chosen";
+
+const allPictures = (enabled: Record<string, boolean>, f: RegionFamily) => f.wholes.length > 0 && f.wholes.every((w) => enabled[w.id]);
+
+/** The layers a row has on. */
+export function partIds(enabled: Record<string, boolean>, f: RegionFamily, part: FamilyPart): string[] {
+  const every = allPictures(enabled, f), pictures = f.wholes.filter((w) => enabled[w.id]).map((w) => w.id);
+  if (part === "all") return every ? pictures : [];
+  return every ? onIds(enabled, f) : [...onIds(enabled, f), ...pictures];
+}
+
+/** What a row says under its name. */
+export function partStatus(enabled: Record<string, boolean>, f: RegionFamily, part: FamilyPart): string {
+  const on = partIds(enabled, f, part);
+  if (part === "all") return `${on.length ? "" : "off · "}${f.wholes.map((w) => w.name).join(", ")}`;
+  return on.length ? familyStatus(Object.fromEntries(on.map((id) => [id, true])), f) : `off · ${f.regions.length} regions`;
+}
+
+/** One press of a row's switch. "all" turns every light picture on or off. "chosen" turns the choice off and remembers
+ *  it, and brings it back; with nothing remembered it asks (opens the picker), never the 163 regions by surprise. */
+export function partNext(
+  enabled: Record<string, boolean>, f: RegionFamily, part: FamilyPart, remembered?: readonly string[],
 ): { enabled: Record<string, boolean>; remember?: string[]; openPicker?: boolean } {
-  const ids = memberIds(f);
-  const on = membersOn(enabled, f);
-  if (on.length > 0) return { enabled: setNodes(enabled, ids, false), remember: on };
-  const valid = (remembered ?? []).filter((id) => ids.includes(id));
-  if (valid.length === 0) {
-    if (f.wholes.length === 0) return { enabled, openPicker: true };
-    return { enabled: setNodes(enabled, f.wholes.map((w) => w.id), true) };
-  }
-  return { enabled: selectExactly(enabled, ids, valid) };
+  const on = partIds(enabled, f, part);
+  if (part === "all") return { enabled: setNodes(enabled, f.wholes.map((w) => w.id), on.length === 0) };
+  if (on.length > 0) return { enabled: setNodes(enabled, on, false), remember: on };
+  const known = new Set([...f.regions, ...f.wholes].map((m) => m.id));
+  const valid = (remembered ?? []).filter((id) => known.has(id));
+  return valid.length === 0 ? { enabled, openPicker: true } : { enabled: setNodes(enabled, valid, true) };
 }
 
 // ── search ─────────────────────────────────────────────────────────────────
@@ -355,11 +366,11 @@ export function searchRegions(f: RegionFamily, q: string, countryName?: (code: s
   return scored.map((x) => x[1]);
 }
 
-/** The whole pictures and other maps a search means: every typed word starts a word of what they are called. */
-export function searchMembers(f: RegionFamily, q: string): { wholes: WholeSpec[]; options: OptionSpec[] } {
+/** The whole pictures a search means: every typed word starts a word of what they are called. */
+export function searchWholes(f: RegionFamily, q: string): WholeSpec[] {
   const typed = q.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const fits = (text: string) => typed.length > 0 && typed.every((t) => text.toLowerCase().split(/[^a-z0-9]+/).some((w) => w.startsWith(t)));
-  return { wholes: f.wholes.filter((w) => fits(`all of ${w.name}`)), options: f.options.filter((o) => fits(`${o.name} ${o.also}`)) };
+  return f.wholes.filter((w) => fits(`all of ${w.name}`));
 }
 
 // ── shapes: decode + bounding boxes + "regions in my current view" ─────────
@@ -439,15 +450,22 @@ export function regionsInView(f: RegionFamily, asset: ShapeAsset, v: ViewBounds)
   return f.regions.filter((r) => shapeBoxes(asset, r.shapeKeys).some((b) => boxInView(b, v))).map((r) => r.id);
 }
 
-// ── panel helpers: collapse a family's member layers into one entry ────────
+// ── panel helpers: a family's member layers become its two rows ─────────────
 
-export interface FamilyEntry { kind: "region-family"; family: RegionFamily }
+export interface FamilyEntry { kind: "region-family"; id: string; part: FamilyPart; name: string; family: RegionFamily }
 
 export const isFamilyEntry = (x: unknown): x is FamilyEntry =>
   !!x && typeof x === "object" && (x as FamilyEntry).kind === "region-family";
 
-/** Replace every family member with ONE family entry, at its first member's
- *  position. Non-members pass through in order. */
+/** The family's rows, first in its group; the layers beside them follow as rows of their own. */
+export function familyEntries(f: RegionFamily): FamilyEntry[] {
+  const label = f.spec.label.toLowerCase();
+  const chosen: FamilyEntry = { kind: "region-family", id: `family_${f.spec.id}`, part: "chosen", name: "Chosen regions", family: f };
+  return f.wholes.length === 0 ? [chosen] : [{ kind: "region-family", id: `family_${f.spec.id}_all`, part: "all", name: `All ${label}s`, family: f }, chosen];
+}
+
+/** Every family member goes to ONE place, its first member's: the family's rows, then the layers beside them.
+ *  Non-members pass through in order. */
 export function collapseFamilies<L extends { id: string }>(
   ordered: readonly L[], families: readonly RegionFamily[],
 ): Array<L | FamilyEntry> {
@@ -460,7 +478,8 @@ export function collapseFamilies<L extends { id: string }>(
     if (!fid) { out.push(l); continue; }
     if (seen.has(fid)) continue;
     seen.add(fid);
-    out.push({ kind: "region-family", family: fam.get(fid)! });
+    const f = fam.get(fid)!;
+    out.push(...familyEntries(f), ...f.beside.flatMap((id) => ordered.filter((x) => x.id === id)));
   }
   return out;
 }
@@ -470,7 +489,7 @@ export function collapseFamilies<L extends { id: string }>(
 export const REGION_PICKER_KEY = "vt-region-picker-v1";
 
 export interface PickerPrefs {
-  /** last selection per family, restored by the family's master switch */
+  /** last selection per family, restored by the switch of its chosen regions */
   last?: Record<string, string[]>;
   /** floating size (desktop/tablet), px */
   size?: { w: number; h: number };

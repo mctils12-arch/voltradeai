@@ -129505,14 +129505,27 @@ NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-29 (owner-asked, 18:17 ET) [PRODUCT] — The power grids have one spot in the Layers list (v1.0.2001)
-VERSION: v1.0.2001 on the draft; the next free number at its turn.
+## 2026-12-29 (owner-asked, 21:29 ET, on a call) [PRODUCT] — A layer stays where it is in the Layers list when it is turned on (client/src/lib/layersOnNow.ts, pages/datamap.tsx, index.css)
+VERSION: v1.0.2002 (the number is set when it is released).
+TERRITORY: T-CLIENT, the Layers list. No bot code, no server file, no new source.
+BACKTEST: N/A.
+ASK (owner, verbatim): "when I turn it on, it goes to the top, like any layer. Can we change that maybe and just keep it where it is ... just show everything under cameras, and then you can just click the camera thing and sort of shrink it?"
+REPLACES: his own Part 17 of 2026-12-15 ("On now", v1.0.1708), where a layer that was on moved up into a section above the groups. The downstream note there said it: "the row the user just tapped leaves under their finger".
+CHANGED: every row keeps its place in its group, on or off, and so does the power grid row. The count beside each group's name ("3/14 on") turns blue when something in the group is on. A tap on the name closes the group, as before. Where the section stood there are two buttons: "Show what's on" leaves only the layers that are on, still in their groups, until it is pressed again or the panel is closed; "Turn all off" is as it was. A layer switched off in that view keeps its row, so it can be switched back.
+HARNESS: panelorder turns a layer on and holds the rows' order and the row's height on the screen, reads the group's count, and walks the button both ways at 390, 412, 768 and 1440; regionpicker holds the power grid row to its own place; argo reads what is left on from the groups.
+FALSIFIED BY: a row that moves when it is switched; a layer that is on and missing from "Show what's on".
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-29 (owner-asked, 18:17 and 21:30 ET) [PRODUCT] — The power grids have one spot in the Layers list, a group with an arrow (v1.0.2003)
+VERSION: v1.0.2003 on the draft; the next free number at its turn.
 TERRITORY: T-CLIENT, the Layers list and the region picker. No bot code, no server file, no new source, no layer id changed.
 BACKTEST: N/A.
-ASK (owner, on a call, verbatim): "it's like there's multiple areas for power grids ... And then for choose regions, I like that ... why do we have like multiples of multiples?" and "should just be like one spot for those".
-BEFORE: nine rows. "All power grids" (a switch), "Power grid" (the family, with Choose regions, and a second line under its group while it was on), and under Facilities one each for the US, Canada, South America, Europe and Asia as whole pictures, and the government's US lines and US substations (HIFLD).
-CHANGED: one row, "Power grid": the switch and Choose regions. In the picker the first choice is Everything (the five whole pictures, one tap), each continent and country opens with All of it, and the official US map stands last wherever the US is in view. The small map lights up under a whole picture too. The switch with nothing chosen before turns on Everything, what the old switch did; off remembers all of it.
-KEPT: every layer, its id and its saved on or off, so saved views and links work as before. The Layers search finds the row by power, grid, transmission, substation, HIFLD, a state or a continent; the picker's own search finds the same choices. Power plants keep their rows.
+ASK (owner, on a call, verbatim): "it's like there's multiple areas for power grids ... And then for choose regions, I like that ... why do we have like multiples of multiples?", "should just be like one spot for those", and of the two loose rows: "There's no like button to um, like arrow on the side to like minimize it or maximize it".
+BEFORE: nine rows. "All power grids" (a switch) and "Power grid" (the family, with Choose regions) stood loose between the groups, with no arrow; under Facilities stood one each for the US, Canada, South America, Europe and Asia as whole pictures, and the government's US lines and US substations (HIFLD).
+CHANGED: one group, "Power grid", that opens and closes by its name like every other and counts what is on. Four rows: "All power grids" (the five whole pictures, one switch), "Chosen regions" (Choose regions, and a switch that turns the choice off and brings it back), and the two HIFLD layers as they were. In the picker, Everything or All of a continent comes first and the regions follow; the small map lights up under a whole picture too. One continent's picture alone counts as a choice, so every layer that is on shows in exactly one row.
+KEPT: every layer, its id and its saved on or off, so saved views and links work as before. The Layers search finds the rows by grid, power, a state or a continent, and HIFLD by its own name. Power plants keep their rows.
 REPAIRED: at 768 px the picker once opened over the map's compass and buttons (one harness run in two). It was placed 280 ms after opening, while those buttons slide for 200 ms; on a busy page the slide ended later. The end of the slide now places it again, unless it was moved by hand.
 ALSO, on a phone: the picker's four buttons and its path slid sideways; they fit now. The row's button stands under the name.
 NOT CHECKED: any browser.

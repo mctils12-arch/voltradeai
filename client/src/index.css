@@ -3225,22 +3225,22 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-group-chev { transition: transform 0.15s; display: inline-block; }
 .vt-layer-group-chev.closed { transform: rotate(-90deg); }
 .vt-layer-group-count { margin-left: auto; font-size: 10px; }
-/* Part 17 (2026-12-15): the panel's count line and the On now section above
-   the groups — active layers first, each with its own toggle */
+.vt-layer-group-count[data-vt-some-on] { color: var(--accent-bright); }
+/* above the groups: how many layers are on, and two buttons for them (show only those, turn them all off). A layer
+   that is on keeps its place in its group (owner, 2026-12-29) */
 .vt-layer-countline {
   padding: 6px 14px 2px; font-family: var(--font-mono); font-size: 11px;
   color: var(--text-secondary); letter-spacing: 0.02em;
 }
-.vt-layer-onnow { border-bottom: 1px solid rgba(77, 159, 255, 0.08); }
-.vt-layer-alloff {
-  display: block; width: calc(100% - 28px); margin: 2px 14px 8px; min-height: 44px; padding: 6px 12px; text-align: left;
-  border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--accent-bright); font-size: 13px; cursor: pointer;
+.vt-layer-onbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 14px 10px; }
+.vt-layer-onbar button {
+  flex: 1 1 120px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: transparent; color: var(--accent-bright); font-family: var(--font-body); font-size: 13px; cursor: pointer;
 }
-.vt-layer-onnow-head {
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  min-height: 36px; padding: 0 14px; color: var(--accent-bright); font-size: 10.5px;
-  text-transform: uppercase; letter-spacing: 0.08em; font-family: var(--font-mono);
-}
+.vt-layer-onbar button[aria-pressed="true"] { background: rgba(77, 159, 255, 0.16); border-color: rgba(77, 159, 255, 0.45); }
+.vt-layer-onbar button:disabled { color: var(--text-tertiary); cursor: default; }
+.vt-layer-onbar-note { flex: 1 1 100%; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+.vt-layer-onbar[data-vt-only] ~ :is([data-vt-celestial], [data-vt-dashboards]) { display: none; }
 .vt-layer-namebtn {
   background: none; border: 0; padding: 0; color: inherit; font: inherit;
   cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
