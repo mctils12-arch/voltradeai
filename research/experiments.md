@@ -3,6 +3,17 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner: "then what about mars") [PRODUCT] — THE TWO ROVERS THAT STILL DRIVE STAND WHERE NASA LAST REPORTED THEM (server/marsRovers.ts new, server/routes.ts, client/src/lib/celestial/marsRovers.ts new, client/src/pages/datamap.tsx) (v1.0.2024)
+- **Before.** Perseverance and Curiosity stood at the place typed in on December 29. They drive on every few days, so the map would have been wrong within a week.
+- **After.** When somebody goes to space on the map, our server hands on NASA's own newest place. The symbol, the 3D rover, the way it faces, the day on the card and the miles driven all move together.
+- **Why our server:** NASA's file answers no other site's page. It is asked at most every 6 hours, only when somebody looks, for two small files. Free, no key, no storage.
+- **When it goes wrong** the last good place stays, and the card still names its day. A place more than 100 km from where the rover landed, or a Martian day that has not come yet, is refused. An older day than the one in the code is never taken.
+- **Test:** NASA's answers of December read to the same places, dates, directions and miles as the typed ones; seven kinds of broken answer; asked once for many visitors; symbol, model and card move together and nothing else does.
+- **Cost:** one request of about 400 bytes when you leave Earth.
+- **Not checked yet:** NASA's file from our own server; this machine may not reach it.
+- **This restarts the server and the bot.**
+- ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions", then "then what about mars") [PRODUCT] — THE ROVERS AND LANDERS STAND ON MARS IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/marsCraft.ts new, moonCraft.ts, moonLanders.ts, marsGlobe.ts, globeKit.ts, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, spaceCards.ts, scripts/models/{marslanders.mjs,blend2glb.py} new, nasa.mjs, nasa.json, client/public/models/{nasa_*,mars_*}.vtm) (v1.0.1993)
 - **What stands there.** 12 craft at 12 sites. NASA's own models (NASA 3D Resources, public domain): Perseverance, Curiosity, Ingenuity, InSight, Viking 1 and 2, Spirit and Opportunity. Ours, from published sizes and mission photos: Phoenix, Pathfinder with Sojourner on it, Zhurong, Beagle 2. Sources are in MODELS.json. Inspect and Orbit go beside them.
 - **What the card says is not known.** Zhurong's and Sojourner's last places are not published, so each is shown where it landed. Pathfinder's direction is worked out by us; Spirit, Opportunity, Zhurong and Beagle 2 face some way because no source says which. Perseverance, Curiosity and Ingenuity face as NASA's own position data has them.

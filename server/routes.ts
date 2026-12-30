@@ -137,6 +137,7 @@ import { registerHurricaneRoutes } from "./nhcStorms";
 import { registerLightningRoutes } from "./glmLightning";
 import { bootSpaceWeatherPoll, latestSpaceWeather } from "./spaceWeather";
 import { createGoesBelts } from "./goesBelts";
+import { createMarsRovers } from "./marsRovers";
 import { createMetopBelts } from "./metopBelts";
 import { bootTreasuryPoll, latestAuctions } from "./treasuryAuctions";
 import { bootDroughtPoll, latestDrought } from "./droughtMonitor";
@@ -2250,6 +2251,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const [r, metop] = await Promise.all([readGoesBelts(), readMetopBelts()]);
     res.set("Cache-Control", r.error || metop.error ? "no-store" : "public, max-age=300");
     res.json({ kind: "raw", source: "NOAA SWPC, GOES electrons over 2 MeV (services.swpc.noaa.gov); NOAA NCEI, POES/MetOp Radiation Belt Indices (data.ngdc.noaa.gov). US government work, public domain", note: "electrons = mean of the last day, per cm2 per s per steradian, measured at 35,786 km; metop = that day's counts as times each satellite's own median day over the last year", ...r, metop });
+  });
+  // where NASA last reported the two rovers that still drive; asked at most every 6 h, only while someone goes to space on the map
+  const readMarsRovers = createMarsRovers(fetch);
+  app.get("/api/data/mars/rovers", async (_req, res) => {
+    const r = await readMarsRovers();
+    res.set("Cache-Control", r.error ? "no-store" : "public, max-age=3600");
+    res.json({ kind: "raw", source: "NASA/JPL-Caltech, Mars 2020 and MSL rover maps (mars.nasa.gov/mmgis-maps)", note: "the last place each rover's team published, planetocentric degrees, east positive; it may have driven on since; date is the Earth day of that Martian day", ...r });
   });
   app.get("/api/data/spaceweather", (_req, res) => {
     const hit = latestSpaceWeather();
