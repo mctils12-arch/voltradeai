@@ -1,6 +1,6 @@
 import { lazy, memo, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from "react";
 import { contractChip, type LayerContractLite } from "@/lib/layerContractView";
-import { Layers as LayersIcon, Info, X, Minus, Flag, Plane, Ship, MapPin, Satellite, FileText, Zap, TrainFront, Maximize2, Minimize2, Mountain, CloudRain, Thermometer, Wind, Flame, TrendingUp, Share2, Database as DatabaseIcon, Map as FlatMapIcon, Moon, CloudFog, Leaf, Droplets, Droplet, Factory, ChevronLeft, ChevronRight, Clock, ThermometerSun, Activity, Waves, Eye, Scale, Anchor, TreePine, Gauge, Shield, Orbit, Sparkles, Cloud, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Radar, FlaskConical, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Banknote, Pill, Car, Building2, Megaphone, Repeat, Handshake, ArrowLeftRight, Truck, Star, Trash2, Pause, RotateCcw } from "lucide-react";
+import { Layers as LayersIcon, Info, X, Minus, Flag, Ship, MapPin, Satellite, Zap, TrainFront, Maximize2, Minimize2, Wind, Flame, TrendingUp, Database as DatabaseIcon, Map as FlatMapIcon, Moon, Leaf, Droplet, ChevronLeft, ChevronRight, Clock, Activity, Waves, Eye, Gauge, Shield, Orbit, Sparkles, Waypoints, Grid3x3, Tag, SunMedium, Lock, LockOpen, ZoomIn, ZoomOut, Landmark, Smartphone, GitBranch, Euro, Percent, Plug, TrendingDown, Building2, Megaphone, Repeat, ArrowLeftRight, Truck, Star, Pause, RotateCcw } from "lucide-react";
 // Static CSS import: without maplibre's stylesheet loaded BEFORE the map
 // constructs, maplibre mis-measures the container (300px fallback canvas) and
 // its controls render unpositioned. The JS stays dynamically imported below.
@@ -26,7 +26,7 @@ import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
 import {
-  serveIcons, twoToneIcon, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
+  serveIcons, warmIcons, twoToneIcon, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
   AIRCRAFT_ICON, VESSEL_ICON, SITE_ICON, AIRCRAFT_CLASS_LABEL, VESSEL_CLASS_LABEL,
   POWER_FUEL_ICON, POWER_FUEL_COLOR, POWER_FUEL_LABEL, FIRE_CONFIDENCE_COLOR,
   EIA_FUEL_TO_CANON, EIA_FUEL_LABEL, quakeMagnitudeColor, volcanoAlertColor,
@@ -164,6 +164,8 @@ import MapNavCluster from "@/components/MapNavCluster";
 import type { GlobeSupport } from "@/lib/viewSwitch";
 import { useCableDepth } from "@/hooks/useCableDepth"; // cables on the 3D sea floor, under clear water (lib/cableDepth/)
 import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
+import { useClouds3d } from "@/hooks/useClouds3d"; // clouds and rain as real 3D gas (lib/clouds3d/)
+import type { CloudCard } from "@/lib/clouds3d/cloudCard";
 import { useRadiationBelts } from "@/hooks/useRadiationBelts"; // space radiation as a gas cloud at true scale (lib/beltCloud/)
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
@@ -303,6 +305,7 @@ import {
   LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE,
 } from "@/lib/celestial/lunarMissions";
 import { OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
+import { parkedRover } from "@/lib/celestial/moonCraft";
 import { bodyCard, surfaceSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
 import { MARS_SITES, marsSite } from "@/lib/celestial/marsMissions";
 import type { SpaceCaption, SpaceView } from "@/lib/celestial/spaceFrame";
@@ -420,7 +423,6 @@ import { runResilientLoad } from "@/lib/resilientLoad";
 import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
 import { Crosshair, Plus } from "lucide-react";
-import { Cylinder } from "lucide-react";
 import { useCamerasLayer } from "@/lib/camerasLayer"; // Cameras group (item 22): map lifecycle + zoom tiers
 import { CameraViewers } from "@/components/CameraViewer"; // floating camera viewers over the map
 import { openWallWindow } from "@/lib/cameraWall";
@@ -444,6 +446,9 @@ import { attachLayerInteractions, clickTargetFor, registerClickTarget, stampClic
 import type { Map as MapLibreMap, MapMouseEvent } from "maplibre-gl";
 import { PoleCapLayer, polarImageryNote, sampleEdgeRows, type PolarImageInfo } from "@/lib/poleCapLayer";
 import { layerSymbol, type MapSymbol } from "@/lib/layerSymbols";
+import { flushSync } from "react-dom";
+import { returnToHead } from "@/lib/groupHead";
+import { RowKeep } from "@/lib/rowKeep";
 import { layerHeights, layerNamer, ownPick, registerOwnPicker, taken, type OwnHit, type PickedEvent } from "@/lib/tapPick";
 import { useTapPick } from "@/hooks/useTapPick";
 import { cardTime, chipsAndRows, plainDate, titleCaseName } from "@/lib/cardText";
@@ -482,7 +487,6 @@ import { addDamLayer, removeDamLayer, damDetail, damStatusNote, DAM_LAYER_ID, DA
 import { addDataCenterLayer, removeDataCenterLayer, dataCenterDetail, dataCenterStatusNote, DATA_CENTER_LAYER_ID, DATA_CENTER_URL, DC_ICON, DC_COLOR, DC_LABEL, DC_OPERATOR_ORDER, DC_COVERAGE_NOTE, DC_SUBSTATION_NOTE, type DcDoc } from "@/lib/dataCenters";
 import { addRefineryLayer, removeRefineryLayer, refineryDetail, refineryStatusNote, REFINERY_LAYER_ID, REFINERY_DATA_URL, REFINERY_KIND_ORDER, REFINERY_KIND_ICON, REFINERY_KIND_LABEL, REFINERY_CAP_ORDER, REFINERY_CAP_COLOR, REFINERY_CAP_LABEL, REFINERY_NOT_SHOWN_NOTE, type RefineryProps } from "@/lib/refineries";
 import { addRailLayer, removeRailLayer, railDetail, railStatusNote, railLegendRows, trainTrackFact, railFeaturesNear, RAIL_LAYER_ID, RAIL_TILES, RAIL_META, type RailProps } from "@/lib/railNetwork";
-import { TrainTrack } from "lucide-react";
 import { addPlatformLayer, removePlatformLayer, platformDetail, platformStatusNote, PLATFORM_LAYER_ID, PLATFORM_KIND_ORDER, PLATFORM_KIND_ICON, PLATFORM_KIND_LABEL, PLATFORM_STATUS_ORDER, PLATFORM_STATUS_COLOR, PLATFORM_STATUS_ICON, PLATFORM_STATUS_LABEL, PLATFORM_NOT_SHOWN_NOTE, type PlatformProps } from "@/lib/offshorePlatforms";
 import { cableShipFeatures, cableShipDetail, CABLE_SHIP_ICON, CABLE_SHIP_COLOR, CABLE_SHIP_LABEL, CABLE_SHIP_POLL_MS, CABLE_SHIP_ICON_LAYOUT, CABLE_SHIP_ICON_PAINT } from "@/lib/cableShips";
 import { vesselDrawsHeadingLine } from "@/lib/vesselLine";
@@ -788,11 +792,11 @@ interface DetailAction { label: string; primary?: boolean; view?: CardView; run:
 /** a card that opens this long after the map click is still that click's card (its handler may fetch first) */
 const CLICK_CARD_MS = 4000;
 /** cards whose object has a camera of its own (or no place on the map) */
-const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk", "coverage", "celestial", "spaceweather", "moonsite", "spacebody"]);
+const OWN_CAMERA_KINDS = new Set<string>(["aircraft", "satellite", "space_junk", "coverage", "celestial", "spaceweather", "weather"]); // a weather reading is any tap on open ground: the map stays put
 /** cards of places off the Earth: they go when the space view does */
 const SPACE_KINDS = new Set<string>(["moonsite", "spacebody"]);
 interface Detail {
-  kind: "site" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent" | "moonsite" | "spacebody";
+  kind: "site" | "weather" | "aircraft" | "vessel" | "powerplant" | "substation" | "transmission" | "train" | "fire" | "gauge" | "snowstation" | "alert" | "stormreport" | "hurricane" | "satellite" | "coverage" | "quake" | "volcano" | "buoy" | "tidegauge" | "airmonitor" | "salinity" | "place" | "superfund" | "nuketest" | "waterviolator" | "pfas" | "radiation" | "nukeaccident" | "nukefacility" | "port" | "celestial" | "military_installation" | "methaneplume" | "camdplant" | "faaairport" | "airportwx" | "flightrestriction" | "borderwait" | "coalminefeature" | "coalterminal" | "ironoremine" | "criticalmineral" | "ironsteelplant" | "chemicalplant" | "lngshipyard" | "steelrawmaterials" | "spaceweather" | "nrcreactor" | "cancercounty" | "meteor" | "cable" | "platform" | "refinery" | "oceansensor" | "datacenter" | "pipeline" | "windturbine" | "dam" | "commtower" | "platereader" | "boundary" | "timezone" | "line" | "gnsscloud" | "classairspace" | "space_junk" | "infraevent" | "moonsite" | "spacebody";
   /** a place off the Earth: which one, and its own symbol (lib/celestial/spaceCards.ts) */
   spaceId?: string;
   symbolUrl?: string;
@@ -1256,7 +1260,7 @@ const PANEL_GROUPS = [
 const SOIL_LATENCY_DAYS = 7;
 const LAYER_GROUP: Record<string, string> = {
   imagery: "base", terrain: "base", seafloor: "base", seafloor_confidence: "base", daynight: "base", weather: "base",
-  weather_temp: "base", weather_wind: "base", boundaries: "base", boundaries_admin1: "base", places: "base",
+  weather_temp: "base", weather_wind: "base", clouds_3d: "base", boundaries: "base", boundaries_admin1: "base", places: "base",
   // [REPAIR 2026-08-12] timezones shipped #774 with wiring + registry entry
   // but no LAYER_GROUP entry — the R15 defect exactly (permanent "reload to
   // enable", dead toggle; found when the human asked where the toggle was).
@@ -1692,15 +1696,6 @@ const OPEN_GROUPS_BY_DEFAULT = new Set(["base", "live"]);
  *  head while it is closed. Pinned to the launcher list by
  *  layersPanelOrder.test.ts: add a launcher, raise this. */
 const DASHBOARD_PAGE_COUNT = 27;
-// per-group DOM row cap (BUILD ORDER 4 #2 panel-scale item): an open group
-// renders at most this many rows before collapsing the rest behind a
-// "show all" control — bounds panel DOM cost per group regardless of how
-// large the registry grows, without needing a windowed-scroll virtualizer.
-// Verified against today's registry: no group exceeds this (zero visual
-// change); see scripts/visual_check.mjs's layer-scale battery for the
-// measured behavior at 50/100/200 synthetic layers.
-const GROUP_ROW_CAP = 12;
-
 // altitude → tint for aircraft icons (SDF icon-color)
 const ALT_COLOR: any = ["case",
   ["get", "ground"], "#6680a0",
@@ -2304,7 +2299,7 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.offshore_platforms && (
                   <>
                     {PLATFORM_KIND_ORDER.map((k) => (
-                      <LegendIcon key={k} icon={PLATFORM_KIND_ICON[k]} color="#e2e8f0" label={PLATFORM_KIND_LABEL[k]} />
+                      <LegendIcon key={k} icon={PLATFORM_KIND_ICON[k]} color={layerSymbol("offshore_platforms").color} label={PLATFORM_KIND_LABEL[k]} />
                     ))}
                     {PLATFORM_STATUS_ORDER.map((st) => (
                       <span key={st} className="vt-legend-item" data-vt-platform-status={st} data-vt-icon={PLATFORM_STATUS_ICON[st]} data-vt-status-color={PLATFORM_STATUS_COLOR[st]}><img src={iconDataURL(PLATFORM_STATUS_ICON[st], PLATFORM_STATUS_COLOR[st])} width={15} height={15} alt="" aria-hidden /> {PLATFORM_STATUS_LABEL[st]}</span>
@@ -2329,7 +2324,7 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.refineries && (
                   <>
                     {REFINERY_KIND_ORDER.map((k) => (
-                      <LegendIcon key={k} icon={REFINERY_KIND_ICON[k]} color="#e2e8f0" label={REFINERY_KIND_LABEL[k]} />
+                      <LegendIcon key={k} icon={REFINERY_KIND_ICON[k]} color={layerSymbol("refineries").color} label={REFINERY_KIND_LABEL[k]} />
                     ))}
                     {REFINERY_CAP_ORDER.map((c) => (
                       <span key={c} className="vt-legend-item" data-vt-refinery-cap={c}><img src={iconDataURL(REFINERY_KIND_ICON.simple, REFINERY_CAP_COLOR[c])} width={15} height={15} alt="" aria-hidden /> {REFINERY_CAP_LABEL[c]}</span>
@@ -2352,7 +2347,7 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.wind_turbines && (
                   <>
                     {TURBINE_KIND_ORDER.map((k) => (
-                      <LegendIcon key={k} icon={TURBINE_KIND_ICON[k]} color="#e2e8f0" label={TURBINE_KIND_LABEL[k]} />
+                      <LegendIcon key={k} icon={TURBINE_KIND_ICON[k]} color={layerSymbol("wind_turbines").color} label={TURBINE_KIND_LABEL[k]} />
                     ))}
                     {CAP_CLASS_ORDER.map((c) => (
                       <LegendIcon key={c} icon={TURBINE_KIND_ICON.onshore} color={CAP_CLASS_COLOR[c]} label={`Rated ${CAP_CLASS_LABEL[c]}`} />
@@ -2363,7 +2358,7 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.dams && (
                   <>
                     {DAM_KIND_ORDER.map((k) => (
-                      <LegendIcon key={k} icon={DAM_KIND_ICON[k]} color="#e2e8f0" label={DAM_KIND_LABEL[k]} />
+                      <LegendIcon key={k} icon={DAM_KIND_ICON[k]} color={layerSymbol("dams").color} label={DAM_KIND_LABEL[k]} />
                     ))}
                     {DAM_HAZARD_ORDER.map((h) => (
                       <span key={h} className="vt-legend-item" data-vt-dam-hazard={h} data-vt-icon={DAM_KIND_ICON.embankment}><img src={iconDataURL(DAM_KIND_ICON.embankment, DAM_HAZARD_COLOR[h])} width={15} height={15} alt="" aria-hidden /> {DAM_HAZARD_LABEL[h]}</span>
@@ -2374,7 +2369,7 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.comm_towers && (
                   <>
                     {TOWER_CLASS_ORDER.map((k) => (
-                      <LegendIcon key={k} icon={TOWER_CLASS_ICON[k]} color="#e2e8f0" label={TOWER_CLASS_LABEL[k]} />
+                      <LegendIcon key={k} icon={TOWER_CLASS_ICON[k]} color={layerSymbol("comm_towers").color} label={TOWER_CLASS_LABEL[k]} />
                     ))}
                     {heightLegendRows().map((r) => (
                       <span key={r.k} className="vt-legend-chip" data-vt-tower-height={r.k}><i style={{ background: r.color }} /> {r.label}</span>
@@ -2440,7 +2435,7 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.coal_terminals && (
                   <>
                     {Object.keys(COAL_TERMINAL_TYPE_ICON).map((cls) => (
-                      <LegendIcon key={cls} icon={COAL_TERMINAL_TYPE_ICON[cls]} color="#94a3b8" label={COAL_TERMINAL_TYPE_LABEL[cls]} />
+                      <LegendIcon key={cls} icon={COAL_TERMINAL_TYPE_ICON[cls]} color={layerSymbol("coal_terminals").color} label={COAL_TERMINAL_TYPE_LABEL[cls]} />
                     ))}
                     <LegendIcon icon="vt-coalpile" color={coalTerminalStatusColor("Operating")} label="Status: Operating" />
                     <LegendIcon icon="vt-coalpile" color={coalTerminalStatusColor("Construction")} label="Status: Construction" />
@@ -2463,7 +2458,7 @@ const LegendPanel = memo(function LegendPanel({
                 {enabled.critical_minerals && (
                   <>
                     {MINERAL_CLASS_ORDER.filter((c) => c !== "other").map((c) => (
-                      <LegendIcon key={c} icon={MINERAL_CLASS_ICON[c]} color="#e2e8f0" label={MINERAL_CLASS_LABEL[c]} />
+                      <LegendIcon key={c} icon={MINERAL_CLASS_ICON[c]} color={layerSymbol("critical_minerals").color} label={MINERAL_CLASS_LABEL[c]} />
                     ))}
                     {MINERAL_CATEGORY_ORDER.filter((c) => c !== "unknown").map((c) => (
                       <span key={c} className="vt-legend-item" data-vt-mineral-cat={c}><img src={iconDataURL(MINERAL_CLASS_ICON.base, MINERAL_CATEGORY_COLOR[c])} width={15} height={15} alt="" aria-hidden /> {MINERAL_CATEGORY_LABEL[c]}</span>
@@ -2530,7 +2525,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-sec-head">License plate readers</div>
               <div className="vt-legend-items">
                 {READER_FACING_ORDER.map((k) => (
-                  <LegendIcon key={k} icon={READER_FACING_ICON[k]} color="#e2e8f0" label={READER_FACING_LABEL[k]} />
+                  <LegendIcon key={k} icon={READER_FACING_ICON[k]} color={layerSymbol("plate_readers").color} label={READER_FACING_LABEL[k]} />
                 ))}
                 {READER_MAKER_ORDER.map((k) => (
                   <span key={k} className="vt-legend-chip" data-vt-reader-maker={k}><i style={{ background: READER_MAKER_COLOR[k] }} /> {READER_MAKER_LABEL[k]}</span>
@@ -2539,7 +2534,7 @@ const LegendPanel = memo(function LegendPanel({
               <div className="vt-legend-note">OpenStreetMap contributors, DeFlock (ODbL). {READER_VOLUNTEER_NOTE} {READER_LOCATION_ONLY_NOTE} Zoomed out you see a sample, from zoom {PLATE_READERS_ALL_FROM_ZOOM} all of them.</div>
             </div>
           )}
-          {(enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.radiation_belts || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
+          {(enabled.clouds_3d || enabled.fires || enabled.fire_perimeters || enabled.surfacewater || enabled.forest || enabled.nightlights || enabled.aerosol || enabled.vegetation || enabled.soilmoisture || enabled.sst || enabled.no2 || enabled.so2 || enabled.floods || enabled.firetemp || enabled.biomass || enabled.rivergauges || enabled.snow_depth || enabled.alerts || enabled.storm_reports || enabled.hurricanes || enabled.lightning || enabled.spaceweather || enabled.radiation_belts || enabled.meteors || enabled.earthquakes || enabled.volcanoes || enabled.buoys || enabled.tide_gauges || enabled.air_monitors || enabled.ocean_sensors || enabled.methane_plumes || enabled.coal_mine_features) && (
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Environmental</div>
               <div className="vt-legend-items">
@@ -2689,6 +2684,15 @@ const LegendPanel = memo(function LegendPanel({
                         <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
                       ))}
                     <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation; {AURORA_HEIGHT_NOTE}</span>
+                  </>
+                )}
+                {enabled.clouds_3d && (
+                  <>
+                    {([["Light rain", "#1fc6e4"], ["Rain", "#f5b93d"], ["Heavy rain", "#ff5a24"], ["Hail possible", "#db4bb8"]] as const)
+                      .map(([t, c]) => (
+                        <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
+                      ))}
+                    <span className="vt-legend-note">clouds from weather satellites, at true height. A flat, sharp base was measured by an airport; a soft one is an estimate. Rain is US radar only. Tap a cloud to see which is which. Not for flying.</span>
                   </>
                 )}
                 {enabled.radiation_belts && (
@@ -2878,8 +2882,8 @@ const LegendPanel = memo(function LegendPanel({
             <div className="vt-legend-sec">
               <div className="vt-legend-sec-head">Infrastructure Events</div>
               <div className="vt-legend-items">
-                <LegendIcon icon={INFRA_ICON_OFFICIAL} color="#e2e8f0" label={INFRA_LEGEND_OFFICIAL} />
-                <LegendIcon icon={INFRA_ICON_AREA} color="#e2e8f0" label={INFRA_LEGEND_AREA} />
+                <LegendIcon icon={INFRA_ICON_OFFICIAL} color={layerSymbol("infra_events").color} label={INFRA_LEGEND_OFFICIAL} />
+                <LegendIcon icon={INFRA_ICON_AREA} color={layerSymbol("infra_events").color} label={INFRA_LEGEND_AREA} />
                 {(Object.keys(INFRA_ASSET_COLOR) as Array<keyof typeof INFRA_ASSET_COLOR>).map((k) => (
                   <span key={k} className="vt-legend-chip"><i style={{ background: INFRA_ASSET_COLOR[k] }} /> {INFRA_ASSET_LABEL[k]} hit</span>
                 ))}
@@ -3280,7 +3284,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         onFocusBody: (id) => { if (id) openSpaceCardRef.current("spacebody", id); },
         onFocusSite: (id) => { if (id) openSpaceCardRef.current("moonsite", id); },
         // SELECTION IS STICKY here too: a tap on nothing folds the card, "Clear selection" ends it
-        onEmptyTap: () => { if (detailRef.current) setDetailMin(true); },
+        // (with no card there is nothing to fold: the ground you are over brings its own back)
+        onEmptyTap: (ground) => { if (detailRef.current) setDetailMin(true); else if (ground) openSpaceCardRef.current("spacebody", ground); },
         onTurn: (bearing, body) => { setSpaceNorth(bearing === null ? null : body); if (bearing !== null) dialRef.current?.(bearing); },
         bearingDeg: enteredAt,
         onView: setSpaceView,
@@ -3604,7 +3609,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     setDetail({
       kind, spaceId, ...card, refresh: read,
       symbolUrl: site ? siteGlyphDataURL(site, 48) : undefined,
-      actions: SPACE_VIEWS.filter((v) => v.view !== "inspect" || site || GROUND_BODIES.has(id)).map(({ view, label, title }) => ({
+      actions: SPACE_VIEWS.filter((v) => (v.view === "rover" ? !!site && !!parkedRover(id) : v.view !== "inspect" || site || GROUND_BODIES.has(id))).map(({ view, label, title }) => ({
         label, title, space: view,
         run: () => { if (site) spaceHandleRef.current?.flyToSite(id, view); else spaceHandleRef.current?.flyTo(id, view); },
       })),
@@ -3780,6 +3785,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   useEffect(() => {
     // a phone's full card would cover the filed route the search just drew: it opens folded, the bar says route and ETA
     setDetailMin(!!(cardFull && detail?.noSignal?.seed));
+    // so does a weather reading on a phone, which any tap on open ground brings up
+    if (detail?.kind === "weather" && isPhoneViewport()) setDetailMin(true);
     // compact-or-expanded is chosen while rendering (detailsOpenKey above);
     // deps stay title/kind so async enrichments — dossier/trail merges —
     // never move the dragged position out from the user
@@ -4039,10 +4046,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // collapsed list" gap that let a big new group dump its full DOM by default.
   const [groupCollapsed, setGroupCollapsed] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(PANEL_GROUPS.map((g) => [g.id, !OPEN_GROUPS_BY_DEFAULT.has(g.id)])));
-  // per-group "show all" override for the GROUP_ROW_CAP progressive-
-  // disclosure cap (BUILD ORDER 4 #2 panel-scale item) — starts empty
-  // (every group capped) until the user explicitly expands one past 12 rows.
-  const [groupShowAll, setGroupShowAll] = useState<Record<string, boolean>>({});
   // REGION PICKER (2026-12-15, Mike: "~160 separate toggles … that's a little
   // ridiculous"): every family the registry splits by region (lib/regionPicker
   // finds them from `group`, so a new continent's group joins by itself) is
@@ -4119,6 +4122,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const [settingsOpen, setSettingsOpen] = useState(false);
   const settingsBtnRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => { if (!panelOpen) setSettingsOpen(false); }, [panelOpen]);
+  // the closed groups' symbols are drawn while the list is read, so a group opens with them ready
+  useEffect(() => { if (panelOpen && layers.length) warmIcons(layers.map((l) => layerSymbol(l.id)), 20); }, [panelOpen, layers.length]);
   // A4 "Daily" base (lib/baseImagery): NASA GIBS true color for the Time
   // Machine's date (yesterday when live). Followed in the axis effect below.
   const [dailyImageryDate, setDailyImageryDate] = useState<string>(() => gibsDateForAxis(getTimeAxis(), Date.now()).dateISO);
@@ -4508,7 +4513,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // the confidence classes ARE the content, not a backdrop — a faint tint
   // would defeat the honesty-display purpose of the layer.
   // ocean_salinity covers only open water, and its colours are the reading: 85 too.
-  const FIELD_OPACITY_DEFAULT: Record<string, number> = { seafloor: 100, seafloor_confidence: 85, ocean_salinity: 85 };
+  const FIELD_OPACITY_DEFAULT: Record<string, number> = { seafloor: 100, seafloor_confidence: 85, ocean_salinity: 85, clouds_3d: 100 };
   const [fieldOpacity, setFieldOpacityState] = useState<Record<string, number>>(() => {
     try { return JSON.parse(sessionStorage.getItem("vt-field-opacity") || "{}"); } catch { return {}; }
   });
@@ -4538,7 +4543,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         for (const r of SEAFLOOR_V2_REGIONS) {
           mapRef.current?.setPaintProperty(`seafloor-confidence-relief-${r.name}`, "color-relief-opacity", v / 100);
         }
-      } else if (id !== "ocean_salinity") { // that one eases off over a coast: useSalinity follows the slider
+      } else if (id !== "ocean_salinity" && id !== "clouds_3d") { // that one eases off over a coast: useSalinity follows the slider
         mapRef.current?.setPaintProperty(FIELD_MAP_LAYER[id], FIELD_OPACITY_PROP[id] ?? "raster-opacity", v / 100);
       }
     } catch {}
@@ -4660,6 +4665,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // timestamped; a watchdog upgrades any bare "loading" older than 30s to a
   // designed retrying note so no spinner ever lives unexplained.
   const statusAtRef = useRef<Record<string, number>>({});
+  const offRowsRef = useRef(new RowKeep<React.ReactNode>());
   const setStatus = useCallback((id: string, status: RuntimeStatus, count?: number, note?: string) => {
     statusAtRef.current[id] = Date.now();
     setRuntime(s => {
@@ -9251,6 +9257,18 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     pct: opacityOf("ocean_salinity"), setStatus, claim: claimSalinityTap,
   });
   useEffect(() => { if (!enabled.ocean_salinity && detailRef.current?.kind === "salinity") setDetail(null); }, [enabled.ocean_salinity, setDetail]);
+  // ── clouds and rain in 3D (RAW; NOAA's satellites and radar, read by the browser itself; lib/clouds3d) ──
+  const claimCloudTap = useCallback((e: MapMouseEvent) => {
+    const oe = e.originalEvent as (MouseEvent & PickedEvent) | undefined;
+    if (taken(oe) || spaceActiveRef.current) return null;
+    // a selected plane, ship or place keeps its card; open ground only folds it
+    if (detailRef.current && detailRef.current.kind !== "weather") return null;
+    if (oe) oe.__vtFeatClaim = true;
+    setDetail((d) => d); // an open reading is replaced, not folded (the new one arrives a moment later)
+    return (card: CloudCard) => setDetail(card);
+  }, [setDetail]);
+  useClouds3d({ mapRef, mapReady, enabled: !!enabled.clouds_3d, pct: opacityOf("clouds_3d"), spaceActiveRef, units: unitSystem, clock: timeMode, setStatus, claim: claimCloudTap });
+  useEffect(() => { if (!enabled.clouds_3d && detailRef.current?.kind === "weather") { setDetail(null); setDetailMin(false); } }, [enabled.clouds_3d, setDetail]);
   const tooFar = useTooFar(mapReady ? mapRef.current : null); // the station layers are hidden: their rows say so
 
   // ── tropospheric NO2 (RAW; worldview_globe.md Phase G2g — NASA GIBS TROPOMI
@@ -18086,54 +18104,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
 
   // ── panel helpers ──
   const layerIcon = (id: string) => {
-    // a layer that draws a symbol shows that symbol; the rest keep an interface icon
     const sym = layerSymbol(id);
-    return sym ? <img src={iconDataURL(sym.icon, sym.color, 20)} width={20} height={20} alt="" aria-hidden data-vt-layer-symbol={sym.icon} /> : interfaceIcon(id);
+    return <img src={iconDataURL(sym.icon, sym.color, 20)} width={20} height={20} alt="" aria-hidden data-vt-layer-symbol={sym.icon} />;
   };
-  const interfaceIcon = (id: string) =>
-    id === "radiation_belts" ? <Orbit size={15} /> :
-    id === "imagery" ? <Satellite size={15} /> :
-    id === "space_junk" ? <Trash2 size={15} /> :
-    id === "terrain" ? <Mountain size={15} /> :
-    id === "seafloor" ? <Anchor size={15} /> :
-    id === "seafloor_confidence" ? <Gauge size={15} /> :
-    id === "weather" ? <CloudRain size={15} /> :
-    id === "weather_temp" ? <Thermometer size={15} /> :
-    id === "weather_wind" ? <Wind size={15} /> :
-    id === "class_airspace" ? <Cylinder size={15} /> :
-    id === "gnss_cloud" ? <Radar size={15} /> :
-    id === "rail_network" ? <TrainTrack size={15} /> :
-    id === "nightlights" ? <Moon size={15} /> :
-    id === "aerosol" ? <CloudFog size={15} /> :
-    id === "vegetation" ? <Leaf size={15} /> :
-    id === "soilmoisture" ? <Droplets size={15} /> :
-    id === "sst" ? <ThermometerSun size={15} /> :
-    id === "ocean_salinity" ? <Droplets size={15} /> :
-    id === "no2" ? <Factory size={15} /> :
-    id === "so2" ? <FlaskConical size={15} /> :
-    id === "floods" ? <Droplet size={15} /> :
-    id === "firetemp" ? <ThermometerSun size={15} /> :
-    id === "biomass" ? <TreePine size={15} /> :
-    id === "attention" ? <Eye size={15} /> :
-    id === "cot" ? <Scale size={15} /> :
-    id === "insider" || id === "earnings" ? <FileText size={15} /> :
-    id === "shortvol" ? <TrendingUp size={15} /> :
-    id === "ats_summary" ? <Landmark size={15} /> :
-    id === "midas" ? <Radar size={15} /> :
-    id === "secftd" ? <TrendingDown size={15} /> :
-    id === "fleet_utilization" ? <Plane size={15} /> :
-    id === "grid_demand" ? <Zap size={15} /> :
-    id === "grid_generation" ? <Zap size={15} /> :
-    id === "occ_volume" ? <Percent size={15} /> :
-    id === "tff" ? <Scale size={15} /> :
-    id === "treasury_auctions" ? <Tag size={15} /> :
-    id === "treasury_dts" ? <Banknote size={15} /> :
-    id === "fda_events" ? <Pill size={15} /> :
-    id === "clinical_trials" ? <FlaskConical size={15} /> :
-    id === "vehicle_complaints" ? <Car size={15} /> :
-    id === "bank_failures" ? <Building2 size={15} /> :
-    id === "contracts" ? <Handshake size={15} /> :
-    id === "graph" ? <Share2 size={15} /> : <LayersIcon size={15} />;
 
   const statusFor = (l: LayerMeta): { dot: string; text: string; note?: string } => {
     const rt = runtime[l.id];
@@ -18846,8 +18819,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   };
 
   // shared by every named PANEL_GROUPS entry AND the unknown-group catch-all
-  // below — GROUP_ROW_CAP progressive disclosure lives here once, not
-  // duplicated per call site.
+  // below. An open group lists every one of its layers, always (Mike,
+  // 2026-12-29); rows out of sight cost nothing to lay out or paint
+  // (.vt-layer-row's content-visibility in index.css).
   // ── ALL POWER GRIDS master switch (human request 2026-07-31): one motion
   // shows everything mapped so far — the continental OSM masters (US,
   // Canada, South America, Europe, Asia; lib/gridMaster.ts's GRID_MASTER_IDS
@@ -18992,7 +18966,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
 
   // `lead`: an optional control row pinned above the member rows (inside the
   // drop-down, shown only when it is open, never counted against
-  // GROUP_ROW_CAP). The header, the count and the collapse rule are the same
+  // every row listed). The header, the count and the collapse rule are the same
   // for every group.
   // the panel's single on/off rule, shared by the count line, On now and the groups
   const isLayerOn = (l: LayerMeta) => !!enabled[l.id] && toggleable(l);
@@ -19218,8 +19192,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const ordered = collapseFamilies(PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id)), regionFams);
     const onNow = layersOnNow(ordered, isEntryOn);
     const total = ordered.filter((e) => isFamilyEntry(e) || toggleable(e)).length;
-    const showAll = onNow.length <= GROUP_ROW_CAP || !!groupShowAll._onnow;
-    const shown = showAll ? onNow : onNow.slice(0, GROUP_ROW_CAP);
     // everything listed but the satellite picture, which is the map itself
     const offIds = onNow.flatMap((e) => (isFamilyEntry(e) ? onIds(enabled, e.family) : e.id === "imagery" ? [] : [e.id]));
     return (
@@ -19240,13 +19212,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           {onNow.length === 0 && (
             <div className="vt-layer-desc" role="note">Nothing is on. Turn a layer on below and it is listed here.</div>
           )}
-          {shown.map((l) => (isFamilyEntry(l) ? renderFamilyRow(l.family, "onnow") : renderLayerRow(l)))}
-          {!showAll && (
-            <button className="vt-layer-showmore"
-                    onClick={() => setGroupShowAll((s) => ({ ...s, _onnow: true }))}>
-              + {onNow.length - GROUP_ROW_CAP} more — show all
-            </button>
-          )}
+          {onNow.map((l) => (isFamilyEntry(l) ? renderFamilyRow(l.family, "onnow") : renderLayerRow(l)))}
         </section>
       </>
     );
@@ -19268,7 +19234,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             <i style={{ background: n ? "var(--accent-green)" : "var(--text-tertiary)" }} />
             {n ? `${n} of ${ids.length} sources on` : "off"}
           </span>
-          {window.innerWidth >= 768 && <button type="button" className="vt-layer-showmore" data-vt-open-wall onClick={openWallWindow}>Open camera wall</button>}
+          {window.innerWidth >= 768 && <button type="button" className="vt-layer-openwall" data-vt-open-wall onClick={openWallWindow}>Open camera wall</button>}
         </span>
         <button
           role="switch"
@@ -19283,6 +19249,13 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     );
   };
 
+  // a group's own rows are the layers that are off: kept while nothing they show changed (lib/rowKeep.ts)
+  const renderOffRow = (l: LayerMeta) => {
+    const on = !!enabled[l.id] && toggleable(l);
+    if (on || l.id === "daynight") return renderLayerRow(l);
+    return offRowsRef.current.row(l.id, [l, runtime[l.id], statusAtRef.current[l.id], !!descOpen[l.id]], () => renderLayerRow(l));
+  };
+
   const renderPanelGroup = (id: string, label: string, members: LayerMeta[], lead?: React.ReactNode) => {
     if (members.length === 0) return null;
     const onCount = members.filter(isLayerOn).length;
@@ -19294,12 +19267,14 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     // returns here when turned off (lib/layersOnNow.ts); the count still
     // counts the whole group
     const rows = groupRowsOff(members, isLayerOn);
-    const showAll = rows.length <= GROUP_ROW_CAP || !!groupShowAll[id];
-    const shown = showAll ? rows : rows.slice(0, GROUP_ROW_CAP);
     return (
       <div key={id} className="vt-layer-group">
         <button className="vt-layer-group-head" aria-expanded={!isCollapsed}
-                onClick={() => setGroupCollapsed((s) => ({ ...s, [id]: !s[id] }))}>
+                onClick={(e) => {
+                  const group = e.currentTarget.parentElement;
+                  flushSync(() => setGroupCollapsed((s) => ({ ...s, [id]: !isCollapsed })));
+                  if (!isCollapsed && group) returnToHead(group, group.closest(".vt-layer-panel"));
+                }}>
           <span className={`vt-layer-group-chev${isCollapsed ? " closed" : ""}`}><ChevronDown size={14} aria-hidden /></span>
           <span>{label}</span>
           <span className="vt-layer-group-count">{onCount}/{members.length} on</span>
@@ -19307,15 +19282,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         {!isCollapsed && (
           <>
             {lead}
-            {shown.map((l) => renderLayerRow(l))}
+            {rows.map(renderOffRow)}
             {rows.length === 0 && (
               <div className="vt-layer-desc" role="note" data-vt-group-all-on>all {members.length} on — listed under On now</div>
-            )}
-            {!showAll && (
-              <button className="vt-layer-showmore"
-                      onClick={() => setGroupShowAll((s) => ({ ...s, [id]: true }))}>
-                + {rows.length - GROUP_ROW_CAP} more — show all
-              </button>
             )}
           </>
         )}
@@ -19976,7 +19945,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                         onChange={(e) => setCelestialScale({ s: sizeSliderToMult(Number(e.target.value)) })}
                       />
                     </label>
-                    <span style={{ display: "inline-flex", gap: 6 }}>
+                    <span style={{ display: "inline-flex", gap: 6, flexWrap: "wrap" }}>
                       <button
                         className={`vt-preset-pill${isTrueScale(celScale) ? " vt-preset-pill-on" : ""}`}
                         aria-pressed={isTrueScale(celScale)}

@@ -474,6 +474,21 @@ export const JOB_REGISTRY: readonly JobSpec[] = [
     disabledReason: "SKY_NIGHT not set to 1",
   },
   {
+    // smallStockStudy.ts bootSmallStockStudy (2026-12-29): 10-min tick, starts
+    // inside 00:30-03:15 ET, 40-min kill. The pre-registered small-stock
+    // direction study runs once (small_stock_direction.py); after that, and on a
+    // night nothing could start, one "skipped" beat that says why.
+    id: "small_stock_study_nightly", label: "Small-stock direction study, pre-registered 2026-12-29 (one run, nights 00:30-03:15 ET)",
+    source: "server/smallStockStudy.ts", kind: "daily", tz: "America/New_York", dueMin: 30,
+    graceMs: 215 * MIN, maxRunMs: 45 * MIN, tradingDaysOnly: false,
+    enabledWhen: (env) => {
+      const raw = env.VOLTRADE_SMALL_STOCK_STUDY;
+      const v = (raw === undefined ? "1" : raw).trim().toLowerCase();
+      return v === "1" || v === "true" || v === "on" || v === "yes";
+    },
+    disabledReason: "VOLTRADE_SMALL_STOCK_STUDY off",
+  },
+  {
     // nasrRefresh.ts bootNasrRefresh (2026-12-06): 20-min tick, one run per ET
     // day inside 00:00-01:00 ET; builds the FAA NASR cycle in effect and the
     // next one (nasr_refresh_job.py). The detail names each cycle's state.

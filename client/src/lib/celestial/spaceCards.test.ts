@@ -42,6 +42,6 @@ test("a body's card: its true figures, in plain words", () => {
   for (const id of ["mercury", "venus", "mars", "jupiter", "io", "titan"]) assert.doesNotMatch(JSON.stringify(bodyCard(bodyCardInfo(id, 0)!)), /undefined|NaN/, id);
 });
 test("three views, and close up only where there is a ground to go to", () => {
-  assert.deepEqual(SPACE_VIEWS.map((v) => v.label), ["Fly to", "Inspect", "Orbit"]);
+  assert.deepEqual(SPACE_VIEWS.map((v) => v.label), ["Fly to", "Inspect", "Orbit", "Rover"]);
   assert.ok(GROUND_BODIES.has("moon") && !GROUND_BODIES.has("jupiter") && !GROUND_BODIES.has("sun"));
 });

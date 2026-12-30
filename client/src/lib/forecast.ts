@@ -193,7 +193,13 @@ export interface DailySessionRow {
   session: string; n: number; resolved: number; hits: number; hit_rate: number | null; brier: number | null;
   in_range_rate: number | null; interval_score_pct: number | null; range_skill_vs_constant: number | null;
 }
+/** The pre-registered small-stock study's result; null until its one night run. */
+export interface SmallStockResult {
+  verdict: string; why: string; generated_at: string; as_of: string; holdout_from: string; n_tests: number; predicts: number; pays: number;
+  doc: string; names_a_day: number; up_rate: { D1: number; D2: number; W5: number } | null; round_trip_cost_pct: number | null;
+}
 export interface DailyStudy {
+  small_stocks?: SmallStockResult | null;
   range: {
     doc: string; holdout: string; spy_coverage: number; spy_skill_vs_constant: number; spy_skill_vs_current: number;
     iv_names_coverage: number; iv_names_skill_vs_constant: number; names_coverage: number; names_skill_vs_constant: number;
@@ -233,6 +239,22 @@ export const fixed = (x: number | null | undefined, digits = 2): string =>
 export function signedPct(x: number | null | undefined, digits = 1): string {
   if (typeof x !== "number" || !Number.isFinite(x)) return "—";
   return `${x >= 0 ? "+" : ""}${(x * 100).toFixed(digits)}%`;
+}
+
+/** The small-stock study in one or two plain sentences; null from a server that does not know it. */
+export function smallStockNote(s: DailyStudy["small_stocks"]): string | null {
+  if (s === undefined) return null;
+  if (s === null) return "small stocks: 33 tests are written down, with their pass marks. They run once, at night, and the result will show here.";
+  const found: Record<string, string> = {
+    NOTHING_PREDICTS: "nothing told up from down better than how often such stocks rise anyway",
+    TRAITS_ONLY: "no signal told up from down; only a stock's price, size and volatility change how often it rises",
+    BOUNCE_ONLY: "the only passes come from the price bouncing between buyers and sellers, which cannot be traded",
+    PREDICTS_BUT_DOES_NOT_PAY: "something told up from down, but not by enough to pay the cost of trading",
+    PREDICTS_AND_PAYS_PROVISIONAL: "something told up from down and paid after costs; it must still hold on days after the test",
+  };
+  const up = s.up_rate ? ` They closed higher on ${pct(s.up_rate.D1, 1)} of days.` : "";
+  const cost = typeof s.round_trip_cost_pct === "number" ? ` Buying and selling one costs about ${s.round_trip_cost_pct.toFixed(1)}%.` : "";
+  return `small stocks, delisted ones included, about ${Math.round(s.names_a_day)} a day since ${s.holdout_from.slice(0, 4)}: ${found[s.verdict] ?? s.why}. ${s.predicts} of ${s.n_tests} tests beat the comparison and ${s.pays} paid after costs.${up}${cost}`;
 }
 
 export type Horizon = "daily" | "weekly";

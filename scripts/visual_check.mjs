@@ -829,7 +829,8 @@ function forecastDailyFixture() {
       return { session: s, n: rs.length, resolved: x.n, hits: x.hits, hit_rate: x.hit_rate, brier: x.brier, in_range_rate: x.in_range_rate, interval_score_pct: x.interval_score_pct, range_skill_vs_constant: x.range_skill_vs_constant }; }),
     open: cur.length,
     study: { range: { doc: "research/forecast_daily_study_2026-11-04.md", holdout: "2019-01-02 → 2026-11-02", spy_coverage: 0.7081, spy_skill_vs_constant: 0.0793, spy_skill_vs_current: 0.0604, iv_names_coverage: 0.6838, iv_names_skill_vs_constant: 0.0445, names_coverage: 0.6579, names_skill_vs_constant: 0.0386 },
-      direction: { doc: "research/forecast_direction_study_2026-11-04.md", holdout: "2019-01-02 → 2026-11-02", tests: 14, passed: 0, spy_base_rate: 0.5508, spy_brier_base_rate: 0.24767, spy_skill_vs_coinflip: 0.0093 } },
+      direction: { doc: "research/forecast_direction_study_2026-11-04.md", holdout: "2019-01-02 → 2026-11-02", tests: 14, passed: 0, spy_base_rate: 0.5508, spy_brier_base_rate: 0.24767, spy_skill_vs_coinflip: 0.0093 },
+      small_stocks: null },
     method: "Direction: P(up) = the point-in-time base rate (fixture).",
     caveats: ["Experimental model, shadow only: nothing trades on these calls."],
   };
@@ -8400,17 +8401,6 @@ async function main() {
           await btn.click().catch(() => {});
           await page.waitForTimeout(120);
         }
-        // GROUP_ROW_CAP progressive disclosure: rows past a group's cap sit
-        // behind a visible "+N more — show all" button by DESIGN — expand
-        // them all so "reachable" means what the UX means. (First crossed
-        // 2026-07-15: biomass made environmental 13 > cap 12, hiding the
-        // forest row from this check while the app was working correctly.)
-        for (let round = 0; round < 8; round++) {
-          const more = page.locator(".vt-layer-showmore").first();
-          if (!(await more.count())) break;
-          await more.click().catch(() => {});
-          await page.waitForTimeout(120);
-        }
         const layerIds = FIXTURES["/api/data/layers"].layers.map((l) => l.id);
         const selfSee = await page.evaluate((ids) => {
           const fails = [];
@@ -8421,6 +8411,11 @@ async function main() {
           if (panel.scrollHeight > panel.clientHeight + 4) {
             const oy = getComputedStyle(panel).overflowY;
             if (!/(auto|scroll)/.test(oy)) fails.push("self-see: panel overflows without internal scrolling");
+          }
+          // 2026-12-29 (owner): the X stood half off his phone and the list slid sideways
+          if (panel.scrollWidth > panel.clientWidth) {
+            const wide = [...panel.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > pr.right + 0.5).slice(0, 3).map((e) => `<${e.tagName.toLowerCase()} class='${String(e.className).slice(0, 30)}'>`);
+            fails.push(`self-see: the panel slides sideways by ${panel.scrollWidth - panel.clientWidth}px (${wide.join(", ")})`);
           }
           for (const id of ids) {
             const row = panel.querySelector(`[data-vt-layer="${id}"]`);
@@ -8675,7 +8670,7 @@ async function main() {
                 open: !!body, sideways: body ? body.scrollWidth - body.clientWidth : 0, minFont, smallText, notes,
                 grip: (() => { const g = f.querySelector(".vt-legend-float-bar"); return g ? getComputedStyle(g).display : "none"; })(),
                 field: fcs ? { bg: fcs.backgroundColor, font: parseFloat(fcs.fontSize), h: Math.round(field.getBoundingClientRect().height) } : null,
-                airH: air ? Math.round(air.getBoundingClientRect().height) : null, chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
+                airCut: air ? [...air.querySelectorAll("button")].filter((b) => { const q = b.getBoundingClientRect(), a = air.getBoundingClientRect(); return q.left < a.left - 0.5 || q.right > a.right + 0.5 || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.textContent) : [], chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
             });
             let lg = await read();
             if (!lg || !lg.open) fail("the legend is not open after the parity step");
@@ -8695,7 +8690,7 @@ async function main() {
                 if (lg.field.font < 16) fail(`the Find plane field is ${lg.field.font}px: iPhone Safari zooms the page on focus under 16px`);
               }
               if (lg.chipH != null && lg.chipH < 32) fail(`an airline chip is ${lg.chipH}px tall (32px tap floor)`);
-              if (lg.airH != null && lg.airH > 44) fail(`the airline filter wraps to ${lg.airH}px instead of one sideways-scrolling row`);
+              if (lg.airCut.length) fail(`airline names cut off or reached only by sliding sideways: ${lg.airCut.join(", ")}`); // 2026-12-29, owner: every name whole
               // a cut note opens on tap and closes on the next
               if (longNote) {
                 const note = page.locator("[data-vt-legend-float] .vt-legend-note.vt-note-long").first();
@@ -8747,21 +8742,8 @@ async function main() {
       const SWITCH_READ_MS = 1500;
       const clickSwitchVerified = async (id, wantChecked) => {
         const sw = page.locator(`[data-vt-layer="${id}"] [role="switch"]`).first();
-        // DRIVER (2026-12-16, no assertion changed): a layer that is ON is listed under "On now", which shows 12
-        // rows and a "+N more — show all" control (#2083). A row behind that control is not in the DOM; press the
-        // control, as a person would, instead of waiting 30 s on every read of a row that cannot appear (measured:
-        // about 14 minutes per layer in the cost-budget battery, which turns 20 layers on).
-        const reveal = async () => {
-          for (let r = 0; r < 8; r++) {
-            if (await page.locator(`[data-vt-layer="${id}"]`).count()) return;
-            const more = page.locator(".vt-layer-showmore").first();
-            if (!(await more.count())) return;
-            await more.click({ timeout: 2000 }).catch(() => {});
-            await page.waitForTimeout(80);
-          }
-        };
+        // every layer of an open group, and every layer that is on, has its row in the page (2026-12-29)
         for (let attempt = 0; attempt < 3; attempt++) {
-          await reveal();
           // every read of the row is BOUNDED (SWITCH_READ_MS): a row that is not in the page costs that long, never
           // Playwright's 30 s default, so a panel change that hides rows shows up as a failed toggle in seconds
           const cur = await sw.getAttribute("aria-checked", { timeout: SWITCH_READ_MS }).catch(() => null);
@@ -9325,8 +9307,8 @@ async function main() {
 
   // ── LAYER-SCALE SYNTHETIC HARNESS (BUILD ORDER 4 #2, GIP Part 4 UI
   // SCALABILITY): datamap.tsx now reads registry-native `group`/`costTier`
-  // and caps each open panel group at GROUP_ROW_CAP (12) rows behind a
-  // "show all" control, with any group not explicitly opened-by-default
+  // and lists every layer of an open group (owner, 2026-12-29: "just show
+  // all, all the time"), with any group not explicitly opened-by-default
   // starting collapsed. This battery generates 50/100/200-layer synthetic
   // registries (round-robin across a mix of real + brand-new group ids and
   // all three cost tiers) via a per-context route override — the shared
@@ -9386,19 +9368,14 @@ async function main() {
         return { rows: panel ? panel.querySelectorAll("[data-vt-layer]").length : -1,
                  totalNodes: panel ? panel.querySelectorAll("*").length : -1 };
       });
-      // expand every group (as the existing self-see battery does) and use
-      // "show all" on each capped group — the real worst case a user causes,
-      // not a hypothetical one — then re-measure.
+      // no control may hide rows: "+N more" is gone, at any registry size
+      const moreButtons = await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel button")].filter((b) => /\bmore\b.*show all/i.test(b.textContent || "")).length);
+      // expand every group (as the existing self-see battery does) — the real
+      // worst case a user causes, not a hypothetical one — then re-measure.
       for (let round = 0; round < SCALE_GROUPS.length + 2; round++) {
         const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
         if (!(await btn.count())) break;
         await btn.click().catch(() => {});
-        await page.waitForTimeout(80);
-      }
-      for (let round = 0; round < SCALE_GROUPS.length + 2; round++) {
-        const more = page.locator(".vt-layer-showmore").first();
-        if (!(await more.count())) break;
-        await more.click().catch(() => {});
         await page.waitForTimeout(80);
       }
       const expandedAllDom = await page.evaluate(() => {
@@ -9415,7 +9392,8 @@ async function main() {
       // scale, not the cost-badge (that's exercised below with the real
       // fixture's genuinely wired layers, where toggling isn't blocked).
       scaleResults.push({ n, tti, openMs, defaultRows: defaultDom.rows, defaultTotalNodes: defaultDom.totalNodes,
-                          expandedAllRows: expandedAllDom });
+                          expandedAllRows: expandedAllDom, moreButtons,
+                          openGroupRows: syntheticLayers(n).filter((l) => l.group === "base" || l.group === "live").length });
       if (n === 200) await page.screenshot({ path: path.join(OUT, "data-scale-200.png") });
       await ctx.close();
     }
@@ -9423,18 +9401,19 @@ async function main() {
     for (const r of scaleResults) {
       console.log(`  n=${r.n}: tti=${r.tti}ms panelOpen=${r.openMs}ms defaultRows=${r.defaultRows} defaultDomNodes=${r.defaultTotalNodes} expandedAllRows=${r.expandedAllRows}`);
     }
-    // BUDGET ASSERTIONS: the default-open view must stay bounded regardless
-    // of total registry size (proves collapse-by-default + GROUP_ROW_CAP
-    // actually hold the DOM down, not just today's small registry), "show
-    // all" must still reach every synthetic layer (self-see holds at scale,
+    // BUDGET ASSERTIONS: the default-open view must hold exactly the rows of
+    // the two groups that start open, every one of them (collapse-by-default
+    // holds the DOM down, and no row hides behind a control), opening every
+    // group must reach every synthetic layer (self-see holds at scale,
     // not just for the 21-layer fixture), and TTI must not regress past the
     // existing 3000ms map-page gate used elsewhere in this file.
     const scaleFailures = [];
     for (const r of scaleResults) {
       if (r.tti == null) scaleFailures.push(`scale n=${r.n}: TTI never settled`);
       else if (r.tti > 3000) scaleFailures.push(`scale n=${r.n}: TTI ${r.tti}ms > 3000ms map-page gate at synthetic scale`);
-      if (r.defaultRows > 30) scaleFailures.push(`scale n=${r.n}: default-open panel rendered ${r.defaultRows} rows > 30 budget — collapse-by-default/GROUP_ROW_CAP not holding`);
-      if (r.expandedAllRows !== r.n) scaleFailures.push(`scale n=${r.n}: "show all" only reached ${r.expandedAllRows}/${r.n} layers — self-see broken at scale`);
+      if (r.defaultRows !== r.openGroupRows) scaleFailures.push(`scale n=${r.n}: default-open panel rendered ${r.defaultRows} rows, expected the ${r.openGroupRows} of Live tracking and Base — collapse-by-default not holding, or rows hidden`);
+      if (r.moreButtons) scaleFailures.push(`scale n=${r.n}: ${r.moreButtons} "more, show all" button(s) hide rows`);
+      if (r.expandedAllRows !== r.n) scaleFailures.push(`scale n=${r.n}: every group open only reached ${r.expandedAllRows}/${r.n} layers — self-see broken at scale`);
     }
     results.push({ page: "data-scale", width: 1440, label: "layer-scale", screenshot: path.join(OUT, "data-scale-200.png"),
                    tti: null, perf: {}, failures: scaleFailures, warnings: [], info: { scaleResults } });

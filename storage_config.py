@@ -61,6 +61,10 @@ WALKFORWARD_DIR = os.path.join(DATA_DIR, "walkforward")
 # (last success, aggregate tables only) + last_run.json. Its SEC cache lives in
 # the container tmp dir, never here. Not created here.
 EVENT_STUDY_DIR = os.path.join(DATA_DIR, "event_study")
+# 2026-12-29 the pre-registered small-stock direction study on that panel
+# (small_stock_direction.py, one night run via server/smallStockStudy.ts):
+# latest.json (the result, statistics only) + last_run.json. Not created here.
+SMALL_STOCK_DIR = os.path.join(DATA_DIR, "small_stock_direction")
 
 # Weekly forecast screen (forecast.py, 2026-10-27, SHADOW): append-only JSONL
 # — the calls (+ one batch line per week) and, separately, their scores.
