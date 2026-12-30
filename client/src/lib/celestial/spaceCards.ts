@@ -18,6 +18,7 @@ export const SPACE_VIEWS: readonly { view: SpaceView; label: string; title: stri
   { view: "fly", label: "Fly to", title: "Fly there and see the whole of it" },
   { view: "inspect", label: "Inspect", title: "Go down as close as the pictures are sharp" },
   { view: "orbit", label: "Orbit", title: "Circle it slowly. Drag to stop, zoom as you like" },
+  { view: "rover", label: "Rover", title: "Go to the rover where it was parked" },
 ];
 
 /** Bodies with a ground to go down to (the ones with a published surface map); the Sun and the gas planets have none. */
