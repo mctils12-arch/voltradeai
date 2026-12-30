@@ -116,8 +116,13 @@ export class FleetMarks implements CustomLayerInterface {
     root.type = "button"; root.className = "vt-fleet-mark"; root.style.visibility = "hidden";
     root.innerHTML = `<svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true"><path d="${GLYPH}"/></svg><span class="tag"><b></b><i></i></span>`;
     root.querySelector("b")!.textContent = reg;
+    // a drag of the map that began here ends here too, since the mark moves along with it: that is no tap
+    let down = { x: 0, y: 0 };
+    root.addEventListener("pointerdown", (ev) => { down = { x: ev.clientX, y: ev.clientY }; });
+    root.addEventListener("pointermove", (ev) => ev.stopPropagation()); // the map would name what lies under it
     root.addEventListener("click", (ev) => {
       ev.stopPropagation(); // the map's own click would open what lies under it
+      if (ev.detail && Math.abs(ev.clientX - down.x) + Math.abs(ev.clientY - down.y) > 6) return; // detail 0: the keyboard
       const m = this.marks.find((x) => x.reg === reg);
       if (!m) return;
       if (root.dataset.more && (this.map?.getZoom() ?? 99) < 15) this.d.closer(m.lon, m.lat); else this.d.open(m);
