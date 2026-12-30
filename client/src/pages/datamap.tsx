@@ -285,7 +285,7 @@ import { installNameDraw } from "@/lib/nameDraw";
 import { installViewOnce } from "@/lib/viewOnce";
 import { installSettledTiles } from "@/lib/settledTiles";
 import { installDateLine } from "@/lib/dateLine";
-import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, mapWorkerCount, SOURCE_UPDATE_BUDGET_MS, type SourceUpdateBudget } from "@/lib/manyLayers";
+import { endFirstPaintPlacement, installFastTileZoom, installFastValidation, installLabelUpdateFilter, installPlacementPace, installSourceUpdateBudget, keepOneList, mapWorkerCount, SOURCE_UPDATE_BUDGET_MS, type SourceUpdateBudget } from "@/lib/manyLayers";
 import { frameCore, PRIORITY } from "@/render/frameCore";
 import { addLightningLayers, removeLightningLayers, startAgeFade, lightningDetail, lightningStatusNote, LIGHTNING_LAYER_ID, LIGHTNING_POLL_MS, LIGHTNING_ICON, AGE_BANDS as LIGHTNING_AGE_BANDS, FOV_COLOR as LIGHTNING_FOV_COLOR, type LightningResponse } from "@/lib/lightning";
 import { LayerNote } from "@/components/LayerNote";
@@ -4794,6 +4794,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const maplibregl = (await import("maplibre-gl")).default;
         if (cancelled || !mapContainer.current || mapRef.current) return;
         glRef.current = maplibregl;
+        keepOneList(maplibregl); // a renewed list isn't kept beside the first one (lib/manyLayers.ts)
         // Perceived speed: raise the tile-fetch concurrency ceiling (default 16)
         // so imagery/DEM/GIBS fill faster on pan and zoom. Global to maplibre.
         try { (maplibregl as any).setMaxParallelImageRequests?.(32); } catch {}
