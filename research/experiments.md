@@ -129504,3 +129504,16 @@ FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or sc
 NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 (owner-asked, 21:29 ET, on a call) [PRODUCT] — A layer stays where it is in the Layers list when it is turned on (client/src/lib/layersOnNow.ts, pages/datamap.tsx, index.css)
+VERSION: v1.0.2002 (the number is set when it is released).
+TERRITORY: T-CLIENT, the Layers list. No bot code, no server file, no new source.
+BACKTEST: N/A.
+ASK (owner, verbatim): "when I turn it on, it goes to the top, like any layer. Can we change that maybe and just keep it where it is ... just show everything under cameras, and then you can just click the camera thing and sort of shrink it?"
+REPLACES: his own Part 17 of 2026-12-15 ("On now", v1.0.1708), where a layer that was on moved up into a section above the groups. The downstream note there said it: "the row the user just tapped leaves under their finger".
+CHANGED: every row keeps its place in its group, on or off, and so does the power grid row. The count beside each group's name ("3/14 on") turns blue when something in the group is on. A tap on the name closes the group, as before. Where the section stood there are two buttons: "Show what's on" leaves only the layers that are on, still in their groups, until it is pressed again or the panel is closed; "Turn all off" is as it was. A layer switched off in that view keeps its row, so it can be switched back.
+HARNESS: panelorder turns a layer on and holds the rows' order and the row's height on the screen, reads the group's count, and walks the button both ways at 390, 412, 768 and 1440; regionpicker holds the power grid row to its own place; argo reads what is left on from the groups.
+FALSIFIED BY: a row that moves when it is switched; a layer that is on and missing from "Show what's on".
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+STARVED: no.

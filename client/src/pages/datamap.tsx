@@ -513,7 +513,7 @@ import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
-import { groupRowsOff, layersOnNow, panelCountLine } from "@/lib/layersOnNow";
+import { groupRows, layersOnNow, onlyOnNow, panelCountLine, type OnlyOn } from "@/lib/layersOnNow";
 import { bootPlanesView, flightAt, planesOnly, planesStore, type PlaneToOpen, type PlanesHost } from "@/lib/planesPage";
 import { activeFullCoverage, fullCoverageHeadline } from "@/lib/fullCoverageLayers";
 import { PLACES_WATER_FILE, waterLabelFilter, type PlacesWaterData } from "@/lib/placesWater";
@@ -4044,6 +4044,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // filings: true, signals: true}) but any group PANEL_GROUPS gains later
   // defaults collapsed automatically, closing the "forgot to add it to the
   // collapsed list" gap that let a big new group dump its full DOM by default.
+  // the layers panel shows only what is on (lib/layersOnNow.ts); null = everything. Closing the panel ends it
+  const [onlyOn, setOnlyOn] = useState<OnlyOn | null>(null);
+  useEffect(() => { if (!panelOpen) setOnlyOn(null); }, [panelOpen]);
   const [groupCollapsed, setGroupCollapsed] = useState<Record<string, boolean>>(() =>
     Object.fromEntries(PANEL_GROUPS.map((g) => [g.id, !OPEN_GROUPS_BY_DEFAULT.has(g.id)])));
   // REGION PICKER (2026-12-15, Mike: "~160 separate toggles … that's a little
@@ -18882,8 +18885,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // United States node now does in one tap). The switch: ON = any region on;
   // off remembers the selection and on restores it; with nothing remembered
   // it opens the picker rather than switching ~160 tile sets on by surprise.
-  // `where`: "onnow" (listed under On now while any region is on) or "home"
-  // (the family's slot among the groups, where it waits while off).
+  // `where`: "home" (the family's slot among the groups) or "found" (a result
+  // of the panel's search box).
   const openRegionPicker = (fid: string) => {
     if (window.innerWidth < REGION_PICKER_PANEL_ASIDE_W && panelOpen) { panelBeforePickerRef.current = true; setPanelOpen(false); }
     setRegionPickerFor(fid);
@@ -18893,7 +18896,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (panelBeforePickerRef.current) { panelBeforePickerRef.current = false; setPanelOpen(true); }
   };
   const familyOn = (f: RegionFamily) => onIds(enabled, f).length > 0;
-  const renderFamilyRow = (f: RegionFamily, where: "onnow" | "home") => {
+  const renderFamilyRow = (f: RegionFamily, where: "found" | "home") => {
     const n = onIds(enabled, f).length;
     const on = n > 0;
     const descKey = `family_${f.spec.id}`;
@@ -18951,30 +18954,23 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       </div>
     );
   };
-  // the family's slot among the groups: the row while it is off; a short
-  // line (and the picker button) while it is listed under On now
-  const renderFamilyHome = (f: RegionFamily) => (
-    <div key={`family-home-${f.spec.id}`} className="vt-layer-group" data-vt-family-home={f.spec.id}>
-      {familyOn(f) ? (
-        <div className="vt-region-family-home" role="note">
-          <span>{f.spec.label} — {familyStatusLine(onIds(enabled, f).length, f.regions.length)}, listed under On now</span>
-          <button type="button" className="vt-rp-open" onClick={() => openRegionPicker(f.spec.id)}>Choose regions</button>
-        </div>
-      ) : renderFamilyRow(f, "home")}
-    </div>
-  );
+  // the family's slot among the groups: its one row, on or off
+  const renderFamilyHome = (f: RegionFamily) => (onlyOn && !onlyOn.ids.has(`family_${f.spec.id}`) && !familyOn(f) ? null : (
+    <div key={`family-home-${f.spec.id}`} className="vt-layer-group" data-vt-family-home={f.spec.id}>{renderFamilyRow(f, "home")}</div>
+  ));
 
   // `lead`: an optional control row pinned above the member rows (inside the
   // drop-down, shown only when it is open, never counted against
   // every row listed). The header, the count and the collapse rule are the same
   // for every group.
-  // the panel's single on/off rule, shared by the count line, On now and the groups
+  // the panel's single on/off rule, shared by the count line, the button for what is on and the groups
   const isLayerOn = (l: LayerMeta) => !!enabled[l.id] && toggleable(l);
   // a region family counts as ONE entry: on when any of its regions is on
   const isEntryOn = (e: LayerMeta | FamilyEntry) => (isFamilyEntry(e) ? familyOn(e.family) : isLayerOn(e));
-  // ON NOW (Part 17, 2026-12-15): every active layer, in panel order, with its
-  // own toggle, right under the count line — nothing to scroll for. A region
-  // family is one row here too ("Power grid — 7 of 163 regions on").
+  // WHAT IS ON (2026-12-29, owner: "just keep it where it is"): a layer that is
+  // turned on stays in its group. Above the groups stand the count line and two
+  // buttons: show only what is on, still in its groups (lib/layersOnNow.ts), and
+  // turn all of it off. It was an "On now" section that layers moved up into.
   // MAP SETTINGS rows — what the popover behind the gear in the layers sheet's
   // header holds (shell: components/MapSettings; owner's layout 2026-12-16:
   // "Style presets, fullscreen, units, exaggeration: one settings popover
@@ -19197,23 +19193,20 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return (
       <>
         <div className="vt-layer-countline" role="status" data-testid="layers-count-line">{panelCountLine(onNow.length, total)}</div>
-        <section className="vt-layer-onnow" data-testid="layers-on-now" aria-label="Layers on now">
-          <div className="vt-layer-onnow-head">
-            <span>On now</span>
-            <span className="vt-layer-group-count">{onNow.length}</span>
-          </div>
+        <div className="vt-layer-onbar" data-vt-only={!!onlyOn || undefined} role="group" aria-label="Layers that are on" data-testid="layers-on-bar">
+          <button type="button" data-vt-only-on aria-pressed={!!onlyOn} disabled={!onlyOn && onNow.length === 0}
+                  onClick={() => setOnlyOn(onlyOn ? null : onlyOnNow(onNow.map((e) => (isFamilyEntry(e) ? `family_${e.family.spec.id}` : e.id))))}>
+            {onlyOn ? "Show all layers" : "Show what's on"}
+          </button>
           {offIds.length > 1 && (
             // owner 2026-12-25 ("it slowed to nothing"): his phone was drawing a dozen heavy layers at once
-            <button type="button" className="vt-layer-alloff" data-vt-all-off
+            <button type="button" data-vt-all-off
                     onClick={() => setEnabled((s) => ({ ...s, ...Object.fromEntries(offIds.map((id) => [id, false])) }))}>
-              Turn all off{onNow.length >= HEAVY_LAYER_COUNT ? ": many layers at once can slow the map" : ""}
+              Turn all off
             </button>
           )}
-          {onNow.length === 0 && (
-            <div className="vt-layer-desc" role="note">Nothing is on. Turn a layer on below and it is listed here.</div>
-          )}
-          {onNow.map((l) => (isFamilyEntry(l) ? renderFamilyRow(l.family, "onnow") : renderLayerRow(l)))}
-        </section>
+          {onNow.length >= HEAVY_LAYER_COUNT && <div className="vt-layer-onbar-note" role="note">Many layers at once can slow the map.</div>}
+        </div>
       </>
     );
   };
@@ -19249,7 +19242,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     );
   };
 
-  // a group's own rows are the layers that are off: kept while nothing they show changed (lib/rowKeep.ts)
+  // a group's row: one that is off is kept while nothing it shows changed (lib/rowKeep.ts)
   const renderOffRow = (l: LayerMeta) => {
     const on = !!enabled[l.id] && toggleable(l);
     if (on || l.id === "daynight") return renderLayerRow(l);
@@ -19262,30 +19255,27 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     // groups outside PANEL_GROUPS (the "_more" catch-all) have no entry in
     // groupCollapsed's initial state — default those to collapsed, same
     // rule OPEN_GROUPS_BY_DEFAULT already applies to every named group.
-    const isCollapsed = groupCollapsed[id] !== undefined ? groupCollapsed[id] : !OPEN_GROUPS_BY_DEFAULT.has(id);
-    // a layer that is on is listed in "On now" at the top of the panel and
-    // returns here when turned off (lib/layersOnNow.ts); the count still
-    // counts the whole group
-    const rows = groupRowsOff(members, isLayerOn);
+    const isCollapsed = onlyOn ? !!onlyOn.closed[id] : groupCollapsed[id] !== undefined ? groupCollapsed[id] : !OPEN_GROUPS_BY_DEFAULT.has(id);
+    // every layer keeps its place in its group, on or off
+    const rows = groupRows(members, isLayerOn, onlyOn);
+    if (rows.length === 0) return null; // only what is on, and nothing here is
     return (
       <div key={id} className="vt-layer-group">
         <button className="vt-layer-group-head" aria-expanded={!isCollapsed}
                 onClick={(e) => {
                   const group = e.currentTarget.parentElement;
-                  flushSync(() => setGroupCollapsed((s) => ({ ...s, [id]: !isCollapsed })));
+                  if (onlyOn) flushSync(() => setOnlyOn({ ...onlyOn, closed: { ...onlyOn.closed, [id]: !isCollapsed } }));
+                  else flushSync(() => setGroupCollapsed((s) => ({ ...s, [id]: !isCollapsed })));
                   if (!isCollapsed && group) returnToHead(group, group.closest(".vt-layer-panel"));
                 }}>
           <span className={`vt-layer-group-chev${isCollapsed ? " closed" : ""}`}><ChevronDown size={14} aria-hidden /></span>
           <span>{label}</span>
-          <span className="vt-layer-group-count">{onCount}/{members.length} on</span>
+          <span className="vt-layer-group-count" data-vt-some-on={onCount > 0 || undefined}>{onCount}/{members.length} on</span>
         </button>
         {!isCollapsed && (
           <>
             {lead}
             {rows.map(renderOffRow)}
-            {rows.length === 0 && (
-              <div className="vt-layer-desc" role="note" data-vt-group-all-on>all {members.length} on — listed under On now</div>
-            )}
           </>
         )}
       </div>
@@ -19298,7 +19288,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const known = new Set<string>(PANEL_GROUPS.map((g) => g.id));
     const ordered = [...PANEL_GROUPS.flatMap((g) => layers.filter((l) => groupOf(l) === g.id)), ...layers.filter((l) => !known.has(groupOf(l)))];
     return collapseFamilies(ordered, regionFams).map((l) => (isFamilyEntry(l)
-      ? { id: `family_${l.family.spec.id}`, name: l.family.spec.label, group: "", also: l.family.regions.map((x) => x.name), render: () => renderFamilyRow(l.family, "onnow") }
+      ? { id: `family_${l.family.spec.id}`, name: l.family.spec.label, group: "", also: l.family.regions.map((x) => x.name), render: () => renderFamilyRow(l.family, "found") }
       : { id: l.id, name: l.name, group: heading(groupOf(l)), render: () => renderLayerRow(l) }));
   };
 
@@ -19876,7 +19866,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
               // battery) must not show a dead control.
               const mastersLive = fam?.spec.id === "powergrid" &&
                 layers.some((l) => (GRID_MASTER_IDS as readonly string[]).includes(l.id) && l.status === "live");
-              if (mastersLive) out.push(renderAllGridsRow());
+              if (mastersLive && !onlyOn) out.push(renderAllGridsRow());
               if (fam) out.push(renderFamilyHome(fam));
               if (grp) out.push(grp);
               return out;
