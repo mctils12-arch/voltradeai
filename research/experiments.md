@@ -3,6 +3,15 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-30 (owner's stock page, looked at with real prices the evening it went live) [PRODUCT] — THE STOCK PAGE STOPS JUMPING, AND SAYS WHAT ITS RECORD LACKS (client/src/stock/{StockPage.tsx,facts.ts,facts.test.ts,stock.css}) (DRAFT, number at its turn)
+- **The jump.** Pressing a section with little in it (Options, Company) made the page shorter than the scroll, so the browser moved it: 87 to 94 px on a 1440 and a 1920 px screen. A section is now at least one screen tall. Every section pressed at 360, 412, 780, 915, 1440 and 1920 px wide, from two scroll places: the section bar moves 2 px or less.
+- **Insider filings.** The page said nobody had filed since July 2026. Our record starts there and does not hold every filing, so it now says what the record has, when it starts, and that it is not complete.
+- **A missing quarter.** For Constellation the newest quarter shown was Q2 2026, though the company reported Q3 on 2026-11-09. The page now names the quarter our record lacks, from 45 days after that quarter ended. A fourth quarter is not named, because companies report the year instead.
+- **Why the record lacks it: not known yet.** The nightly read ran and finished on 2026-12-29 with no failed frame logged in the week before. LIKELY, not shown: SEC's list for that quarter has no row for this company. A fix is a server change and comes on its own.
+- **Also:** "Dec 29" keeps its capital in "at the close, Dec 29".
+- **Test:** the quarter named, and the four cases where none is (`facts.test.ts`).
+- ROLLBACK: revert. No server file, no request added.
+
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions", then "then what about mars") [PRODUCT] — THE ROVERS AND LANDERS STAND ON MARS IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/marsCraft.ts new, moonCraft.ts, moonLanders.ts, marsGlobe.ts, globeKit.ts, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, spaceCards.ts, scripts/models/{marslanders.mjs,blend2glb.py} new, nasa.mjs, nasa.json, client/public/models/{nasa_*,mars_*}.vtm) (v1.0.1993)
 - **What stands there.** 12 craft at 12 sites. NASA's own models (NASA 3D Resources, public domain): Perseverance, Curiosity, Ingenuity, InSight, Viking 1 and 2, Spirit and Opportunity. Ours, from published sizes and mission photos: Phoenix, Pathfinder with Sojourner on it, Zhurong, Beagle 2. Sources are in MODELS.json. Inspect and Orbit go beside them.
 - **What the card says is not known.** Zhurong's and Sojourner's last places are not published, so each is shown where it landed. Pathfinder's direction is worked out by us; Spirit, Opportunity, Zhurong and Beagle 2 face some way because no source says which. Perseverance, Curiosity and Ingenuity face as NASA's own position data has them.
