@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { viewerCap, allCamerasOn, setAllCameras,
-  cameraIconFor, cameraFeatures, coneFeatures, viewCone, camerasAlongRoute, cameraLayerSpecs, cameraLayerIds, tierAt,
+  cameraIconFor, cameraFeatures, camerasAlongRoute, cameraLayerSpecs, cameraLayerIds, tierAt,
   CAMERA_TIERS, StillRefresher, STILL_MIN_REFRESH_MS, stillAge, fmtAge, fitViewer, defaultViewerSize, openViewerList,
   pinchResize, stackedOrigin, VIEWER_MIN, VIEWER_MARGIN, MAX_VIEWERS, cameraLayerId, sourceOfLayer, type Camera, type Box,
 } from "./cameras.ts";
@@ -16,6 +16,9 @@ function cam(over: Partial<Camera> = {}): Camera {
 }
 
 // ── icon rotation equals source heading; none when unknown ──
+import { CameraCones, viewCone, CONE_LEN_M } from "./cameraCones.ts";
+import { LeanShapes } from "./leanShapes.ts";
+
 test("icon rotation equals the published heading; arrow only when a heading exists", () => {
   assert.deepEqual(cameraIconFor({ heading_deg: 135 }), { icon: "vt-camera", rotate: 135, arrow: true });
   assert.deepEqual(cameraIconFor({ heading_deg: 0 }), { icon: "vt-camera", rotate: 0, arrow: true }, "due north is a real heading");
@@ -31,8 +34,9 @@ test("features carry rotation + direction flag; cones only for cameras with a he
   assert.equal(fc.features[1].properties.rot, 0);
   assert.equal(fc.features[1].properties.dir, 0);
   assert.equal(fc.features[1].properties.label, "I-80 · West");
-  const cones = coneFeatures([cam({ id: "a", heading_deg: 90 }), cam({ id: "b" })]);
-  assert.equal(cones.features.length, 1);
+  const cones = CameraCones.of([cam({ id: "a", heading_deg: 90 }), cam({ id: "b" }), cam({ id: "c", heading_deg: NaN })]);
+  assert.equal(cones.count, 1);
+  assert.equal(cameraLayerSpecs().find((l) => l.type === "fill")?.["source-layer"], "shapes", "its tiles name the part they draw (lib/leanShapes.ts)");
 });
 
 test("cameras the source marks out of service are not drawn (no dead / construction frames on the map)", () => {
@@ -271,4 +275,23 @@ test("viewers: two at most on a phone, four on a bigger screen", () => {
   assert.equal(viewerCap(412), 2);
   assert.equal(viewerCap(1440), MAX_VIEWERS);
   assert.deepEqual(openViewerList(["a", "b"], "c", viewerCap(412)), ["b", "c"]);
+});
+
+test("the cones of a tile are those a list of all cones would give, byte for byte, at its edges, in the far north and across the date line", () => {
+  const cams = [] as { lat: number; lon: number; heading_deg: number | null }[];
+  for (const [lat, lon] of [[38.5, -121.5], [70.1, 25.7], [-41.2, 174.7], [0, 0]]) for (let i = 0; i < 300; i++) cams.push({ lat: lat + Math.sin(i * 7) * 0.03, lon: lon + Math.cos(i * 5) * 0.03, heading_deg: i % 7 ? (i * 37) % 360 : null });
+  for (let i = 0; i < 60; i++) cams.push({ lat: -17 + i * 1e-4, lon: (i % 2 ? 180 : -180) + (i % 2 ? -1 : 1) * i * 2e-5, heading_deg: i * 6 });
+  const cones = CameraCones.of(cams), all = new LeanShapes(cams.filter((c) => c.heading_deg != null).map((c) => ({ props: {}, rings: [viewCone(c.lat, c.lon, c.heading_deg!)] })));
+  const tileOf = (lat: number, lon: number, z: number) => [Math.min(2 ** z - 1, Math.floor((lon / 360 + 0.5) * 2 ** z)), Math.floor((0.5 - Math.log(Math.tan(Math.PI / 4 + (lat * Math.PI) / 360)) / (2 * Math.PI)) * 2 ** z)];
+  let full = 0;
+  for (const z of [13, 14, 16, 18]) for (const c of [...cams.filter((_, i) => i % 40 === 1), cams.at(-1)!, cams.at(-2)!]) {
+    const [x, y] = tileOf(c.lat, c.lon, z);
+    for (const dx of [-1, 0, 1]) for (const dy of [-1, 0, 1]) {
+      if (x + dx < 0 || x + dx >= 2 ** z) continue;
+      const got = cones.tile(z, x + dx, y + dy);
+      assert.equal(Buffer.compare(Buffer.from(got), Buffer.from(all.tile(z, x + dx, y + dy))), 0, `${z}/${x + dx}/${y + dy}`);
+      if (got.length) full++;
+    }
+  }
+  assert.ok(full > 200, `${full} tiles with cones`);
 });

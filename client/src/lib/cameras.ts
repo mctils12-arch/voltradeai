@@ -18,6 +18,8 @@
 //     layers panel, resized within bounds, remembered per session, capped and
 //     stacked.
 
+import { SHAPES_LAYER } from "./leanShapes.ts";
+
 // ── wire types ─────────────────────────────────────────────────────────
 
 export interface CameraSensor {
@@ -134,35 +136,6 @@ export function roadLabel(c: Pick<Camera, "road">): string {
   return [r.ref, r.travel_direction].filter(Boolean).join(" · ");
 }
 
-/** Display-only wedge for the close-zoom view cone. The cone's AXIS is the
- *  published heading; its WIDTH and LENGTH are a drawing convention (no
- *  source publishes field of view) and the legend says so. */
-export const CONE_HALF_DEG = 25;
-export const CONE_LEN_M = 120;
-
-export function viewCone(lat: number, lon: number, headingDeg: number, halfDeg = CONE_HALF_DEG, lenM = CONE_LEN_M, steps = 8): number[][] {
-  const mPerDegLat = 111_320;
-  const mPerDegLon = 111_320 * Math.cos((lat * Math.PI) / 180) || 1e-9;
-  const ring: number[][] = [[lon, lat]];
-  for (let i = 0; i <= steps; i++) {
-    const a = ((headingDeg - halfDeg + (2 * halfDeg * i) / steps) * Math.PI) / 180;
-    ring.push([lon + (Math.sin(a) * lenM) / mPerDegLon, lat + (Math.cos(a) * lenM) / mPerDegLat]);
-  }
-  ring.push([lon, lat]);
-  return ring;
-}
-
-export function coneFeatures(cams: readonly Camera[]) {
-  return {
-    type: "FeatureCollection" as const,
-    features: cams.filter((c) => cameraIconFor(c).arrow).map((c) => ({
-      type: "Feature" as const,
-      geometry: { type: "Polygon" as const, coordinates: [viewCone(c.lat, c.lon, c.heading_deg!)] },
-      properties: { id: c.id },
-    })),
-  };
-}
-
 /** Every camera the source places on the same road (its own route ref),
  *  ordered along the road's main axis. The tap-a-road trace reuses this
  *  once the road layer lands; until then the viewer lists them. */
@@ -203,7 +176,7 @@ export function cameraLayerSpecs(ids: CameraLayerIds = cameraLayerIds()) {
   const live = ["case", ["==", ["get", "live"], 1], CAMERA_COLOR, CAMERA_OUT_COLOR];
   return [
     {
-      id: ids.cone, type: "fill", source: `${ids.src}-cones`, minzoom: T.detailMin - T.fade,
+      id: ids.cone, type: "fill", source: `${ids.src}-cones`, "source-layer": SHAPES_LAYER, minzoom: T.detailMin - T.fade,
       paint: { "fill-color": CAMERA_COLOR, "fill-opacity": ramp(T.detailMin - T.fade, T.detailMin, 0, 0.12) },
     },
     {

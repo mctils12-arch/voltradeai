@@ -107,7 +107,9 @@ function valueBytes(v: Value): Uint8Array {
 
 /** all that LeanShapes holds, to move it to the helper without a copy */
 export interface LeanParts { corners: Int32Array; weight: Float32Array; ringAt: Uint32Array; shapeAt: Uint32Array; size: Float64Array; box: Float64Array; tags: Uint32Array; tagAt: Uint32Array; names: Uint8Array[]; values: Value[]; count: number; closed: boolean }
-const buffersOf = (p: LeanParts): ArrayBuffer[] => [p.corners, p.weight, p.ringAt, p.shapeAt, p.size, p.box, p.tags, p.tagAt].map((a) => a.buffer as ArrayBuffer);
+/** what cuts map tiles, here or in the helper: LeanShapes, or something that makes its shapes as it goes (cameraCones.ts) */
+export interface TileCutter<P extends object = object> { tile(z: number, x: number, y: number): Uint8Array; parts(): P }
+const buffersOf = (p: object): ArrayBuffer[] => Object.values(p).filter((v) => ArrayBuffer.isView(v)).map((v: ArrayBufferView) => v.buffer as ArrayBuffer);
 
 export class LeanShapes {
   /** corners as x, y from the middle of the flat world, in FINEST steps */
@@ -289,10 +291,10 @@ function draw(geo: Bytes, pen: Pen, len: number, closed: boolean, outer: boolean
 
 interface ProtocolHost { addProtocol(name: string, load: (p: { url: string }, stop?: AbortController) => Promise<{ data: Uint8Array | ArrayBuffer }>): void }
 /** what the page and the helper (shapesWorker.ts) say to each other */
-export type ToHelper = { take: string; parts: LeanParts } | { drop: string } | { cut: string; id: number; z: number; x: number; y: number };
+export type ToHelper = { take: string; parts: object } | { drop: string } | { cut: string; id: number; z: number; x: number; y: number };
 export type FromHelper = { ready: true } | { id: number; data: ArrayBuffer };
 
-const held = new Map<string, LeanShapes | "helper">(), hosts = new WeakSet<object>(), waiting = new Map<number, (d: ArrayBuffer) => void>();
+const held = new Map<string, TileCutter | "helper">(), hosts = new WeakSet<object>(), waiting = new Map<number, (d: ArrayBuffer) => void>();
 let edition = 0, asked = 0, helper: Worker | null = null, ready = false;
 
 /** The helper cuts the tiles away from the page. Until it says it is there the page cuts them, and goes on if it never comes. */
@@ -305,7 +307,7 @@ function callHelper(start: () => Worker): void {
     waiting.delete(data.id);
   };
 }
-function handOver(name: string, s: LeanShapes): void {
+function handOver(name: string, s: TileCutter): void {
   const parts = s.parts();
   helper!.postMessage({ take: name, parts } satisfies ToHelper, buffersOf(parts));
   held.set(name, "helper");
@@ -325,7 +327,7 @@ export function serveShapes(maplibre: ProtocolHost): void {
 }
 
 /** A map source that draws these shapes (once serveShapes was called). `name` says whose they are; dropShapes(name) lets go of them. */
-export function shapesSource(name: string, shapes: LeanShapes,
+export function shapesSource(name: string, shapes: TileCutter,
   start = (): Worker => new Worker(new URL("./shapesWorker.ts", import.meta.url), { type: "module" })): { type: "vector"; tiles: string[]; minzoom: number; maxzoom: number } {
   callHelper(start);
   if (ready) handOver(name, shapes); else held.set(name, shapes);
@@ -337,11 +339,11 @@ export function dropShapes(name: string): void {
 }
 
 /** The helper's side: what it does with a message, and what it answers. */
-export function helperSide(answer: (m: FromHelper, move: ArrayBuffer[]) => void): (m: ToHelper) => void {
-  const mine = new Map<string, LeanShapes>();
+export function helperSide(answer: (m: FromHelper, move: ArrayBuffer[]) => void, from = (parts: object): TileCutter => LeanShapes.from(parts as LeanParts)): (m: ToHelper) => void {
+  const mine = new Map<string, TileCutter>();
   answer({ ready: true }, []);
   return (m) => {
-    if ("take" in m) mine.set(m.take, LeanShapes.from(m.parts));
+    if ("take" in m) mine.set(m.take, from(m.parts));
     else if ("drop" in m) mine.delete(m.drop);
     else {
       let data = new ArrayBuffer(0);
