@@ -129358,3 +129358,28 @@ STARVED: yes. Queued: what grows with the window, page and chip, counted part by
 **Holds the self-tuning of 1.0.1992 too,** because both change which tiles are looked through.
 **Rollback:** revert.
 STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
+
+## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — One page per company: the price, what to know today, its sites and its filings (client/src/stock/ new; client/src/pages/home.tsx; scripts/visual_check.mjs)
+
+**Found.** To learn about one stock today a person opens up to twelve panels, two of which can disagree about it, and the one thing other services don't have, what is happening at the company's own plants, is on the map and not on any stock.
+
+**Built.** `#/stock/<SYMBOL>`: price and chart, "What to know today" (fixed rules in client/src/stock/facts.ts, each line with its source: reactors at 0% or reduced from the NRC's daily report, NWS warnings over its sites, Form 4 buys and sales of the past month, the next report, the newest headline), four numbers, then Overview, Sites, Options, Company, Who's buying, News and filings. Only routes that exist already. No Sites tab where no site is linked, and no filler line on a quiet day.
+
+**Left out on purpose.** The rule-made call in /api/analyze ("Buy puts" and the like), ranked spreads, gamma lines and the research score: none has passed a gate. A test fails if the page reads them. Option prices are described as what traders pay for, not a forecast.
+
+**Who sees what.** Prices, options and headlines are asked for only for the owner, because the market data plan is for personal use. Other accounts see the public records: sites, reactors, warnings, filings.
+
+**Checked.** client/src/stock/facts.test.ts; the harness pages `stock` and `stockmember` at 390, 768 and 1440 px, no hard failure; a scripted run at 1440 and 360 px over every tab, range, look-up, list button, Back, the hand-over to the live map, a member's view, a source still filling, and every source failing (each loading line ends within 30 s).
+
+**Not checked.** The live site's data. The live answers behind the longer ranges. The chart asks /api/bot/bars for a start day, which that route does not read yet; until it does the page opens on today, and says that the longer ranges, the averages and three of the marks turn on with the server update.
+
+**The chart (owner, 19:30Z: "can we get a better graph more choices").** It opens as one line with volume, the full width of the page. Nine ranges from a day to everything held; area, line, candles and bars; drag, pinch, wheel, keys and buttons to move and zoom; up to three stocks or the S&P 500 beside it as percent change; 20, 50 and 200-day averages, VWAP, RSI 14 and MACD 12/26/9; marks for insider trades, results, dividends and reactor shutdowns, each with its date and source. Each choice says in a sentence what it shows, and that RSI and MACD describe past prices, since nothing in research/ supports more. The page says how far back the prices and the reactor reports really go.
+**The look (owner, 20:36Z: "Make it look more high-end looks cheap").** One accent, two soft colours for up and down (they differ in lightness too, so they hold for colour-blind readers), grey volume, no upright grid lines, plain text ranges, and four words (Compare, Style, Indicators, Marks) that each open one short list, from the bottom on a phone. The large price reads the day under the pointer, so the figures sit in one place. The four boxes of numbers became plain rows. The site-wide scan-line texture is off on this page, because it showed as stripes in the chart's shade.
+**Phones.** Looked at once more at 360 by 780 and 412 by 915, upright and sideways. Held sideways, the chart was taller than the screen and the lists hid it; now the whole chart and its ranges fit, and a list stands at the left, clear of the newest prices.
+**Own drawing, no package.** lightweight-charts 5.4.0 (Apache-2.0, about 62 KB gzipped) was the other candidate; its notice asks for a credit and a link to TradingView on the page. The bot page's chart already had the scales and the zoom, so this one reuses them: 14 KB gzipped, loaded only where prices show.
+**Checked.** chart/series.test.ts (RSI against Wilder's own worked series), and a scripted run at 1440 and 360 wide with mouse, keys and touch: every range and option, drag, pinch, hold and slide, a tap on a mark, a symbol with no prices, today's server, no bars, every source failing.
+
+**Known gaps.** Only companies in datacore/entity_map.json have sites. The registry still gives FirstEnergy three plants it no longer has; the page leaves them out until the map is corrected.
+
+**Rollback:** revert. The older trading panels are unchanged.
+STARVED: no.
