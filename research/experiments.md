@@ -129454,5 +129454,6 @@ STARVED: no. Queued: the list of all layers by cost; the GPS cloud's 2.6 ms of c
 **Time a frame (bench, all 302 layers, live 1990 against this, ms while the map moves):** 1280x551 11.7 and 12.0, 2560x1440 22.1 and 21.3, 384x824 8.5 and 9.4; a fast zoom 33.7 and 33.7 (four runs of 246 frames), 82 and 86, 26 and 30: the same within what two runs of one build differ. Choosing what is in view takes 0.29 ms of a zoom frame (0.03 before), for about 98 percent fewer corners on the chip over a city. Switching the layer on: about 260 ms of page work before, 204 after.
 **A lost graphics context:** the outlines are back by themselves as before (their source asks the helper), the columns by the layer keeper.
 **Built on** the draft that draws only what is in view (v1.0.2019), which it holds.
+**With v1.0.1994** (transition areas from zoom 6, their sheets in a mesh of their own): kept as it is; both meshes let go of their triangles. The eight views were compared again against 1994, 1280x551 and 384x824: the same shapes, the same taps.
 **Rollback:** revert.
 STARVED: no. Queued: who still reads the page's copies of cameras, sea cables and ships.
