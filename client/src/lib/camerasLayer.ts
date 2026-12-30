@@ -6,10 +6,12 @@
 
 import { useEffect, useState } from "react";
 import {
-  type Camera, type CameraSource, cameraFeatures, coneFeatures, cameraLayerIds, cameraLayerSpecs, cameraLayerId,
+  type Camera, type CameraSource, cameraFeatures, cameraLayerIds, cameraLayerSpecs, cameraLayerId,
   CAMERA_TIERS, rememberCameras, closeAllCameraViewers,
 } from "./cameras";
 import { pickCamera } from "./cameraWall";
+import { CameraCones } from "./cameraCones";
+import { dropShapes, shapesSource } from "./leanShapes";
 import { attachLayerInteractions } from "./mapInteractions";
 import { pollWhenVisible } from "./tabResume";
 
@@ -35,14 +37,15 @@ interface CamMap {
   easeTo?(o: { center: [number, number]; zoom: number }): void;
 }
 
-const IDS = cameraLayerIds();
+const IDS = cameraLayerIds(), CONES = `${IDS.src}-cones`;
 
 export function disposeCameraLayers(map: CamMap | null | undefined): void {
   if (!map) return;
   try {
     for (const l of cameraLayerSpecs(IDS).slice().reverse()) if (map.getLayer(l.id)) map.removeLayer(l.id);
     if (map.getSource(IDS.src)) map.removeSource(IDS.src);
-    if (map.getSource(`${IDS.src}-cones`)) map.removeSource(`${IDS.src}-cones`);
+    if (map.getSource(CONES)) map.removeSource(CONES);
+    dropShapes(CONES);
   } catch (e) {
     console.warn("[cameras] teardown failed", e);
   }
@@ -92,16 +95,16 @@ export function useCamerasLayer(
         rememberCameras(cams);
         setSources(d.sources || []);
         const fc = cameraFeatures(cams);
-        const cones = coneFeatures(cams);
+        const cones = shapesSource(CONES, CameraCones.of(cams));
         const src = map.getSource(IDS.src) as { setData(d: unknown): void } | undefined;
         if (src) {
           src.setData(fc);
-          (map.getSource(`${IDS.src}-cones`) as { setData(d: unknown): void } | undefined)?.setData(cones);
+          (map.getSource(CONES) as { setTiles(t: string[]): void } | undefined)?.setTiles(cones.tiles);
         } else {
           map.addSource(IDS.src, {
             type: "geojson", data: fc, cluster: true, clusterMaxZoom: CAMERA_TIERS.clusterMaxZoom, clusterRadius: 48,
           });
-          map.addSource(`${IDS.src}-cones`, { type: "geojson", data: cones });
+          map.addSource(CONES, cones);
           for (const spec of cameraLayerSpecs(IDS)) map.addLayer(spec);
         }
         if (!attached) {

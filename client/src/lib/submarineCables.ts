@@ -28,6 +28,8 @@ import { notPublishedRow } from "./cardText.ts";
 import { fmtKm, type UnitSystem, getUnits, KM_PER_MI, KM_PER_NM, splitUnit } from "./units.ts";
 import { faultsForCable, faultFactRows, removeFaultLayer, type ReportedFault } from "./cableFaults.ts";
 import { densifyFeatureCollection, type DensifyStats } from "../../../shared/geodesic.ts";
+import { fixedSource } from "./leanPoints.ts";
+import { dropShapes, SHAPES_LAYER } from "./leanShapes.ts";
 import { CABLE_LINE_STYLE, lineWidthExpression } from "./lineHierarchy.ts";
 import { SERVICE_COLOR, SERVICE_ORDER, type LineColorMode, type ServiceState } from "./serviceState.ts";
 
@@ -722,17 +724,17 @@ export function cableLayerDefs(): Record<keyof typeof CABLE_LAYER_IDS, Record<st
   const width = lineWidthExpression(CABLE_LINE_STYLE);
   return {
     active: {
-      id: CABLE_LAYER_IDS.active, type: "line", source: CABLE_SOURCE_ID,
+      id: CABLE_LAYER_IDS.active, type: "line", source: CABLE_SOURCE_ID, "source-layer": SHAPES_LAYER,
       filter: ["!", ["has", "st"]],
       paint: { "line-color": color, "line-opacity": 0.85, "line-width": width },
     },
     disused: {
-      id: CABLE_LAYER_IDS.disused, type: "line", source: CABLE_SOURCE_ID,
+      id: CABLE_LAYER_IDS.disused, type: "line", source: CABLE_SOURCE_ID, "source-layer": SHAPES_LAYER,
       filter: ["==", ["get", "st"], "disused"],
       paint: { "line-color": color, "line-opacity": 0.6, "line-width": 1, "line-dasharray": CABLE_STATUS_DASH.disused },
     },
     planned: {
-      id: CABLE_LAYER_IDS.planned, type: "line", source: CABLE_SOURCE_ID,
+      id: CABLE_LAYER_IDS.planned, type: "line", source: CABLE_SOURCE_ID, "source-layer": SHAPES_LAYER,
       filter: ["==", ["get", "st"], "planned"],
       paint: { "line-color": color, "line-opacity": 0.8, "line-width": 1.4, "line-dasharray": CABLE_STATUS_DASH.planned },
     },
@@ -760,9 +762,13 @@ export function cableEndLayerDef(): Record<string, unknown> {
   };
 }
 
+/** The lines of one file as a map source: held once, in a helper, and cut into map tiles there (leanShapes.ts). */
+const cableLines = (id: string, data: unknown, attribution: string) =>
+  ({ ...fixedSource(id, data), attribution });
+
 export function addCableLayers(map: CableMap, data: unknown, beforeId?: string): void {
   if (!map.getSource(CABLE_SOURCE_ID)) {
-    map.addSource(CABLE_SOURCE_ID, { type: "geojson", data, attribution: CABLE_ATTRIBUTION });
+    map.addSource(CABLE_SOURCE_ID, cableLines(CABLE_SOURCE_ID, data, CABLE_ATTRIBUTION));
   }
   const defs = cableLayerDefs();
   for (const k of ["active", "disused", "planned"] as const) {
@@ -777,14 +783,14 @@ export function addCableLayers(map: CableMap, data: unknown, beforeId?: string):
 /** The dashed approximate-path layer (its own source: submarine_cables_approx.json). */
 export function cableApproxLayerDef(): Record<string, unknown> {
   return {
-    id: CABLE_APPROX_LAYER_ID, type: "line", source: CABLE_APPROX_SOURCE_ID,
+    id: CABLE_APPROX_LAYER_ID, type: "line", source: CABLE_APPROX_SOURCE_ID, "source-layer": SHAPES_LAYER,
     paint: { "line-color": cableColorExpression(), "line-opacity": 0.7, "line-width": 1.2, "line-dasharray": CABLE_APPROX_DASH },
   };
 }
 
 export function addCableApproxLayer(map: CableMap, data: unknown, beforeId?: string): void {
   if (!map.getSource(CABLE_APPROX_SOURCE_ID)) {
-    map.addSource(CABLE_APPROX_SOURCE_ID, { type: "geojson", data, attribution: CABLE_APPROX_ATTRIBUTION });
+    map.addSource(CABLE_APPROX_SOURCE_ID, cableLines(CABLE_APPROX_SOURCE_ID, data, CABLE_APPROX_ATTRIBUTION));
   }
   if (!map.getLayer(CABLE_APPROX_LAYER_ID)) map.addLayer(cableApproxLayerDef(), beforeId);
 }
@@ -798,15 +804,15 @@ export function cableExtraLayerDefs(): Record<keyof typeof CABLE_EXTRA_LAYER_IDS
   const width = lineWidthExpression(CABLE_LINE_STYLE);
   const emod = ["==", ["get", "source"], "emodnet"];
   return {
-    route: { id: CABLE_EXTRA_LAYER_IDS.route, type: "line", source: CABLE_EXTRA_SOURCE_ID,
+    route: { id: CABLE_EXTRA_LAYER_IDS.route, type: "line", source: CABLE_EXTRA_SOURCE_ID, "source-layer": SHAPES_LAYER,
       filter: ["all", emod, ["!", ["has", "st"]]], paint: { "line-color": color, "line-opacity": 0.85, "line-width": width } },
-    routeDisused: { id: CABLE_EXTRA_LAYER_IDS.routeDisused, type: "line", source: CABLE_EXTRA_SOURCE_ID,
+    routeDisused: { id: CABLE_EXTRA_LAYER_IDS.routeDisused, type: "line", source: CABLE_EXTRA_SOURCE_ID, "source-layer": SHAPES_LAYER,
       filter: ["all", emod, ["==", ["get", "st"], "disused"]],
       paint: { "line-color": color, "line-opacity": 0.6, "line-width": 1, "line-dasharray": CABLE_STATUS_DASH.disused } },
-    routePlanned: { id: CABLE_EXTRA_LAYER_IDS.routePlanned, type: "line", source: CABLE_EXTRA_SOURCE_ID,
+    routePlanned: { id: CABLE_EXTRA_LAYER_IDS.routePlanned, type: "line", source: CABLE_EXTRA_SOURCE_ID, "source-layer": SHAPES_LAYER,
       filter: ["all", emod, ["==", ["get", "st"], "planned"]],
       paint: { "line-color": color, "line-opacity": 0.8, "line-width": 1.4, "line-dasharray": CABLE_STATUS_DASH.planned } },
-    schematic: { id: CABLE_EXTRA_LAYER_IDS.schematic, type: "line", source: CABLE_EXTRA_SOURCE_ID,
+    schematic: { id: CABLE_EXTRA_LAYER_IDS.schematic, type: "line", source: CABLE_EXTRA_SOURCE_ID, "source-layer": SHAPES_LAYER,
       filter: ["==", ["get", "source"], "telegeography"],
       paint: { "line-color": color, "line-opacity": CABLE_SCHEMATIC_OPACITY, "line-width": 1, "line-dasharray": CABLE_SCHEMATIC_DASH } },
   };
@@ -817,7 +823,7 @@ export function cableExtraLayerDefs(): Record<keyof typeof CABLE_EXTRA_LAYER_IDS
 export function cableLandingLayerDef(): Record<string, unknown> {
   return {
     // from zoom 3 and small until zoomed in: 1,400 stations would otherwise blanket every coast at world scale
-    id: CABLE_LANDING_LAYER_ID, type: "symbol", source: CABLE_LANDING_SOURCE_ID, minzoom: 3,
+    id: CABLE_LANDING_LAYER_ID, type: "symbol", source: CABLE_LANDING_SOURCE_ID, "source-layer": SHAPES_LAYER, minzoom: 3,
     layout: {
       "icon-image": CABLE_LANDING_ICON,
       "icon-size": ["interpolate", ["linear"], ["zoom"], 3, 0.18, 6, 0.34, 10, 0.55],
@@ -832,12 +838,12 @@ export function cableLandingLayerDef(): Record<string, unknown> {
 /** Adds the extra lines (capped) and the landing stations. */
 export function addCableExtraLayers(map: CableMap, extra: CableExtraDoc, beforeId?: string): void {
   const data = { type: "FeatureCollection", features: (extra.features || []).slice(0, CABLE_EXTRA_MAX_FEATURES) };
-  if (!map.getSource(CABLE_EXTRA_SOURCE_ID)) map.addSource(CABLE_EXTRA_SOURCE_ID, { type: "geojson", data, attribution: CABLE_EXTRA_ATTRIBUTION });
+  if (!map.getSource(CABLE_EXTRA_SOURCE_ID)) map.addSource(CABLE_EXTRA_SOURCE_ID, cableLines(CABLE_EXTRA_SOURCE_ID, data, CABLE_EXTRA_ATTRIBUTION));
   const defs = cableExtraLayerDefs();
   for (const k of ["schematic", "route", "routeDisused", "routePlanned"] as const) {
     if (!map.getLayer(defs[k].id as string)) map.addLayer(defs[k], beforeId);
   }
-  if (!map.getSource(CABLE_LANDING_SOURCE_ID)) map.addSource(CABLE_LANDING_SOURCE_ID, { type: "geojson", data: cableLandingPoints(extra) });
+  if (!map.getSource(CABLE_LANDING_SOURCE_ID)) map.addSource(CABLE_LANDING_SOURCE_ID, fixedSource(CABLE_LANDING_SOURCE_ID, cableLandingPoints(extra)));
   if (!map.getLayer(CABLE_LANDING_LAYER_ID)) map.addLayer(cableLandingLayerDef());
 }
 
@@ -855,6 +861,7 @@ export function removeCableLayers(map: CableMap): boolean {
     removeFaultLayer(map); // the reported-fault markers belong to this layer (lib/cableFaults.ts)
     if (map.getSource(CABLE_END_SOURCE_ID)) map.removeSource(CABLE_END_SOURCE_ID);
     if (map.getSource(CABLE_SOURCE_ID)) map.removeSource(CABLE_SOURCE_ID);
+    for (const id of [CABLE_SOURCE_ID, CABLE_EXTRA_SOURCE_ID, CABLE_APPROX_SOURCE_ID, CABLE_LANDING_SOURCE_ID]) dropShapes(id);
     return true;
   } catch {
     return false;

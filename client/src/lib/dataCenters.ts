@@ -14,6 +14,8 @@
 
 import { zoomedInOnly } from "./farPoints.ts";
 import { fmtKm, fmtMeters, fmtSquareMeters, getUnits, type UnitSystem } from "./units.ts";
+import { fixedSource } from "./leanPoints.ts";
+import { dropShapes, SHAPES_LAYER } from "./leanShapes.ts";
 
 export type DcOperatorClass = "named" | "unnamed";
 export const DC_OPERATOR_ORDER: readonly DcOperatorClass[] = ["named", "unnamed"];
@@ -74,7 +76,7 @@ export function dcColorExpression(): unknown[] {
  *  a cluster of points rather than a smear); from z5 every facility draws. */
 export function dcLayerDef(): Record<string, unknown> {
   return {
-    id: DATA_CENTER_LAYER_ID, type: "symbol", source: DATA_CENTER_SOURCE_ID,
+    id: DATA_CENTER_LAYER_ID, type: "symbol", source: DATA_CENTER_SOURCE_ID, "source-layer": SHAPES_LAYER,
     layout: {
       "icon-image": DC_ICON,
       "icon-size": ["interpolate", ["linear"], ["zoom"], 1, 0.26, 6, 0.42, 12, 0.62],
@@ -91,7 +93,7 @@ export interface DcMap {
 }
 
 export function addDataCenterLayer(map: DcMap, doc: DcDoc): void {
-  if (!map.getSource(DATA_CENTER_SOURCE_ID)) map.addSource(DATA_CENTER_SOURCE_ID, { type: "geojson", data: dcFeatures(doc), attribution: DATA_CENTER_ATTRIBUTION });
+  if (!map.getSource(DATA_CENTER_SOURCE_ID)) map.addSource(DATA_CENTER_SOURCE_ID, { ...fixedSource(DATA_CENTER_SOURCE_ID, dcFeatures(doc)), attribution: DATA_CENTER_ATTRIBUTION });
   if (!map.getLayer(DATA_CENTER_LAYER_ID)) map.addLayer(zoomedInOnly(dcLayerDef()));
 }
 
@@ -100,6 +102,7 @@ export function removeDataCenterLayer(map: DcMap): boolean {
   try {
     if (map.getLayer(DATA_CENTER_LAYER_ID)) map.removeLayer(DATA_CENTER_LAYER_ID);
     if (map.getSource(DATA_CENTER_SOURCE_ID)) map.removeSource(DATA_CENTER_SOURCE_ID);
+    dropShapes(DATA_CENTER_SOURCE_ID);
     return true;
   } catch {
     return false;

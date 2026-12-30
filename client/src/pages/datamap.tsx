@@ -20,8 +20,10 @@ import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
 import { versioned } from "@/lib/fileVersions";
+import { fixedSource } from "@/lib/leanPoints";
+import { dropShapes, LeanShapes, serveShapes, SHAPES_LAYER, shapesSource } from "@/lib/leanShapes";
 import { DeviceStoreRow } from "@/components/DeviceStoreRow";
-import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, SHEET_COLOR, SHEET_KIND_ORDER, SHEET_LABEL, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
+import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, SHEET_COLOR, SHEET_KIND_ORDER, SHEET_LABEL, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, dropCorners, outlineShapes, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
 import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
@@ -4803,6 +4805,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         // tiles of every layer; must be set before the map is created.
         maplibregl.setWorkerCount?.(mapWorkerCount(navigator.hardwareConcurrency,
           (navigator as { deviceMemory?: number }).deviceMemory, maplibregl.getWorkerCount?.() ?? 1));
+        serveShapes(maplibregl); // the tiles of the airspace outlines and the sea cables (lib/leanShapes)
         // pmtiles:// protocol (single static file on our origin, range
         // requests — powers the OSM grid layer; registration is idempotent)
         try {
@@ -10695,6 +10698,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         if (map.getLayer("tz-borders")) map.removeLayer("tz-borders");
         if (map.getLayer("tz-dateline")) map.removeLayer("tz-dateline");
         if (map.getSource("tz-lines")) map.removeSource("tz-lines");
+        dropShapes("tz-lines");
       } catch {}
       setStatus("timezones", "off");
       return;
@@ -10707,12 +10711,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const d = await r.json();
         if (signal.aborted) return;
         if (!map.getSource("tz-lines")) {
-          map.addSource("tz-lines", { type: "geojson", data: d as any } as any);
+          map.addSource("tz-lines", fixedSource("tz-lines", d));
         }
         const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
         if (!map.getLayer("tz-borders")) {
           map.addLayer({
-            id: "tz-borders", type: "line", source: "tz-lines",
+            id: "tz-borders", type: "line", source: "tz-lines", "source-layer": SHAPES_LAYER,
             filter: ["==", ["get", "kind"], "border"],
             paint: {
               "line-color": "rgba(167,139,250,0.6)",
@@ -10722,7 +10726,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         }
         if (!map.getLayer("tz-dateline")) {
           map.addLayer({
-            id: "tz-dateline", type: "line", source: "tz-lines",
+            id: "tz-dateline", type: "line", source: "tz-lines", "source-layer": SHAPES_LAYER,
             filter: ["==", ["get", "kind"], "dateline"],
             paint: {
               "line-color": "rgba(251,178,76,0.7)",
@@ -11283,6 +11287,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         stampCableService(xc, osmDoc);
         addCableLayers(map, d, firstMarker?.id);
         if (xc) addCableExtraLayers(map, xc, firstMarker?.id);
+        const extraLines = x?.features?.length || 0;
+        if (x) x.features = []; // drawn: what stays of the file is its tables, for the cards and the tap-to-trace
         applyCableColorMode(map, lineColorByRef.current.submarine_cables);
         // cables our OSM source lacks, drawn as approximate dashed paths (their own file; the layer works without it)
         const ra = await fetch(versioned("/cables/submarine_cables_approx.json"), { signal }).catch(() => null);
@@ -11300,7 +11306,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         if (faults) addFaultLayer(map, faults);
         const doc: CableDoc = { systems: d?.systems, groups: d?.groups, wikidata: { ...(a?.wikidata || {}), ...(d?.wikidata || {}) }, country_iso: d?.country_iso, faults: faults?.faults, extra: x || undefined, updates };
         // a section-end symbol carries only its way id: the card reads that way's own properties
-        const byId = new Map<number, Record<string, unknown>>((d?.features || []).map((f: { properties: Record<string, unknown> }) => [Number(f.properties.id), f.properties]));
+        const ends = new Set(((d as { open_ends?: unknown[][] } | null)?.open_ends || []).map((r) => Number(r?.[2])));
+        const byId = new Map<number, Record<string, unknown>>((d?.features || []).filter((f: { properties: Record<string, unknown> }) => ends.has(Number(f.properties.id))).map((f: { properties: Record<string, unknown> }) => [Number(f.properties.id), f.properties]));
         cableDetach.push(attachLayerInteractions(map, [...Object.values(CABLE_LAYER_IDS), ...(a ? [CABLE_APPROX_LAYER_ID] : []), ...(x ? [...Object.values(CABLE_EXTRA_LAYER_IDS), CABLE_LANDING_LAYER_ID] : []), ...(faults ? [FAULT_LAYER_ID] : []), CABLE_END_LAYER_ID], (e: any) => {
           const f = e.features?.[0]; if (!f) return;
           if (f.layer?.id === FAULT_LAYER_ID) { const fc = faultDetail(f.properties.fid, faults); if (fc) setDetail({ kind: "cable", ...fc }); return; }
@@ -11308,7 +11315,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           const props = f.layer?.id === CABLE_END_LAYER_ID ? byId.get(Number(f.properties.id)) : f.properties;
           if (props) setDetail({ kind: "cable", ...cableDetail(props as CableProps, doc) });
         }));
-        setStatus("submarine_cables", "active", (d?.features?.length || 0) + (a?.features?.length || 0) + (x?.features?.length || 0), withDatasetAge(cableStatusNote({ ...d, approximate_cables: a?.features?.length }) + cableExtraStatusNote(x) + CABLE_GC_NOTE + faultStatusNote(faults), "submarine_cables"));
+        setStatus("submarine_cables", "active", (d?.features?.length || 0) + (a?.features?.length || 0) + extraLines, withDatasetAge(cableStatusNote({ ...d, approximate_cables: a?.features?.length }) + cableExtraStatusNote(x) + CABLE_GC_NOTE + faultStatusNote(faults), "submarine_cables"));
       },
       (failures) => setStatus("submarine_cables", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -14172,15 +14179,12 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const d: CaDoc = await r.json();
         if (signal.aborted || stop) return;
         doc = d;
-        const fc = outlineFeatures(d);
-        const geo = fc as unknown as GeoJSON.FeatureCollection;
-        const src = map.getSource(CLASS_AIRSPACE_SOURCE_ID) as { setData?: (d: GeoJSON.FeatureCollection) => void } | undefined;
-        if (src?.setData) src.setData(geo);
-        else {
-          map.addSource(CLASS_AIRSPACE_SOURCE_ID, { type: "geojson", data: geo });
-          for (const def of outlineLayerDefs()) map.addLayer(def as unknown as Parameters<typeof map.addLayer>[0]);
-        }
-        columnLayer.setDoc(d); // stored; the frame loop raises the columns
+        const shelves = airspaceColumnsOf(d);
+        removeClassAirspaceOutlines(map);
+        map.addSource(CLASS_AIRSPACE_SOURCE_ID, shapesSource(CLASS_AIRSPACE_SOURCE_ID, new LeanShapes(outlineShapes(d))));
+        for (const def of outlineLayerDefs()) map.addLayer(def as unknown as Parameters<typeof map.addLayer>[0]);
+        columnLayer.setDoc(d, shelves); // stored; the frame loop raises the columns
+        dropCorners(d); // the outlines and the columns have theirs (lib/leanShapes.ts)
         if (!detach.length) {
           // a shelf's top drawn at the tap point wins over a surface outline behind it: tilted, a raised
           // ceiling stands in front of the ground where some other shelf's outline (or this one's) runs
@@ -14190,7 +14194,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             if (Number.isFinite(i)) openShelf(i);
           }));
         }
-        setStatus("class_airspace", "active", d.rows?.length, withDatasetAge(classAirspaceStatusNote(d, airspaceColumnsOf(d)), "class_airspace"));
+        setStatus("class_airspace", "active", d.rows?.length, withDatasetAge(classAirspaceStatusNote(d, shelves), "class_airspace"));
       },
       (failures) => setStatus("class_airspace", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),
@@ -15381,9 +15385,10 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const d = await r.json();
         if (signal.aborted) return;
         addMineralLayer(map, d);
+        const meta = d?.meta ?? null; // the cards need this much of the file, the map has the rest
         detach.push(attachLayerInteractions(map, MINERAL_LAYER_ID, (e: { features?: Array<{ properties: MineralProps }> }) => {
           const f = e.features?.[0]; if (!f) return;
-          setDetail({ kind: "criticalmineral", ...mineralDetail(f.properties, d?.meta ?? null) });
+          setDetail({ kind: "criticalmineral", ...mineralDetail(f.properties, meta) });
         }));
         setStatus("critical_minerals", "active", d?.features?.length, withDatasetAge(mineralStatusNote(d), "critical_minerals"));
       },

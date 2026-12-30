@@ -21,6 +21,8 @@ import { notPublishedRow } from "./cardText.ts";
 import { zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, type UnitSystem } from "./units.ts";
 import { ASSET_STATUS_COLOR, ASSET_STATUS_LABEL, ASSET_STATUS_ORDER, statusIconExpression, statusIconName, type AssetStatus } from "./assetStatus.ts";
+import { fixedSource } from "./leanPoints.ts";
+import { dropShapes, SHAPES_LAYER } from "./leanShapes.ts";
 
 export type PlatformKind = "fixed" | "floating" | "subsea" | "loading" | "unstated";
 /** Status = the shared six-class decode (lib/assetStatus.ts), written by the builder as `st`. */
@@ -82,7 +84,7 @@ export function platformColorExpression(): unknown[] {
 
 export function platformLayerDef(): Record<string, unknown> {
   return {
-    id: PLATFORM_LAYER_ID, type: "symbol", source: PLATFORM_SOURCE_ID,
+    id: PLATFORM_LAYER_ID, type: "symbol", source: PLATFORM_SOURCE_ID, "source-layer": SHAPES_LAYER,
     layout: {
       "icon-image": statusIconExpression(platformIconExpression(), PLATFORM_STATUS_ORDER, "st"),   // kind silhouette + status mark
       "icon-size": ["interpolate", ["linear"], ["zoom"], 2, 0.3, 6, 0.42, 10, 0.6, 14, 0.75],
@@ -106,7 +108,7 @@ export interface PlatformMap {
 
 /** A symbol layer: lib/drapeOrder.ts keeps it above every line and fill, so no beforeId. */
 export function addPlatformLayer(map: PlatformMap, data: unknown): void {
-  if (!map.getSource(PLATFORM_SOURCE_ID)) map.addSource(PLATFORM_SOURCE_ID, { type: "geojson", data, attribution: PLATFORM_ATTRIBUTION });
+  if (!map.getSource(PLATFORM_SOURCE_ID)) map.addSource(PLATFORM_SOURCE_ID, { ...fixedSource(PLATFORM_SOURCE_ID, data), attribution: PLATFORM_ATTRIBUTION });
   if (!map.getLayer(PLATFORM_LAYER_ID)) map.addLayer(zoomedInOnly(platformLayerDef()));
 }
 
@@ -115,6 +117,7 @@ export function removePlatformLayer(map: PlatformMap): boolean {
   try {
     if (map.getLayer(PLATFORM_LAYER_ID)) map.removeLayer(PLATFORM_LAYER_ID);
     if (map.getSource(PLATFORM_SOURCE_ID)) map.removeSource(PLATFORM_SOURCE_ID);
+    dropShapes(PLATFORM_SOURCE_ID);
     return true;
   } catch {
     return false;

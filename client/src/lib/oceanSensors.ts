@@ -16,6 +16,8 @@
 import { cardTime, titleCaseName } from "./cardText.ts";
 import { AT_SEA, zoomedInOnly } from "./farPoints.ts";
 import { fmtMeters, getUnits, splitUnit, type UnitSystem } from "./units.ts";
+import { fixedSource } from "./leanPoints.ts";
+import { dropShapes, SHAPES_LAYER } from "./leanShapes.ts";
 
 export type SensorKind = "float" | "glider" | "pressure" | "hydrophone" | "observatory" | "mooring" | "sosus";
 
@@ -109,7 +111,7 @@ export function sensorColorExpression(): unknown[] {
  *  the ocean under them stays readable; the fixed stations are placed first. */
 export function sensorLayerDef(): Record<string, unknown> {
   return {
-    id: OCEAN_SENSORS_LAYER_ID, type: "symbol", source: OCEAN_SENSORS_SOURCE_ID,
+    id: OCEAN_SENSORS_LAYER_ID, type: "symbol", source: OCEAN_SENSORS_SOURCE_ID, "source-layer": SHAPES_LAYER,
     layout: {
       "icon-image": sensorIconExpression(),
       "icon-size": ["interpolate", ["linear"], ["zoom"], 4, ["match", ["get", "k"], "float", 0.4, 0.52], 6, ["match", ["get", "k"], "float", 0.52, 0.64], 10, 0.72],
@@ -133,7 +135,7 @@ export interface SensorMap {
 }
 
 export function addSensorLayer(map: SensorMap, doc: SensorDoc): void {
-  if (!map.getSource(OCEAN_SENSORS_SOURCE_ID)) map.addSource(OCEAN_SENSORS_SOURCE_ID, { type: "geojson", data: sensorFeatures(doc), attribution: OCEAN_SENSORS_ATTRIBUTION });
+  if (!map.getSource(OCEAN_SENSORS_SOURCE_ID)) map.addSource(OCEAN_SENSORS_SOURCE_ID, { ...fixedSource(OCEAN_SENSORS_SOURCE_ID, sensorFeatures(doc)), attribution: OCEAN_SENSORS_ATTRIBUTION });
   if (!map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.addLayer(zoomedInOnly(sensorLayerDef(), AT_SEA));
 }
 
@@ -142,6 +144,7 @@ export function removeSensorLayer(map: SensorMap): boolean {
   try {
     if (map.getLayer(OCEAN_SENSORS_LAYER_ID)) map.removeLayer(OCEAN_SENSORS_LAYER_ID);
     if (map.getSource(OCEAN_SENSORS_SOURCE_ID)) map.removeSource(OCEAN_SENSORS_SOURCE_ID);
+    dropShapes(OCEAN_SENSORS_SOURCE_ID);
     return true;
   } catch {
     return false;

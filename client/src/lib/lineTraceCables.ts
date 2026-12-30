@@ -10,6 +10,7 @@
 //
 // Hermetic: npx tsx --test client/src/lib/lineTrace.test.ts
 
+import { SHAPES_LAYER } from "./leanShapes.ts";
 import { TG_JOIN_WORDS, type CableExtraDoc } from "./submarineCables.ts";
 import type { TraceResolver, TraceFilterTarget } from "./lineTrace.ts";
 
@@ -40,17 +41,17 @@ export function cableTraceResolver(getExtra: () => CableExtraDoc | null | undefi
     const osmIds = idsJoinedTo(extra?.joins?.osm, j.tg);
     const groups = idsJoinedTo(extra?.joins?.group, j.tg).map(Number);
     if (present.has(CABLE_SOURCES.osm) && (osmIds.length || groups.length)) {
-      filters.push({ source: CABLE_SOURCES.osm, filter: ["any",
+      filters.push({ sourceLayer: SHAPES_LAYER, source: CABLE_SOURCES.osm, filter: ["any",
         ["in", ["to-string", ["get", "id"]], ["literal", osmIds]],
         ["in", ["to-number", ["get", "g"], -1], ["literal", groups]]] });
     }
     if (present.has(CABLE_SOURCES.extra)) {
-      filters.push({ source: CABLE_SOURCES.extra, filter: ["any", ["==", ["get", "tg"], j.tg],
+      filters.push({ sourceLayer: SHAPES_LAYER, source: CABLE_SOURCES.extra, filter: ["any", ["==", ["get", "tg"], j.tg],
         ["in", ["to-string", ["get", "id"]], ["literal", idsJoinedTo(extra?.joins?.emodnet, j.tg)]]] });
     }
     const approxIds = idsJoinedTo(extra?.joins?.approx, j.tg);
     if (present.has(CABLE_SOURCES.approx) && approxIds.length) {
-      filters.push({ source: CABLE_SOURCES.approx, filter: ["in", ["to-string", ["get", "id"]], ["literal", approxIds]] });
+      filters.push({ sourceLayer: SHAPES_LAYER, source: CABLE_SOURCES.approx, filter: ["in", ["to-string", ["get", "id"]], ["literal", approxIds]] });
     }
     if (!filters.length) return null;
     const rec = extra?.telegeography?.[j.tg];
