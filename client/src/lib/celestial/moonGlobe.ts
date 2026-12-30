@@ -21,7 +21,7 @@ import {
   RELIEF, halfToNumber, inReliefPatch, toHalf, rangeOf, samplePatchM, tileInRelief, wantedRelief,
   type MapForm, type ReliefPatch, type ReliefRange,
 } from "./moonRelief";
-import { groundOffsetM, nearestCraft, type MoonCraftSpot } from "./moonCraft.ts";
+import { craftSizeM, footing, groundOffsetM, meshStepM, nearestCraft, type MoonCraftSpot } from "./moonCraft.ts";
 import type { MoonLanders } from "./moonLanders";
 
 export const MOON_BASE = "/space/moon/";
@@ -59,6 +59,8 @@ export interface MoonGlobe {
   heightM(lonDeg: number, latDeg: number): number;
   /** how tall a lander or rover stands in the last picture, CSS px; 0 while only its symbol does. */
   standing(c: MoonCraftSpot): number;
+  /** the camera is on its way to this craft: ask for its model now. */
+  warm(c: MoonCraftSpot): void;
   /** what each source on screen asks for; `short` = the notice that has to stand on the picture itself. */
   credits(): { text: string; short?: string }[];
   stats(): MoonGlobeStats;
@@ -81,6 +83,7 @@ uniform vec2 uDepth; uniform float uRelief, uHLod;
 uniform sampler2D uHeight, uHeightG, uWac;  // the elevation of this patch, the global one
 ${FINE_UV}
 uniform float uHLodG, uFine;   // map position to uHeight's own; how far a fine patch has risen (0..1)
+uniform vec4 uFootA[2], uFootB[2];          // the ground under a craft: middle (metres from the patch's), how far it is held, where it lets go; height, its slopes, on
 uniform vec2 uUnder;                        // the ground under the eye, lon/lat
 out vec2 vD; out vec3 vN; out vec3 vPos; out float vDist; out float vExp; out float vLoc;
 void main(){
@@ -91,7 +94,12 @@ void main(){
   vec2 g=vec2((uPatch.x+dlon)*.15915494309+.5, .5-lat*.31830988618);
   float hgt=textureLod(uHeightG,g,uHLodG).r;
   if(uFine>0.) hgt=mix(hgt,textureLod(uHeight,fineUv(g),uHLod).r,uFine);
-  hgt=hgt*uRelief - aPos.z*uPatch.w;
+  hgt*=uRelief;
+  for(int i=0;i<2;i++) if(uFootB[i].w>0.){
+    vec2 d=vec2(dlon*uFootB[i].w,dlat*1737400.)-uFootA[i].xy;
+    hgt=mix(uFootB[i].x+dot(d,uFootB[i].yz),hgt,smoothstep(uFootA[i].z,uFootA[i].w,length(d)));
+  }
+  hgt-=aPos.z*uPatch.w;
   vec3 p=o+up*hgt;
   vec3 c=uCam+uAxes*p;
   gl_Position=vec4(c.x*uProj.x+c.z*uProj.z, c.y*uProj.y+c.z*uProj.w, c.z*uDepth.x+uDepth.y, c.z);
@@ -248,7 +256,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
   const shader = globeProgram(gl, {
     name: "moonGlobe", vert: VERT, frag: FRAG,
     uniforms: ["uCam", "uAxes", "uPatch", "uProj", "uDepth", "uRelief", "uHLod", "uSun", "uEye", "uEarth", "uUvA", "uUvB", "uGain", "uHas", "uMap", "uReal", "uSunlit", "uPxRad",
-      "uUnder", "uNearFar", "uHM", "uHLodG", "uFine", "uStrip", "uGrain"],
+      "uUnder", "uNearFar", "uHM", "uHLodG", "uFine", "uStrip", "uGrain", "uFootA", "uFootB"],
     // unit 7 is the one uploads bind to
     units: { uHeight: 0, uSlope: 1, uWac: 2, uColor: 3, uTone: 4, uA: 5, uB: 6, uHeightG: 8, uSlopeG: 9 },
     onReady: deps.onUpdate, onFail: () => { failures++; },
@@ -383,13 +391,14 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
   });
 
   // ── the landers and rovers ────────────────────────────────────────────────
-  let landers: MoonLanders | null = null, landersAsked = false, craftPx = 0;
+  let warmed = "", landers: MoonLanders | null = null, landersAsked = false, craftPx = 0;
   function askLanders(): void {
     if (landersAsked) return;
     landersAsked = true;
     (deps.loadLanders ?? (() => import("./moonLanders")))().then((m) => {
       if (disposed) return;
       landers = m.createMoonLanders(gl, deps.onUpdate);
+      if (warmed) landers.warm(warmed);
       deps.onUpdate();
     }).catch((err) => { console.warn("[moonGlobe] the 3D landers did not load", err); setTimeout(() => { landersAsked = false; }, 60_000); });
   }
@@ -482,6 +491,8 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     stripReach = Math.min(reach, stripReach * Math.pow(2, Math.min(100, t0 - reachAt) / 150));
     reachAt = t0;
     if (stripReach < reach * 0.999) fading = true;
+    const feet = crew ? landers!.feet() : [], footA = new Float32Array(8), footB = new Float32Array(8);
+    const held = feet.map((q) => footing(craftSizeM(q.c), meshStepM(tiles, q.c)));
     const ax = new Float32Array(9);
     const D = (a: { x: number; y: number; z: number }, b: { x: number; y: number; z: number }): number => a.x * b.x + a.y * b.y + a.z * b.z;
     const setLayer = (hit: { node: TileNode; uv: UVSubset } | null, unit: number, uvLoc: WebGLUniformLocation | null): [number, number] => {
@@ -526,6 +537,22 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
       // (its own stretch of the pattern for each site, or every lander would stand among the same dips)
       const at = beside?.c;
       gl.uniform4f(u.uGrain, g ? g.e + Math.round((at!.lon * 97) % 400) : 0, g ? g.n + Math.round((at!.lat * 97) % 400) : 0, g ? Math.cos((beside!.c.lat * Math.PI) / 180) * MOON_RADIUS_M : 0, g ? grainW : 0);
+      // THE GROUND MEETS THE FEET. The chip blends the elevation in half floats, and some (a phone's) round what comes
+      // out to those too: steps of 1.7 m, so a lander set on the exact height stood up to 0.8 m deep in the ground or
+      // over it. Under a craft the ground is therefore the very plane the craft was set on, given in full numbers.
+      footB.fill(0);
+      let n = 0;
+      feet.forEach((q, i) => {
+        const o = groundOffsetM((f.lon0 * 180) / Math.PI, (f.lat0 * 180) / Math.PI, q.c.lon, q.c.lat), cos = Math.cos((q.c.lat * Math.PI) / 180);
+        const [hold, go] = held[i], wide = f.half * MOON_RADIUS_M;
+        const e = o.e * cos / Math.max(1e-6, Math.cos(f.lat0));
+        if (n === 2 || Math.abs(e) > wide * cos + go || Math.abs(o.n) > wide + go) return;
+        footA.set([e, o.n, hold, go], n * 4);
+        footB.set([q.h / MOON_RADIUS_M, q.ge / MOON_RADIUS_M, q.gn / MOON_RADIUS_M, cos * MOON_RADIUS_M], n * 4);
+        n++;
+      });
+      gl.uniform4fv(u.uFootA, footA);
+      gl.uniform4fv(u.uFootB, footB);
       gl.uniform3f(u.uSun, D(f.e, v.sun), D(f.n, v.sun), D(f.c, v.sun));
       gl.uniform3f(u.uEye, -D(rel, f.e), -D(rel, f.n), -D(rel, f.c));
       gl.uniform3f(u.uEarth, f.e.x, f.n.x, f.c.x);     // the Earth hangs over longitude 0
@@ -568,6 +595,7 @@ export function createMoonGlobe(deps: MoonGlobeDeps): MoonGlobe {
     get ready() { return colorReady && shader.built && !disposed && !gl.isContextLost(); },
     // rises with the drawn ground, so the camera and the labels never jump when it arrives
     heightM: (lon, lat) => heightAt(lon, lat, deps.now(), true),   // the ground as drawn: beside a lander half a metre shows
+    warm(c) { warmed = c.model; if (landers) landers.warm(warmed); else askLanders(); },
     standing: (c) => landers?.standing(c) ?? 0,
     credits() {
       return [

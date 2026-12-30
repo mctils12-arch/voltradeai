@@ -305,6 +305,7 @@ import {
   LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE,
 } from "@/lib/celestial/lunarMissions";
 import { OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
+import { parkedRover } from "@/lib/celestial/moonCraft";
 import { bodyCard, surfaceSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
 import { MARS_SITES, marsSite } from "@/lib/celestial/marsMissions";
 import type { SpaceCaption, SpaceView } from "@/lib/celestial/spaceFrame";
@@ -3286,7 +3287,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         onFocusBody: (id) => { if (id) openSpaceCardRef.current("spacebody", id); },
         onFocusSite: (id) => { if (id) openSpaceCardRef.current("moonsite", id); },
         // SELECTION IS STICKY here too: a tap on nothing folds the card, its ✕ ends it
-        onEmptyTap: () => { if (detailRef.current) setDetailMin(true); },
+        // (with no card there is nothing to fold: the ground you are over brings its own back)
+        onEmptyTap: (ground) => { if (detailRef.current) setDetailMin(true); else if (ground) openSpaceCardRef.current("spacebody", ground); },
         onTurn: (bearing, body) => { setSpaceNorth(bearing === null ? null : body); if (bearing !== null) dialRef.current?.(bearing); },
         bearingDeg: enteredAt,
         onView: setSpaceView,
@@ -3610,7 +3612,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     setDetail({
       kind, spaceId, ...card, refresh: read,
       symbolUrl: site ? siteGlyphDataURL(site, 48) : undefined,
-      actions: SPACE_VIEWS.filter((v) => v.view !== "inspect" || site || GROUND_BODIES.has(id)).map(({ view, label, title }) => ({
+      actions: SPACE_VIEWS.filter((v) => (v.view === "rover" ? !!site && !!parkedRover(id) : v.view !== "inspect" || site || GROUND_BODIES.has(id))).map(({ view, label, title }) => ({
         label, title, space: view,
         run: () => { if (site) spaceHandleRef.current?.flyToSite(id, view); else spaceHandleRef.current?.flyTo(id, view); },
       })),
