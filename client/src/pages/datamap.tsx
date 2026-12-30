@@ -496,7 +496,7 @@ import { withDatasetAge } from "@/lib/datasetAge";
 import { addInfraLayer, applyInfraAxis, disposeInfraLayer, infraEventCard, infraEventsVisible, infraStatusNote, INFRA_LAYER_ID, INFRA_ICON_OFFICIAL, INFRA_ICON_AREA, INFRA_ASSET_COLOR, INFRA_ASSET_LABEL, INFRA_LEGEND_OFFICIAL, INFRA_LEGEND_AREA, type InfraDoc } from "@/lib/infraEvents";
 import { addStormLayers, removeStormLayers, pickStormReportHit, reportCard, outlookCard, stormStatusNote, alertLineColorExpression, alertLineWidthExpression, CONVECTIVE_ALERT_STYLE, STORM_LAYER, STORM_REPORTS_LEGEND_NOTE, REPORT_KIND_ORDER, REPORT_KIND_ICON, REPORT_KIND_LABEL, REPORT_TIER_ORDER, REPORT_TIER_COLOR, REPORT_TIER_LABEL, type ReportsPayload } from "@/lib/severeStorms";
 import { addHurricaneLayers, removeHurricaneLayers, stormHitForTap, stormCard, hurricaneStatusNote, HURRICANE_CLICK_LAYERS, HURRICANE_LEGEND_NOTE, STORM_GLYPH_ORDER, STORM_GLYPH_ICON, STORM_GLYPH_LABEL, INTENSITY_ORDER, INTENSITY_COLOR, INTENSITY_LABEL, WIND_RADII_COLOR, type StormsPayload } from "@/lib/hurricanes";
-import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter } from "@/lib/credits";
+import { CREDITS_LINK_HTML, CREDITS_PATH, installCreditFilter, shutCredits } from "@/lib/credits";
 import { fmtKm, fmtMetersSmall, fmtMetersPerSec, fmtKmh, fmtCelsius, fmtMeters, fmtAltitudeCompact, getUnits, setUnits, subscribeUnits, splitUnit, M_PER_FT, kilotonnesWords, type UnitSystem } from "@/lib/units";
 import { watchPanels } from "@/lib/panelArbiter";
 import { attachPanelFrames } from "@/lib/panelFrames";
@@ -4892,6 +4892,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           // whose terms require them on the map, plus one link to the
           // Credits page that carries every other credit (lib/credits.ts).
           attributionControl: { compact: true, customAttribution: CREDITS_LINK_HTML } as any,
+          locale: { "AttributionControl.ToggleAttribution": "Map credits" },
           // flight-track handoff (2026-07-20): the nav cluster owns the
           // keyboard (Q/E rotate, R/F tilt, arrows pan, +/− zoom — window-
           // level, no canvas focus needed); MapLibre's own handler would
@@ -4998,9 +4999,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           try { map.resize(); } catch {}
           // attribution collapsed by default (2026-07-22: "get rid of toggle
           // attributions on the page of the map") — MapLibre opens the
-          // compact <details> on a wide map; close it so only the ⓘ shows,
+          // compact <details> on a wide map; close it so only its dot shows,
           // credits one click away (licensing stays reachable).
-          try { map.getContainer().querySelector(".maplibregl-ctrl-attrib")?.removeAttribute("open"); } catch {}
+          shutCredits(map.getContainer());
           setMapReady(true);
           // STARTUP TTI (2026-07-22: skeleton-clear crept ~250ms over the
           // gate as symbol layers accumulated — registering the icons is the

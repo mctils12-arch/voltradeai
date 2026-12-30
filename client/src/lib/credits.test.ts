@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 import {
   CREDIT_SOURCES, SITE_PAGE_CREDITS, CREDITS_LINK_HTML, creditsIn, onScreenAttribution,
-  withOnScreenAttribution, installCreditFilter, tripwireItems, type SourceSpecLike,
+  withOnScreenAttribution, installCreditFilter, shutCredits, tripwireItems, type SourceSpecLike,
 } from "./credits";
 import { WELL_ATTRIBUTION } from "./wells";
 import { PLATFORM_ATTRIBUTION } from "./offshorePlatforms";
@@ -132,4 +132,24 @@ test("the control's Credits link and the tripwire list", () => {
   const trip = tripwireItems().map((t) => t.id);
   for (const id of ["gem", "esri-world-imagery", "openweathermap", "sipri-johnston"]) assert.ok(trip.includes(id), id);
   assert.ok(!trip.includes("openstreetmap"));
+});
+
+test("the first tap on the credits dot opens the credits, the next one shuts them", () => {
+  // MapLibre's own button, as installed: it switches a class and [open] before the browser switches [open] itself
+  const lib = readFileSync(join(here, "../../../node_modules/maplibre-gl/src/ui/control/attribution_control.ts"), "utf8").replace(/\s+/g, " ");
+  assert.ok(lib.includes("if (this._container.classList.contains('maplibregl-compact-show')) { this._container.setAttribute('open', ''); this._container.classList.remove('maplibregl-compact-show'); } else { this._container.classList.add('maplibregl-compact-show'); this._container.removeAttribute('open'); }"));
+  const cls = new Set(["maplibregl-compact", "maplibregl-compact-show"]); let open = true;
+  const el = { removeAttribute: () => { open = false; }, classList: { remove: (c: string) => { cls.delete(c); } } };
+  const tap = () => {
+    if (cls.has("maplibregl-compact-show")) { open = true; cls.delete("maplibregl-compact-show"); } else { cls.add("maplibregl-compact-show"); open = false; }
+    open = !open; // the browser's own part
+  };
+  const readable = () => open && cls.has("maplibregl-compact-show");
+  shutCredits({ querySelector: () => el });
+  assert.equal(readable(), false);
+  tap(); assert.equal(readable(), true, "one tap");
+  tap(); assert.equal(readable(), false);
+  tap(); cls.delete("maplibregl-compact-show"); // a drag of the map shuts them
+  tap(); assert.equal(readable(), true, "one tap again");
+  shutCredits(null);
 });
