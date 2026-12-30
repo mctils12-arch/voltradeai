@@ -479,6 +479,40 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   opacity: 0.72;
   padding: 3px 10px 4px;
 }
+/* a menu with one long group (Data: Filings & flows): the short groups on the
+   left, the long one beside them in two columns. */
+.nav-dropdown-menu-wide {
+  display: flex;
+  align-items: stretch;
+  max-height: calc(100dvh - 64px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.nav-dropdown-side { flex: 0 0 264px; min-width: 0; }
+.nav-dropdown-menu-wide > .nav-dropdown-group-wide {
+  flex: 0 0 484px;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  min-width: 0;
+  margin: 0 0 0 12px;
+  padding: 0 0 0 12px;
+  border-top: 0;
+  border-left: 1px solid rgba(77, 159, 255, 0.10);
+}
+.nav-dropdown-group-wide > .nav-dropdown-heading { flex: 0 0 100%; }
+.nav-dropdown-group-wide > .analyze-dropdown-item { flex: 0 0 50%; width: 50%; min-width: 0; }
+@media (max-width: 1023px) {
+  .nav-dropdown-side { flex-basis: 200px; }
+  .nav-dropdown-menu-wide > .nav-dropdown-group-wide { flex-basis: 324px; }
+  .nav-dropdown-group-wide .analyze-dropdown-description { display: none; }
+}
+/* narrower than the menu and its button's place together: across the bar */
+@media (max-width: 767px) {
+  .nav-dropdown-menu-wide { position: fixed; left: 8px; right: 8px; top: 52px; }
+  .nav-dropdown-side { flex: 2 1 0; }
+  .nav-dropdown-menu-wide > .nav-dropdown-group-wide { flex: 3 1 0; }
+}
 .analyze-dropdown-item.soon,
 .analyze-dropdown-item:disabled {
   opacity: 0.5;
@@ -4107,6 +4141,12 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 
 /* ── FINRA short-volume full view (#/data/short-volume) ─────────────────── */
 .vt-shortvol-body { flex: 1; overflow: auto; padding: 4px 16px 16px; display: flex; flex-direction: column; gap: 14px; }
+/* Dark ships: two short tables at their own height, a figure beside its name at every width */
+.vt-dark-ships { max-width: 760px; }
+.vt-dark-ships > .vt-filings-tablewrap { flex: none; padding: 0; }
+.vt-dark-ships .vt-filings-table tbody tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
+.vt-dark-ships .vt-filings-table thead tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 16px; }
+.vt-dark-note { display: block; color: var(--text-tertiary); font-size: 11.5px; line-height: 1.4; margin-top: 2px; }
 .vt-shortvol-snapshot {
   display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-end;
   background: var(--bg-card); border: 1px solid rgba(77, 159, 255, 0.14);

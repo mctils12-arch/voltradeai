@@ -14,6 +14,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "fs";
 import path from "path";
+import { OFF_MAP } from "../client/src/lib/filingsPages.ts";
 import { fileURLToPath } from "node:url";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -21,7 +22,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 test("RATCHET: every live registry layer is declared in datamap.tsx LAYER_GROUP (no permanent 'reload to enable')", () => {
   const registry = JSON.parse(
     fs.readFileSync(path.join(here, "..", "datacore", "layers.json"), "utf8"));
-  const layers: Array<{ id: string; kind?: string; status?: string }> =
+  const layers: Array<{ id: string; kind?: string; status?: string; band?: { id: string } }> =
     registry.layers || registry;
   const src = fs.readFileSync(
     path.join(here, "..", "client", "src", "pages", "datamap.tsx"), "utf8");
@@ -32,6 +33,9 @@ test("RATCHET: every live registry layer is declared in datamap.tsx LAYER_GROUP 
 
   const stuck = layers
     .filter((l) => l.kind !== "signal" && l.status !== "planned")
+    // a source with nothing to draw has no row to be stuck (2026-12-29, lib/filingsPages.ts): it must be one the
+    // registry itself places nowhere, and must not be wired as a layer as well
+    .filter((l) => !(OFF_MAP.has(l.id) && l.band?.id === "unplaced" && !wired.has(l.id)))
     .filter((l) => !wired.has(l.id))
     .map((l) => l.id);
   assert.deepEqual(stuck, [],

@@ -1,6 +1,6 @@
 import { cloneElement, isValidElement, lazy, Suspense, useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation } from "wouter";
-import { CircleUserRound, BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
+import { CircleUserRound, BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch, FileText, FileSpreadsheet, Handshake, Plane, Car, Pill, FlaskConical, TrendingDown, PackageX, Landmark, Activity, Percent, Wheat, Tag, Banknote, Ship, Anchor } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { onSessionExpired, SESSION_EXPIRED_NOTICE } from "@/lib/authExpiry";
 import type { AnalyzeSection } from "./analyze";
@@ -14,6 +14,7 @@ const StockPage = lazy(() => import("@/stock/StockPage"));
 import { announceSignedIn, onAskSignIn } from "@/lib/askSignIn";
 import { forgetChat } from "@/lib/analystChat";
 import { menuOnHover, menuOnPress, type OpenMenu } from "@/lib/navMenu";
+import { FILINGS_PAGES } from "@/lib/filingsPages";
 import DataMapPage from "./datamap";
 import { MapBannerTab, useMapBanner } from "@/components/MapBanner";
 import BotDashboard from "./bot";
@@ -150,9 +151,20 @@ interface NavLeaf {
   action: NavAction;
   soon?: boolean; // rendered disabled with a "soon" tag (honest, not clickable)
 }
-interface NavSubgroup { heading: string; items: NavLeaf[]; }
+/** `wide`: many short entries, set in two columns beside the other groups (a section of its own in the phone's More sheet) */
+interface NavSubgroup { heading: string; items: NavLeaf[]; wide?: boolean; }
 type NavMenuId = "trade" | "data" | "engine";
 interface NavMenu { id: NavMenuId; label: string; icon: React.ReactNode; groups: NavSubgroup[]; }
+
+const FILINGS_ICONS: Record<string, React.ReactNode> = {
+  insider: <FileText size={14} />, earnings: <FileSpreadsheet size={14} />, contracts: <Handshake size={14} />,
+  attention: <Eye size={14} />, fleet_utilization: <Plane size={14} />, vehicle_complaints: <Car size={14} />,
+  fda_events: <Pill size={14} />, clinical_trials: <FlaskConical size={14} />, shortvol: <TrendingDown size={14} />,
+  secftd: <PackageX size={14} />, ats_summary: <Layers size={14} />, midas: <Activity size={14} />,
+  occ_volume: <Percent size={14} />, cot: <Wheat size={14} />, tff: <Scale size={14} />,
+  treasury_auctions: <Tag size={14} />, treasury_dts: <Banknote size={14} />, bank_failures: <Landmark size={14} />,
+  shadowstats: <Ship size={14} />, portdwell: <Anchor size={14} />,
+};
 
 const NAV_MENUS: NavMenu[] = [
   {
@@ -197,8 +209,7 @@ const NAV_MENUS: NavMenu[] = [
       {
         heading: "Intelligence",
         items: [
-          { key: "data-streams", label: "Streams",          icon: <Radio size={14} />,  description: "Every live + archived stream", accent: "#4ade80", action: { kind: "hash", hash: "#/data/streams" } },
-          { key: "data-graph",   label: "Everything Graph", icon: <Share2 size={14} />, description: "Entities & cross-stream links", accent: "#c084fc", action: { kind: "hash", hash: "#/data/graph" } },
+          { key: "data-streams", label: "Streams", icon: <Radio size={14} />, description: "Every live + archived stream", accent: "#4ade80", action: { kind: "hash", hash: "#/data/streams" } },
         ],
       },
       {
@@ -208,6 +219,14 @@ const NAV_MENUS: NavMenu[] = [
           { key: "api-keys",   label: "My API Keys",      icon: <Code2 size={14} />,    description: "Generate & manage preview keys", accent: "#4ade80", action: { kind: "route", route: "/apikeys" } },
           { key: "signals",    label: "Signals",          icon: <Sparkles size={14} />, description: "Validated signal products",     accent: "#4d9fff", action: { kind: "hash", hash: "#/data/validated-signals" } },
         ],
+      },
+      {
+        // the pages whose rows left the map's Layers list (2026-12-29)
+        heading: "Filings & flows", wide: true,
+        items: FILINGS_PAGES.map(p => ({
+          key: `page-${p.id}`, label: p.label, icon: FILINGS_ICONS[p.id], description: p.description, accent: "#4d9fff",
+          action: { kind: "hash" as const, hash: p.hash },
+        })),
       },
     ],
   },
@@ -496,6 +515,40 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
           {(isOwner ? [...NAV_MENUS, ENGINE_MENU] : NAV_MENUS).map(menu => {
             const menuActive = MENU_TABS[menu.id].has(activeTab);
             const isOpen = menuOpen?.id === menu.id;
+            const wide = menu.groups.some(g => g.wide);
+            const renderGroup = (group: NavSubgroup) => (
+              <div key={group.heading} className={`nav-dropdown-group${group.wide ? " nav-dropdown-group-wide" : ""}`}>
+                <div className="nav-dropdown-heading">{group.heading}</div>
+                {group.items.map(item => {
+                  const leafActive =
+                    item.action.kind === "tab" &&
+                    activeTab === item.action.tab &&
+                    (item.action.section ? analyzeSection === item.action.section : true) &&
+                    !item.soon;
+                  return (
+                    <button
+                      key={item.key}
+                      role="menuitem"
+                      disabled={item.soon}
+                      className={`analyze-dropdown-item ${leafActive ? "active" : ""} ${item.soon ? "soon" : ""}`}
+                      onClick={() => { if (!item.soon) runNavAction(item.action); }}
+                      style={{ ["--item-accent" as any]: item.accent }}
+                    >
+                      <span className="analyze-dropdown-icon" style={{ color: item.accent }}>
+                        {item.icon}
+                      </span>
+                      <span className="analyze-dropdown-text">
+                        <span className="analyze-dropdown-label">
+                          {item.label}
+                          {item.soon && <span className="nav-soon-tag">soon</span>}
+                        </span>
+                        <span className="analyze-dropdown-description">{item.description}</span>
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            );
             return (
               <div
                 key={menu.id}
@@ -524,44 +577,14 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                 </button>
                 {isOpen && (
                   <div
-                    className="analyze-dropdown-menu nav-dropdown-menu"
+                    className={`analyze-dropdown-menu nav-dropdown-menu${wide ? " nav-dropdown-menu-wide" : ""}`}
                     role="menu"
                     onMouseEnter={() => openMenu(menu.id)}
                     onMouseLeave={() => closeMenu(80)}
                   >
-                    {menu.groups.map(group => (
-                      <div key={group.heading} className="nav-dropdown-group">
-                        <div className="nav-dropdown-heading">{group.heading}</div>
-                        {group.items.map(item => {
-                          const leafActive =
-                            item.action.kind === "tab" &&
-                            activeTab === item.action.tab &&
-                            (item.action.section ? analyzeSection === item.action.section : true) &&
-                            !item.soon;
-                          return (
-                            <button
-                              key={item.key}
-                              role="menuitem"
-                              disabled={item.soon}
-                              className={`analyze-dropdown-item ${leafActive ? "active" : ""} ${item.soon ? "soon" : ""}`}
-                              onClick={() => { if (!item.soon) runNavAction(item.action); }}
-                              style={{ ["--item-accent" as any]: item.accent }}
-                            >
-                              <span className="analyze-dropdown-icon" style={{ color: item.accent }}>
-                                {item.icon}
-                              </span>
-                              <span className="analyze-dropdown-text">
-                                <span className="analyze-dropdown-label">
-                                  {item.label}
-                                  {item.soon && <span className="nav-soon-tag">soon</span>}
-                                </span>
-                                <span className="analyze-dropdown-description">{item.description}</span>
-                              </span>
-                            </button>
-                          );
-                        })}
-                      </div>
-                    ))}
+                    {wide
+                      ? <><div className="nav-dropdown-side">{menu.groups.filter(g => !g.wide).map(renderGroup)}</div>{menu.groups.filter(g => g.wide).map(renderGroup)}</>
+                      : menu.groups.map(renderGroup)}
                   </div>
                 )}
               </div>
@@ -738,7 +761,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
         const overflow = visible.filter(t => !MOBILE_PRIMARY_TABS.includes(t.id));
         const activeOverflow = overflow.find(t => t.id === activeTab);
         // The sheet holds everything the desktop drop-downs hold (2026-12-27): it listed
-        // the overflow TABS only, so on a phone Streams, the Everything Graph, Signals and
+        // the overflow TABS only, so on a phone Streams, Signals and
         // the API pages had no way in from the menu. Read from NAV_MENUS, so a leaf added
         // there is in the sheet too; the Live Map is the bar's own Data tab.
         const tabGroups = [
@@ -746,8 +769,12 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
           { heading: "AI Engine", tabs: overflow.filter(t => t.requiresOwner) },
         ].filter(g => g.tabs.length > 0);
         const dataLeaves = NAV_MENUS.filter(m => m.id === "data")
-          .flatMap(m => m.groups.flatMap(g => g.items))
+          .flatMap(m => m.groups.filter(g => !g.wide).flatMap(g => g.items))
           .filter(i => i.key !== "data-map" && !i.soon);
+        const leafGroups = [
+          { heading: "Data", items: dataLeaves },
+          ...NAV_MENUS.flatMap(m => m.groups.filter(g => g.wide)),
+        ];
         return (
           <>
             {mobileMoreOpen && (
@@ -771,18 +798,20 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
                       </div>
                     </section>
                   ))}
-                  <section className="mobile-more-group" aria-label="Data">
-                    <h2 className="mobile-more-heading">Data</h2>
-                    <div className="mobile-more-grid">
-                      {dataLeaves.map(item => (
-                        <button key={item.key} className="mobile-more-item"
-                                onClick={() => { setMobileMoreOpen(false); runNavAction(item.action); }}>
-                          {sheetIcon(item.icon)}
-                          <span>{item.label}</span>
-                        </button>
-                      ))}
-                    </div>
-                  </section>
+                  {leafGroups.map(g => (
+                    <section key={g.heading} className="mobile-more-group" aria-label={g.heading}>
+                      <h2 className="mobile-more-heading">{g.heading}</h2>
+                      <div className="mobile-more-grid">
+                        {g.items.map(item => (
+                          <button key={item.key} className="mobile-more-item"
+                                  onClick={() => { setMobileMoreOpen(false); runNavAction(item.action); }}>
+                            {sheetIcon(item.icon)}
+                            <span>{item.label}</span>
+                          </button>
+                        ))}
+                      </div>
+                    </section>
+                  ))}
                   {/* a phone on its side has no top bar (phoneLayout.css): its two buttons are here */}
                   <div className="mobile-more-account">
                     <button className="mobile-more-item" onClick={() => navigate("/profile")}><CircleUserRound size={20} /><span>Your profile</span></button>

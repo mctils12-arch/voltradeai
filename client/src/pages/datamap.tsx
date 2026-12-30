@@ -101,6 +101,7 @@ import FdaEventsView from "./fdaEvents";
 import ClinicalTrialsView from "./clinicalTrials";
 import VehicleComplaintsView from "./vehicleComplaints";
 import BankFailuresView from "./bankFailures";
+import DarkShipsView from "./darkShips";
 import UsaspendingContractsView from "./usaspendingContracts";
 import PortDwellView from "./portDwell";
 import { dwellCaveatText } from "@/lib/portDwellView";
@@ -420,6 +421,7 @@ import { getTimeAxis, subscribeTimeAxis, gibsDateForAxis, setTimeAxis, formatAxi
 // timeout + auto-retry backoff so a transient blip self-heals.
 import { runResilientLoad } from "@/lib/resilientLoad";
 import { fetchLayerRegistry, VERSION_RECHECK_AWAY_MS } from "@/lib/layerRegistry";
+import { mapRows, offMapNote } from "@/lib/filingsPages"; // the list holds what draws; the rest opens from the Data menu
 import { LIVE_FETCH_TIMEOUT_MS, onTabResume, pollWhenVisible, timeoutSignal } from "@/lib/tabResume";
 import { Crosshair, Plus } from "lucide-react";
 import { Cylinder } from "lucide-react";
@@ -720,7 +722,6 @@ function ensureSatcat(): Promise<void> {
 // package.json renamed the 2.1 MB entry chunk on every deploy
 // (lib/clientVersion.ts).
 import { CLIENT_VERSION, isVersionSkew } from "@/lib/clientVersion";
-import { classifyFleetAnswer, FLEET_ROW_WARMING_NOTE } from "@/lib/fleetWarming";
 import { useCardFull, bodyShown, visibleTrips, showAllLabel } from "@/lib/detailCard";
 import { isDeliberatePan, edgeArrow, drawnPoint, greatCircleKm, avoidRects, nearestFreeSpot, type Rect as ArrowRect } from "@/lib/selectionCamera";
 
@@ -1247,8 +1248,6 @@ const PANEL_GROUPS = [
   { id: "grid_eu", label: "Power grid — Europe (by country)" },
   { id: "grid_as", label: "Power grid — Asia (by country)" },
   { id: "environmental", label: "Environmental" },
-  { id: "filings", label: "Filings & flows" },
-  { id: "graph", label: "Everything Graph" },
   { id: "signals", label: "Signals — coming soon" },
 ] as const;
 // SMAP L4 root-zone soil moisture lands ~6 days behind real time; default the
@@ -1266,7 +1265,7 @@ const LAYER_GROUP: Record<string, string> = {
   // proposal filed in wishlist.md (workflows are frozen).
   timezones: "base",
   celestial_paths: "base",
-  aircraft: "live", vessels: "live", cable_ships: "live", trains: "live", flight_restrictions: "live", class_airspace: "live", gnss_cloud: "live",
+  aircraft: "live", vessels: "live", cable_ships: "live", portdwell: "live", trains: "live", flight_restrictions: "live", class_airspace: "live", gnss_cloud: "live",
   sites: "facilities", powerplants: "facilities", nukefacilities: "facilities", military_installations: "facilities",
   plant_operations: "facilities", nrc_reactor_status: "facilities", faa_airports: "facilities", airport_wx: "facilities", border_waits: "facilities",
   coal_terminals: "facilities",
@@ -1317,9 +1316,6 @@ const LAYER_GROUP: Record<string, string> = {
   cameras_usgs_ashcam: "cameras",
   plate_readers: "cameras", // locations only; not a cameras_ source, so "All cameras" leaves it alone
   biomass: "environmental",
-  insider: "filings", earnings: "filings", shortvol: "filings", attention: "filings", cot: "filings", shadowstats: "filings", portdwell: "filings",
-  ats_summary: "filings", midas: "filings", secftd: "filings", tff: "filings", treasury_auctions: "filings", treasury_dts: "filings", fda_events: "filings", clinical_trials: "filings", vehicle_complaints: "filings", bank_failures: "filings", fleet_utilization: "filings", occ_volume: "filings", contracts: "filings",
-  graph: "graph",
   grid_demand: "facilities",
   grid_generation: "facilities",
   powergrid: "facilities",
@@ -4034,6 +4030,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // 2026-07-06; no client view AND no registry entry until now — same
   // "double zero" gap class as vehicle_complaints above).
   const [bankFailuresOpen, setBankFailuresOpen] = useState(() => window.location.hash === "#/data/bank-failures");
+  // Dark-ship statistics (#/data/dark-ships): only a note under its Layers row until 2026-12-29
+  const [darkShipsOpen, setDarkShipsOpen] = useState(() => window.location.hash === "#/data/dark-ships");
   const [contractsOpen, setContractsOpen] = useState(() => window.location.hash === "#/data/contracts");
   // Port dwell & transit ranked table (#/data/port-dwell) — same "open full
   // view" overlay pattern as nrc-reactor-status/plant-operations above: a
@@ -4662,6 +4660,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       setClinicalTrialsOpen(window.location.hash === "#/data/clinical-trials");
       setVehicleComplaintsOpen(window.location.hash === "#/data/vehicle-complaints");
       setBankFailuresOpen(window.location.hash === "#/data/bank-failures");
+      setDarkShipsOpen(window.location.hash === "#/data/dark-ships");
       setContractsOpen(window.location.hash === "#/data/contracts");
       setPortDwellOpen(window.location.hash === "#/data/port-dwell");
     };
@@ -4718,7 +4717,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   useEffect(() => runResilientLoad(async (signal) => {
     const reg = await fetchLayerRegistry<LayerMeta>(fetch, signal);
     if (signal.aborted) return;
-    setLayers(planes ? planesOnly(reg.layers) : reg.layers);
+    setLayers(planes ? planesOnly(reg.layers) : mapRows(reg.layers));
     setRegistryRetry(0);
     if (isVersionSkew(reg.serverVersion)) {
       setVersionSkew(reg.serverVersion);
@@ -17401,31 +17400,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return () => { cleanup(); iv(); detach.forEach((x) => x()); };
   }, [enabled.air_monitors, mapReady, setStatus]);
 
-  // ── dark-ship RAW statistics (non-geospatial; derived from our own AIS
-  // archive — counts only, per-vessel claims stay ladder-gated) ──
-  const [shadowStats, setShadowStats] = useState<any>(null);
-  useEffect(() => {
-    if (!enabled.shadowstats) { setStatus("shadowstats", "off"); setShadowStats(null); return; }
-    if (!mapSettled) { setStatus("shadowstats", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("shadowstats", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/shadowstats");
-        const d = await r.json();
-        if (stop) return;
-        setShadowStats(d);
-        setStatus("shadowstats", "active", d.gap_events,
-          `${d.window_hours}h: ${d.gap_events} gaps · ${d.identity_candidates} identity cand. · ${d.loiter_events} loiter (${d.vessels_seen} vessels archived)`);
-      } catch {
-        if (!stop) setStatus("shadowstats", "error");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 10 * 60_000, { whileHidden: true });
-    return () => { stop = true; iv(); };
-  }, [enabled.shadowstats, mapSettled, setStatus]);
-
   // ── port dwell RAW statistics (fusion directive 2026-07-04) — per-port
   // arrivals/dwell from our own AIS archive, rendered as small text labels
   // under the 9 imagery-verified port sites plus a per-port panel note.
@@ -17549,202 +17523,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return () => { stop = true; iv(); detachClicks?.(); };
   }, [enabled.portdwell, mapReady, mapSettled, setStatus]);
 
-  // ── SEC EDGAR Form 4 insider transactions (RAW; non-geospatial — no
-  // markers, an inline list inside the layer panel instead) ──
-  useEffect(() => {
-    if (!enabled.insider) { setStatus("insider", "off"); return; }
-    if (!mapSettled) { setStatus("insider", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("insider", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/insider");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("insider", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("insider", "active", d.count ?? (d.filings || []).length);
-      } catch {
-        if (!stop) setStatus("insider", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    // 300s ([REPAIR 2026-07-05] map perf): this poll only renders a panel
-    // COUNT — the actual feed lives in the overlay view; the server caches
-    // upstream at 15-min anyway. Hidden-tab gated inside load's fetch cost
-    // via the interval guard.
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.insider, mapSettled, setStatus]);
-
-  // ── SEC EDGAR 8-K Item 2.02 earnings-language releases (RAW;
-  // non-geospatial — same inline-panel-row + full-view pattern as insider) ──
-  useEffect(() => {
-    if (!enabled.earnings) { setStatus("earnings", "off"); return; }
-    if (!mapSettled) { setStatus("earnings", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("earnings", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/earnings-language");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("earnings", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("earnings", "active", d.count ?? (d.filings || []).length);
-      } catch {
-        if (!stop) setStatus("earnings", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    // 300s + hidden-gate — same rationale as the insider poll above.
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.earnings, mapSettled, setStatus]);
-
-  // ── FINRA daily short-sale volume (RAW; non-geospatial — same
-  // inline-panel-row + full-view pattern as insider/earnings). The
-  // underlying data is a once-per-trading-day batch (server itself only
-  // refetches every 6h), so this poll exists to refresh the panel's
-  // symbol-count badge, not to chase intraday freshness — 300s matches
-  // the sibling layers rather than inventing a slower one-off cadence. ──
-  useEffect(() => {
-    if (!enabled.shortvol) { setStatus("shortvol", "off"); return; }
-    if (!mapSettled) { setStatus("shortvol", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("shortvol", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/short-volume");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("shortvol", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("shortvol", "active", d.summary?.symbols);
-      } catch {
-        if (!stop) setStatus("shortvol", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.shortvol, mapSettled, setStatus]);
-
-  // ── FINRA ATS/OTC venue volume leaderboards (RAW; non-geospatial — same
-  // inline-panel-row + full-view pattern as insider/earnings/shortvol). The
-  // server itself refreshes every 6h (weekly/monthly cadence data), so this
-  // poll exists only to refresh the panel's record-count badge, same 300s
-  // convention as the sibling filings layers. ──
-  useEffect(() => {
-    if (!enabled.ats_summary) { setStatus("ats_summary", "off"); return; }
-    if (!mapSettled) { setStatus("ats_summary", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("ats_summary", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/ats-summary");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("ats_summary", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("ats_summary", "active", d.weekly?.records ?? d.monthly?.records ?? d.blocks?.records);
-      } catch {
-        if (!stop) setStatus("ats_summary", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.ats_summary, mapSettled, setStatus]);
-
-  // ── SEC MIDAS market-structure metrics (RAW; non-geospatial — same
-  // inline-panel-row + full-view pattern as ats_summary/shortvol). Server
-  // refreshes on a daily poll (quarterly-cadence source), so this poll only
-  // refreshes the panel's row-count badge, same 300s convention as the
-  // sibling filings layers. ──
-  useEffect(() => {
-    if (!enabled.midas) { setStatus("midas", "off"); return; }
-    if (!mapSettled) { setStatus("midas", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("midas", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/microstructure");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("midas", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("midas", "active", d.summary?.smallcap_watch?.length);
-      } catch {
-        if (!stop) setStatus("midas", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.midas, mapSettled, setStatus]);
-
-  // ── SEC CNS fails-to-deliver (RAW; non-geospatial — same inline-panel-
-  // row + full-view pattern as ats_summary/midas). Server refreshes on a
-  // 12h poll (half-month cadence source), so this poll only refreshes the
-  // panel's row-count badge, same 300s convention as the sibling filings
-  // layers. ──
-  useEffect(() => {
-    if (!enabled.secftd) { setStatus("secftd", "off"); return; }
-    if (!mapSettled) { setStatus("secftd", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("secftd", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/ftd");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("secftd", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("secftd", "active", d.summary?.top_fails?.length);
-      } catch {
-        if (!stop) setStatus("secftd", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.secftd, mapSettled, setStatus]);
-
-  // ── Corporate/LLC aircraft fleet utilization (RAW; non-geospatial — same
-  // inline-panel-row + full-view pattern as ats_summary/midas/secftd).
-  // Server refreshes on a 6h TTL cache over the archive, so this poll only
-  // refreshes the panel's owner-count badge, same 300s convention as the
-  // sibling filings layers. ──
-  useEffect(() => {
-    if (!enabled.fleet_utilization) { setStatus("fleet_utilization", "off"); return; }
-    if (!mapSettled) { setStatus("fleet_utilization", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("fleet_utilization", "loading");
-    let stop = false;
-    // 2026-12-09: after the first full answer, each 5-min poll asks for one
-    // owner (?top=1) and re-reads the full answer only when the server's
-    // as_of moved; the badge keeps the full answer's count. A 503 is the
-    // server's first archive pass after a restart: said, not an error.
-    let shown: { count: number; asOf: string } | null = null;
-    const load = async () => {
-      try {
-        if (shown) {
-          const p = await fetch("/api/data/fleet-utilization?top=1");
-          const pd = p.ok ? await p.json() : null;
-          if (stop) return;
-          if (pd && pd.as_of === shown.asOf) { setStatus("fleet_utilization", "active", shown.count); return; }
-        }
-        const r = await fetch("/api/data/fleet-utilization");
-        const d = await r.json();
-        if (stop) return;
-        const a = classifyFleetAnswer(r.status, r.headers.get("Retry-After"), d);
-        if (a.kind === "warming") { setStatus("fleet_utilization", "loading", undefined, FLEET_ROW_WARMING_NOTE); return; }
-        if (a.kind === "error") throw new Error(String(r.status));
-        shown = { count: d.count, asOf: d.as_of };
-        setStatus("fleet_utilization", "active", d.count);
-      } catch {
-        if (!stop) setStatus("fleet_utilization", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.fleet_utilization, mapSettled, setStatus]);
-
   // ── EIA-930 hourly electric grid demand (RAW; non-geospatial — same
   // inline-panel-row + full-view pattern as fleet_utilization/ats_summary).
   // Server refreshes on a 2h poll (per-BA cache), same 300s badge-refresh
@@ -17794,320 +17572,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const iv = pollWhenVisible(load, 300_000);
     return () => { stop = true; iv(); };
   }, [enabled.grid_generation, mapSettled, setStatus]);
-
-  // ── OCC daily options cleared volume by trade origin (RAW; non-geospatial
-  // — same inline-panel-row + full-view pattern as grid_demand/secftd).
-  // Server refreshes on a 4h poll (cached top-underlyings only), same 300s
-  // badge-refresh convention as the sibling filings layers. ──
-  useEffect(() => {
-    if (!enabled.occ_volume) { setStatus("occ_volume", "off"); return; }
-    if (!mapSettled) { setStatus("occ_volume", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("occ_volume", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/occ-volume");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("occ_volume", "loading", undefined, "warming up — first archive scan in progress"); return; }
-        setStatus("occ_volume", "active", d.underlyings);
-      } catch {
-        if (!stop) setStatus("occ_volume", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.occ_volume, mapSettled, setStatus]);
-
-  // ── CFTC Traders in Financial Futures (RAW; non-geospatial — same
-  // inline-panel-row + full-view pattern as cot/secftd). Server refreshes
-  // on a 12h poll (weekly report cadence), so this poll only refreshes the
-  // panel's market-count badge, same 300s convention as the sibling
-  // filings layers. ──
-  useEffect(() => {
-    if (!enabled.tff) { setStatus("tff", "off"); return; }
-    if (!mapSettled) { setStatus("tff", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("tff", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/tff");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("tff", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("tff", "active", d.count);
-      } catch {
-        if (!stop) setStatus("tff", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.tff, mapSettled, setStatus]);
-
-  // ── US Treasury auctions (RAW; non-geospatial — same inline-panel-row +
-  // full-view pattern as tff/secftd). Server refreshes on a 6h poll
-  // (auctions settle ~1pm ET on auction days), so this poll only refreshes
-  // the panel's auction-count badge, same 300s convention as the sibling
-  // filings layers. ──
-  useEffect(() => {
-    if (!enabled.treasury_auctions) { setStatus("treasury_auctions", "off"); return; }
-    if (!mapSettled) { setStatus("treasury_auctions", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("treasury_auctions", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/treasury-auctions");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("treasury_auctions", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("treasury_auctions", "active", d.count);
-      } catch {
-        if (!stop) setStatus("treasury_auctions", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.treasury_auctions, mapSettled, setStatus]);
-
-  // ── Treasury Daily Statement (RAW; non-geospatial — same inline-panel-
-  // row + full-view pattern as treasury_auctions/tff). Server refreshes on
-  // a 6h poll (published ~afternoon ET for the prior business day), so
-  // this poll only refreshes the panel's line-count badge, same 300s
-  // convention as the sibling filings layers. ──
-  useEffect(() => {
-    if (!enabled.treasury_dts) { setStatus("treasury_dts", "off"); return; }
-    if (!mapSettled) { setStatus("treasury_dts", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("treasury_dts", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/dts");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("treasury_dts", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("treasury_dts", "active", d.count);
-      } catch {
-        if (!stop) setStatus("treasury_dts", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.treasury_dts, mapSettled, setStatus]);
-
-  // ── FDA binary events (RAW; non-geospatial — same inline-panel-row +
-  // full-view pattern as treasury_dts/treasury_auctions/tff). Server
-  // refreshes on a 6h poll (both openFDA and Federal Register publish on
-  // daily-or-slower cycles), so this poll only refreshes the panel's
-  // event-count badge, same 300s convention as the sibling filings
-  // layers. ──
-  useEffect(() => {
-    if (!enabled.fda_events) { setStatus("fda_events", "off"); return; }
-    if (!mapSettled) { setStatus("fda_events", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("fda_events", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/fda-events");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("fda_events", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("fda_events", "active", d.count);
-      } catch {
-        if (!stop) setStatus("fda_events", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.fda_events, mapSettled, setStatus]);
-
-  // ── ClinicalTrials.gov date drift (RAW; non-geospatial — same inline-
-  // panel-row + full-view pattern as fda_events). Server polls daily, so
-  // this poll only refreshes the panel's change-count badge (300s). ──
-  useEffect(() => {
-    if (!enabled.clinical_trials) { setStatus("clinical_trials", "off"); return; }
-    if (!mapSettled) { setStatus("clinical_trials", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("clinical_trials", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/clinical-trials");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("clinical_trials", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("clinical_trials", "active", d.count);
-      } catch {
-        if (!stop) setStatus("clinical_trials", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.clinical_trials, mapSettled, setStatus]);
-
-  // ── NHTSA vehicle complaints (RAW; non-geospatial — same inline-panel-
-  // row + full-view pattern as fda_events/treasury_dts/treasury_auctions/
-  // tff). Server refreshes on a 12h poll (bulk file updates daily), so
-  // this poll only refreshes the panel's vehicle-count badge, same 300s
-  // convention as the sibling filings layers. ──
-  useEffect(() => {
-    if (!enabled.vehicle_complaints) { setStatus("vehicle_complaints", "off"); return; }
-    if (!mapSettled) { setStatus("vehicle_complaints", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("vehicle_complaints", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/vehicle-complaints");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("vehicle_complaints", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("vehicle_complaints", "active", d.count);
-      } catch {
-        if (!stop) setStatus("vehicle_complaints", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.vehicle_complaints, mapSettled, setStatus]);
-
-  // ── FDIC bank failures (RAW; non-geospatial — same inline-panel-row +
-  // full-view pattern as vehicle_complaints/fda_events above). Server
-  // refreshes on a 12h poll (failures are event-driven and rare), so this
-  // poll only refreshes the panel's event-count badge, same 300s
-  // convention as the sibling filings layers. ──
-  useEffect(() => {
-    if (!enabled.bank_failures) { setStatus("bank_failures", "off"); return; }
-    if (!mapSettled) { setStatus("bank_failures", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("bank_failures", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/bank-failures");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("bank_failures", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("bank_failures", "active", d.count);
-      } catch {
-        if (!stop) setStatus("bank_failures", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.bank_failures, mapSettled, setStatus]);
-
-  // ── USAspending.gov federal contract awards (RAW; non-geospatial — same
-  // inline-panel-row + full-view pattern as bank_failures/fleet_utilization
-  // above). Server refreshes on a 6h poll; this poll only refreshes the
-  // panel's award-count badge, same 300s convention as the sibling filings
-  // layers. GATE 2's award/mcap-ratio hypothesis was REJECTED 2026-08-15 —
-  // RAW display only, never surfaced as a signal (usaspendingContracts.tsx
-  // carries the full honesty account). ──
-  useEffect(() => {
-    if (!enabled.contracts) { setStatus("contracts", "off"); return; }
-    if (!mapSettled) { setStatus("contracts", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("contracts", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/contracts");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("contracts", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("contracts", "active", d.count);
-      } catch {
-        if (!stop) setStatus("contracts", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.contracts, mapSettled, setStatus]);
-
-  // ── Wikipedia pageviews attention proxy (RAW; non-geospatial — same
-  // inline-panel-row + full-view pattern as insider/earnings/shortvol).
-  // BUILD ORDER 5 #3 pipeline shipped API-only 2026-07-05; this is its
-  // UI follow-up (the "next lowest-effort UI gap" the build-order note
-  // named). Server polls every 12h; this poll only refreshes the panel's
-  // ticker-count badge, same cadence convention as the sibling layers. ──
-  useEffect(() => {
-    if (!enabled.attention) { setStatus("attention", "off"); return; }
-    if (!mapSettled) { setStatus("attention", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("attention", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/attention");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("attention", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("attention", "active", d.count);
-      } catch {
-        if (!stop) setStatus("attention", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.attention, mapSettled, setStatus]);
-
-  // ── CFTC Commitments of Traders, disaggregated (RAW; non-geospatial —
-  // same inline-panel-row + full-view pattern as insider/earnings/shortvol/
-  // attention). BUILD ORDER 5 #2 pipeline shipped API-only 2026-07-05; this
-  // is its UI follow-up (the last remaining item from that build-order's
-  // own UI-status note). Server polls every 12h; this poll only refreshes
-  // the panel's market-count badge, same cadence convention as the
-  // sibling layers. ──
-  useEffect(() => {
-    if (!enabled.cot) { setStatus("cot", "off"); return; }
-    if (!mapSettled) { setStatus("cot", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("cot", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/cot");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("cot", "loading", 0, "warming up — first poll can take a minute"); return; }
-        setStatus("cot", "active", d.count);
-      } catch {
-        if (!stop) setStatus("cot", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.cot, mapSettled, setStatus]);
-
-  // ── Everything Graph (RAW join over insiders/facilities/vessels; non-
-  // geospatial — same inline-panel-row + full-view pattern as insider/
-  // earnings/shortvol). Server rebuilds every 15 min; this poll only reads
-  // the cached counts-only summary, never a full entity dump. ──
-  useEffect(() => {
-    if (!enabled.graph) { setStatus("graph", "off"); return; }
-    if (!mapSettled) { setStatus("graph", "loading", undefined, "queued — mounts after the map settles"); return; }
-    setStatus("graph", "loading");
-    let stop = false;
-    const load = async () => {
-      try {
-        const r = await fetch("/api/data/graph");
-        const d = await r.json();
-        if (stop) return;
-        if (d.warming_up) { setStatus("graph", "loading", 0, "first graph build in progress — retry shortly"); return; }
-        setStatus("graph", "active", d.counts?.nodes, d.counts ? `${d.counts.edges.toLocaleString()} connections` : undefined);
-      } catch {
-        if (!stop) setStatus("graph", "error", undefined, "feed error — retrying");
-      }
-    };
-    load();
-    const iv = pollWhenVisible(load, 300_000);
-    return () => { stop = true; iv(); };
-  }, [enabled.graph, mapSettled, setStatus]);
 
   // ── panel helpers ──
   const layerIcon = (id: string) => {
@@ -18204,7 +17668,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     if (cmd?.command === "toggle_layer" && typeof cmd.layer === "string" && typeof cmd.on === "boolean") {
       const id = cmd.layer, on = cmd.on;
       const meta = layers.find((l) => l.id === id);
-      if (!meta) return `layer '${id}' is not in this page's registry — not toggled`;
+      if (!meta) return offMapNote(id) ?? `layer '${id}' is not in this page's registry — not toggled`;
       // same unwired guard as the panel row (open-tab skew, [REPAIR R15])
       const unwired = !(id in LAYER_GROUP) && meta.kind !== "signal" && meta.status !== "planned";
       if (!toggleable(meta) || unwired)
@@ -18560,16 +18024,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             )}
           </div>
         )}
-        {l.id === "shadowstats" && on && shadowStats && shadowStats.loiter_events > 0 && (
-          <div className="vt-layer-desc" role="note">
-            {Object.entries(shadowStats.loiter_by_zone as Record<string, number>)
-              .filter(([, n]) => n > 0)
-              .map(([zid, n]) => {
-                const z = (shadowStats.zones || []).find((x: any) => x.id === zid);
-                return `${z?.name || zid}: ${n} loitering`;
-              }).join(" · ")}
-          </div>
-        )}
         {l.id === "rivergauges" && on && (
           <div className="vt-field-controls" role="group" aria-label="River gauge filter">
             <label className="vt-field-check" title="The layer's original view: the 14 Mississippi/Ohio/Missouri/Illinois barge-corridor gauges">
@@ -18600,79 +18054,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             </button>
           </div>
         )}
-        {l.id === "insider" && on && (
-          // v2.3: the filings FEED does not belong inside a layer-toggle
-          // sidebar — it lives in the full view; the panel keeps one button.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/filings"; setFilingsOpen(true); }}>
-              Open filings view — history, filters, SEC links →
-            </button>
-          </div>
-        )}
-        {l.id === "earnings" && on && (
-          // Same pattern as insider: a scrolling text feed doesn't belong in
-          // a layer-toggle sidebar — the panel keeps one button to the view.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/earnings"; setEarningsOpen(true); }}>
-              Open earnings language view — full releases, SEC links →
-            </button>
-          </div>
-        )}
-        {l.id === "shortvol" && on && (
-          // Same pattern as insider/earnings: a per-symbol ratio table +
-          // search doesn't belong in a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/short-volume"; setShortvolOpen(true); }}>
-              Open short-volume view — ticker lookup, top movers →
-            </button>
-          </div>
-        )}
-        {l.id === "ats_summary" && on && (
-          // Same pattern as insider/earnings/shortvol: per-symbol/per-venue
-          // leaderboard tables don't belong in a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/ats-summary"; setAtsSummaryOpen(true); }}>
-              Open ATS/OTC venue view — weekly, monthly, block ranks →
-            </button>
-          </div>
-        )}
-        {l.id === "midas" && on && (
-          // Same pattern as insider/earnings/shortvol/ats_summary: a
-          // per-ticker ranked metrics table doesn't belong in a
-          // layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/midas"; setMidasOpen(true); }}>
-              Open market microstructure view — small-cap watchlist →
-            </button>
-          </div>
-        )}
-        {l.id === "secftd" && on && (
-          // Same pattern as insider/earnings/shortvol/ats_summary/midas: a
-          // per-ticker fail-balance leaderboard doesn't belong in a
-          // layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/ftd"; setSecFtdOpen(true); }}>
-              Open fails-to-deliver view — top fail balances →
-            </button>
-          </div>
-        )}
-        {l.id === "fleet_utilization" && on && (
-          // Same pattern as insider/earnings/shortvol/ats_summary/midas/
-          // secftd: a per-owner utilization leaderboard doesn't belong in a
-          // layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/fleet-utilization"; setFleetUtilOpen(true); }}>
-              Open fleet utilization view — ranked by airborne hours →
-            </button>
-          </div>
-        )}
         {l.id === "grid_demand" && on && (
           // Same pattern as fleet_utilization/ats_summary/midas/secftd: a
           // per-balancing-authority demand table doesn't belong in a
@@ -18692,145 +18073,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             <button className="vt-filings-openfull"
                     onClick={() => { window.location.hash = "#/data/grid-generation"; setGridGenerationOpen(true); }}>
               Open grid generation view — by fuel type →
-            </button>
-          </div>
-        )}
-        {l.id === "occ_volume" && on && (
-          // Same pattern as grid_demand/fleet_utilization/secftd: a
-          // per-underlying cleared-volume table doesn't belong in a
-          // layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/occ-volume"; setOccVolumeOpen(true); }}>
-              Open options cleared volume view — top underlyings →
-            </button>
-          </div>
-        )}
-        {l.id === "tff" && on && (
-          // Same pattern as cot/secftd: a per-market positioning table
-          // doesn't belong in a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/tff"; setTffOpen(true); }}>
-              Open financial futures positioning view — ranked panel →
-            </button>
-          </div>
-        )}
-        {l.id === "treasury_auctions" && on && (
-          // Same pattern as tff/secftd: a chronological auction-results
-          // table doesn't belong in a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/treasury-auctions"; setTreasuryAuctionsOpen(true); }}>
-              Open Treasury auctions view — bid-to-cover, bidder shares →
-            </button>
-          </div>
-        )}
-        {l.id === "treasury_dts" && on && (
-          // Same pattern as treasury_auctions/tff: a daily deposit/
-          // withdrawal line-item table doesn't belong in a layer-toggle
-          // sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/treasury-dts"; setTreasuryDtsOpen(true); }}>
-              Open Treasury Daily Statement view — deposits &amp; withdrawals →
-            </button>
-          </div>
-        )}
-        {l.id === "fda_events" && on && (
-          // Same pattern as treasury_dts/treasury_auctions/tff: an
-          // approvals + advisory-committee event listing doesn't belong
-          // in a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/fda-events"; setFdaEventsOpen(true); }}>
-              Open FDA binary events view — approvals &amp; advisory-committee meetings →
-            </button>
-          </div>
-        )}
-        {l.id === "clinical_trials" && on && (
-          // Same pattern as fda_events: a change listing doesn't belong in
-          // a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/clinical-trials"; setClinicalTrialsOpen(true); }}>
-              Open clinical-trial date drift view — primary completion date changes →
-            </button>
-          </div>
-        )}
-        {l.id === "vehicle_complaints" && on && (
-          // Same pattern as fda_events/treasury_dts/treasury_auctions/tff:
-          // a per-vehicle complaint count table doesn't belong in a
-          // layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/vehicle-complaints"; setVehicleComplaintsOpen(true); }}>
-              Open vehicle complaints view — per-ticker complaint counts →
-            </button>
-          </div>
-        )}
-        {l.id === "bank_failures" && on && (
-          // Same pattern as vehicle_complaints/fda_events/treasury_dts/
-          // treasury_auctions/tff: a bank-failure event listing doesn't
-          // belong in a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/bank-failures"; setBankFailuresOpen(true); }}>
-              Open bank failures view — FDIC failure &amp; assistance events →
-            </button>
-          </div>
-        )}
-        {l.id === "contracts" && on && (
-          // Same pattern as bank_failures/fleet_utilization/tff: a ranked
-          // contract-award listing doesn't belong in a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/contracts"; setContractsOpen(true); }}>
-              Open contract awards view — ranked by amount →
-            </button>
-          </div>
-        )}
-        {l.id === "attention" && on && (
-          // Same pattern as insider/earnings/shortvol: a ticker search +
-          // trend table doesn't belong in a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/attention"; setAttentionOpen(true); }}>
-              Open attention view — ticker lookup, ranked panel →
-            </button>
-          </div>
-        )}
-        {l.id === "attention" && on && (
-          // Attention spike -> forward volume SIGNAL derived from this RAW
-          // layer's own archive (gate 2 passed for the volume channel, see
-          // datacore/signal_ladder.json) — same "doesn't belong in a
-          // layer-toggle sidebar" pattern as the GNSS integrity signal
-          // under the aircraft layer above.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/wiki-attention-signal"; setWikiAttentionSignalOpen(true); }}>
-              Open attention and trading volume: held up in testing, live table →
-            </button>
-          </div>
-        )}
-        {l.id === "cot" && on && (
-          // Same pattern as insider/earnings/shortvol/attention: a market
-          // search + weekly positioning table doesn't belong in a
-          // layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/cot"; setCotOpen(true); }}>
-              Open COT view — market search, ranked panel →
-            </button>
-          </div>
-        )}
-        {l.id === "graph" && on && (
-          // Same pattern as insider/earnings/shortvol: an entity-search +
-          // connections view doesn't belong in a layer-toggle sidebar.
-          <div style={{ padding: "0 14px" }}>
-            <button className="vt-filings-openfull"
-                    onClick={() => { window.location.hash = "#/data/graph"; setGraphOpen(true); }}>
-              Open Everything Graph — entity search, connections →
             </button>
           </div>
         )}
@@ -19429,6 +18671,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       )}
       {vehicleComplaintsOpen && (
         <VehicleComplaintsView onBack={() => { window.location.hash = "#/data"; setVehicleComplaintsOpen(false); }} />
+      )}
+      {darkShipsOpen && (
+        <DarkShipsView onBack={() => { window.location.hash = "#/data"; setDarkShipsOpen(false); }} />
       )}
       {bankFailuresOpen && (
         <BankFailuresView onBack={() => { window.location.hash = "#/data"; setBankFailuresOpen(false); }} />
