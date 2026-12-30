@@ -129488,3 +129488,10 @@ STARVED: no.
 
 **Rollback:** revert (one PR; data file untouched).
 STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E surface outlines), e5g (the 390 tap), e5b (airport tie).
+
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The cables on the sea floor hold half the memory (v1.0.2027)
+**MEASURED (the site's own page run without a screen, seafloor and cables on, main memory only):** the 10,046 charted cables that are drawn on the 3D sea floor were kept in the page as lists of pairs, 12 MB.
+**After:** one block of numbers a cable: the page holds 6 MB less (152 -> 146).
+**The same cables:** 400 views over the real files, 30 to 900 km wide: every sampled point is the same number as before (835,693 points). Working out a view takes 7.6 ms instead of 9.9 on the bench.
+**Rollback:** revert.
+STARVED: no. Queued: fires; ships once #2308 is live.
