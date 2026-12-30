@@ -22,7 +22,7 @@ import zlib from "node:zlib";
 import { lightOf, wantsFar, withFar } from "./far.mjs";
 
 /** surface materials (client shader: lib/models/litShader.ts mirrors these) */
-export const MAT = { PAINT: 0, METAL: 1, GLASS: 2, CELL: 3, FOIL: 4, LIGHT: 5, MATTE: 6, DISC: 7, WINDOW: 8, CORR: 9, HULL: 10, DECK: 11, FOAM: 12, WOOD: 13, TYRE: 14 };
+export const MAT = { PAINT: 0, METAL: 1, GLASS: 2, CELL: 3, FOIL: 4, LIGHT: 5, MATTE: 6, DISC: 7, WINDOW: 8, CORR: 9, HULL: 10, DECK: 11, FOAM: 12, WOOD: 13, TYRE: 14, CELLS: 15 };
 /** paint slots a livery may recolour; 0 = fixed colour */
 export const SLOT = { NONE: 0, BODY: 1, TAIL: 2, BELLY: 3, ENGINE: 4, STRIPE: 5 };
 /** vertex flags: DECAL sits on another surface (depth-biased);

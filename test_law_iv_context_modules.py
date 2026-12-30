@@ -110,6 +110,12 @@ class TestLawIVContextAcquiringModules(unittest.TestCase):
                 # frees sources, layers and the frame hook; the caller frees
                 # the picture
                 "landingRunwayLayer.ts",
+                # 2026-12-29: the GPU Mars (lib/celestial/marsGlobe.ts), drawn
+                # through the kit it shares with the Moon (globeKit.ts, which
+                # owns no layer of its own). Declares maxFeatures / vramBudget;
+                # dispose() frees every texture, buffer and program, aborts
+                # its loads and ends its worker
+                "marsGlobe.ts",
                 "modelLayer.ts",
                 # 2026-12-27: the GPU Moon (lib/celestial/moonGlobe.ts), an
                 # offscreen WebGL2 canvas spaceFrame.ts composites. Declares
