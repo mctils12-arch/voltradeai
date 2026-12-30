@@ -4550,21 +4550,21 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
    *  notify the parent's site card. toDir/toDist given explicitly, so
    *  clamp to the zoom floor ourselves (beginFlight bypasses its arrival
    *  clamp when both are provided). */
+  // A tap on a site goes all the way down to what stands there; "Fly to" shows its surroundings (owner, 2026-12-29:
+  // "It takes me a while to get down to the render").
+  // MUST stay on the same array as the marker loop above — markers drawn
+  // from one list and fly-to resolved from another is a silent no-op click.
   const flyToSiteImpl = (siteId: string, asked?: SpaceView): void => {
-    // MUST stay on the same array as the marker loop above — markers drawn
-    // from one list and fly-to resolved from another is a silent no-op click.
     const body = Object.keys(SITES).find((b) => SITES[b].some((s) => s.id === siteId)), site = body && SITES[body].find((s) => s.id === siteId);
     if (!body || !site) return;
-    // A tap on a site goes all the way down to what stands there; "Fly to" shows its surroundings (owner, 2026-12-29:
-    // "It takes me a while to get down to the render").
     const stands = apolloSitesOn ? siteCraft(siteId, CRAFT[body]) : undefined, rover = asked === "rover" ? parkedRover(siteId, CRAFT[body]) : undefined;
     const view: SpaceView = asked === "rover" && !rover ? "inspect" : asked ?? (stands ? "inspect" : "fly");
     const at = rover ?? site, a = axesOf(body), n = normalFromLonLat(at.lon, at.lat, a.X, a.Y, a.Z, a.wDeg);
     selectedSite = siteId;
     // siteClaim: the site card is the ONE card this click opens (see beginFlight)
     beginFlight(body, { toDir: n, ...siteArrival(body, site.id, at, n, view), siteClaim: true, view });
-    if (stands && view !== "fly") globeOf(body)?.warm?.(rover ?? stands);     // its model is asked for now, not on arrival
     opts.onFocusSite?.(siteId);
+    if (stands && view !== "fly") globeOf(body)?.warm?.(rover ?? stands);     // its model is asked for now, not on arrival
   };
   /** What a tap here means: a landing site by its symbol or its name (they sit ON the Moon, so they come first), a body
    *  by its name, then the nearest disc. */
