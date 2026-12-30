@@ -21,8 +21,19 @@ export const EXTENT = 8192, MARGIN = 2048, TOLERANCE = 6, LAST_ZOOM = 18;
 export const SHAPES_LAYER = "shapes";
 export const SHAPES_SCHEME = "vt-shapes";
 
-export type ShapeProps = Record<string, string | number>;
+export type ShapeProps = Record<string, unknown>;
 export interface Shape { props: ShapeProps; /** rings of a polygon or lines, [lon, lat] each */ rings: ReadonlyArray<ReadonlyArray<ReadonlyArray<number>>> }
+
+/** GeoJSON lines as shapes (the rest of a file's features is left out) */
+export function lineShapes(features: ReadonlyArray<{ properties?: unknown; geometry?: unknown }>): Shape[] {
+  const out: Shape[] = [];
+  for (const f of features) {
+    const g = f.geometry as { type?: string; coordinates?: unknown } | null | undefined, props = (f.properties ?? {}) as ShapeProps;
+    if (g?.type === "LineString") out.push({ props, rings: [g.coordinates as Shape["rings"][number]] });
+    else if (g?.type === "MultiLineString") out.push({ props, rings: g.coordinates as Shape["rings"] });
+  }
+  return out;
+}
 
 const projectX = (x: number): number => x / 360 + 0.5;
 const projectY = (y: number): number => {
@@ -81,16 +92,21 @@ class Bytes {
 }
 const TEXT = new TextEncoder();
 
-function valueBytes(v: string | number): Uint8Array {
+/** a tag as a tile holds it; a list or an object as its JSON, as MapLibre writes it into the tiles of a GeoJSON source */
+type Value = string | number | boolean;
+const asValue = (v: unknown): Value => (typeof v === "string" || typeof v === "number" || typeof v === "boolean" ? v : JSON.stringify(v));
+
+function valueBytes(v: Value): Uint8Array {
   const b = new Bytes();
   if (typeof v === "string") b.part(1, TEXT.encode(v));
+  else if (typeof v === "boolean") { b.int(7 << 3); b.int(v ? 1 : 0); }
   else if (Number.isInteger(v) && v >= 0 && v < 2 ** 31) { b.int(5 << 3); b.int(v); }
   else { b.int((3 << 3) | 1); b.raw(new Uint8Array(new Float64Array([v]).buffer)); }
   return b.done();
 }
 
 /** all that LeanShapes holds, to move it to the helper without a copy */
-export interface LeanParts { corners: Int32Array; weight: Float32Array; ringAt: Uint32Array; shapeAt: Uint32Array; size: Float64Array; box: Float64Array; tags: Uint32Array; tagAt: Uint32Array; names: Uint8Array[]; values: (string | number)[]; count: number; closed: boolean }
+export interface LeanParts { corners: Int32Array; weight: Float32Array; ringAt: Uint32Array; shapeAt: Uint32Array; size: Float64Array; box: Float64Array; tags: Uint32Array; tagAt: Uint32Array; names: Uint8Array[]; values: Value[]; count: number; closed: boolean }
 const buffersOf = (p: LeanParts): ArrayBuffer[] => [p.corners, p.weight, p.ringAt, p.shapeAt, p.size, p.box, p.tags, p.tagAt].map((a) => a.buffer as ArrayBuffer);
 
 export class LeanShapes {
@@ -108,7 +124,7 @@ export class LeanShapes {
   private readonly tags: Uint32Array;
   private readonly tagAt: Uint32Array;
   private readonly names: Uint8Array[] = [];
-  private readonly values: (string | number)[];
+  private readonly values: Value[];
   readonly count: number;
 
   constructor(shapes: readonly Shape[], readonly closed = true) {
@@ -122,7 +138,7 @@ export class LeanShapes {
     this.size = new Float64Array(rings);
     this.box = new Float64Array(shapes.length * 4);
     this.tagAt = new Uint32Array(shapes.length + 1);
-    const names = new Map<string, number>(), values = new Map<string | number, number>(), tags: number[] = [];
+    const names = new Map<string, number>(), values = new Map<Value, number>(), tags: number[] = [];
     const least = (TOLERANCE / (2 ** LAST_ZOOM * EXTENT)) ** 2;
     let at = 0, ring = 0;
     shapes.forEach((s, i) => {
@@ -147,7 +163,9 @@ export class LeanShapes {
       });
       this.box.set([x0, y0, x1, y1], i * 4);
       this.tagAt[i] = tags.length;
-      for (const [name, value] of Object.entries(s.props)) {
+      for (const [name, v] of Object.entries(s.props)) {
+        if (v == null) continue;
+        const value = asValue(v);
         if (!names.has(name)) names.set(name, names.size);
         if (!values.has(value)) values.set(value, values.size);
         tags.push(names.get(name)!, values.get(value)!);
@@ -293,19 +311,22 @@ function handOver(name: string, s: LeanShapes): void {
   held.set(name, "helper");
 }
 
-/** A map source that draws these shapes. `name` says whose they are; the shapes are let go of with dropShapes(name). */
-export function shapesSource(maplibre: ProtocolHost, name: string, shapes: LeanShapes,
+/** Teaches a map library the address of these tiles, once. */
+export function serveShapes(maplibre: ProtocolHost): void {
+  if (hosts.has(maplibre)) return;
+  hosts.add(maplibre);
+  maplibre.addProtocol(SHAPES_SCHEME, async ({ url }) => {
+    const m = /^vt-shapes:\/\/([^/]+)\/\d+\/(\d+)\/(\d+)\/(\d+)$/.exec(url), s = m && held.get(m[1]);
+    if (!s) return { data: new Uint8Array(0) };
+    if (s !== "helper") return { data: s.tile(+m[2], +m[3], +m[4]) };
+    const id = ++asked;
+    return { data: await new Promise<ArrayBuffer>((done) => { waiting.set(id, done); helper!.postMessage({ cut: m[1], id, z: +m[2], x: +m[3], y: +m[4] } satisfies ToHelper); }) };
+  });
+}
+
+/** A map source that draws these shapes (once serveShapes was called). `name` says whose they are; dropShapes(name) lets go of them. */
+export function shapesSource(name: string, shapes: LeanShapes,
   start = (): Worker => new Worker(new URL("./shapesWorker.ts", import.meta.url), { type: "module" })): { type: "vector"; tiles: string[]; minzoom: number; maxzoom: number } {
-  if (!hosts.has(maplibre)) {
-    hosts.add(maplibre);
-    maplibre.addProtocol(SHAPES_SCHEME, async ({ url }) => {
-      const m = /^vt-shapes:\/\/([^/]+)\/\d+\/(\d+)\/(\d+)\/(\d+)$/.exec(url), s = m && held.get(m[1]);
-      if (!s) return { data: new Uint8Array(0) };
-      if (s !== "helper") return { data: s.tile(+m[2], +m[3], +m[4]) };
-      const id = ++asked;
-      return { data: await new Promise<ArrayBuffer>((done) => { waiting.set(id, done); helper!.postMessage({ cut: m[1], id, z: +m[2], x: +m[3], y: +m[4] } satisfies ToHelper); }) };
-    });
-  }
   callHelper(start);
   if (ready) handOver(name, shapes); else held.set(name, shapes);
   return { type: "vector", tiles: [`${SHAPES_SCHEME}://${name}/${++edition}/{z}/{x}/{y}`], minzoom: 0, maxzoom: LAST_ZOOM };

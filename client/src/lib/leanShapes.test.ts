@@ -5,7 +5,8 @@ import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-import { dropShapes, EXTENT, helperSide, LAST_ZOOM, LeanShapes, MARGIN, SHAPES_LAYER, SHAPES_SCHEME, shapesSource, TOLERANCE, type FromHelper, type Shape, type ToHelper } from "./leanShapes.ts";
+import { dropShapes, EXTENT, helperSide, lineShapes, serveShapes, LAST_ZOOM, LeanShapes, MARGIN, SHAPES_LAYER, SHAPES_SCHEME, shapesSource, TOLERANCE, type FromHelper, type Shape, type ToHelper } from "./leanShapes.ts";
+import { curveCableLines } from "./submarineCables.ts";
 import { outlineFeatures, type CaDoc } from "./classAirspace/classAirspaceModel.ts";
 
 const require = createRequire(import.meta.url), of = (name: string, file: string) => import(pathToFileURL(join(dirname(require.resolve("maplibre-gl/package.json")), "..", name, file)).href);
@@ -20,7 +21,7 @@ const read = (bytes: Uint8Array): { props: Record<string, unknown>; type: number
   assert.equal(layer.extent, EXTENT);
   return Array.from({ length: layer.length }, (_, i) => { const f = layer.feature(i); return { props: { ...f.properties }, type: f.type, rings: f.loadGeometry().map((r: { x: number; y: number }[]) => r.map((p) => [p.x, p.y] as [number, number])) }; });
 };
-type Fc = { type: "FeatureCollection"; features: { properties: Record<string, string | number>; geometry: { type: string; coordinates: never } }[] };
+type Fc = { type: "FeatureCollection"; features: { properties: Record<string, unknown>; geometry: { type: string; coordinates: never } }[] };
 const stock = (fc: Fc) => new GeoJSONVT(fc, { buffer: MARGIN, tolerance: TOLERANCE, extent: EXTENT, maxZoom: LAST_ZOOM, indexMaxZoom: 5, indexMaxPoints: 100000, lineMetrics: false, generateId: false });
 const SEEN = 1024; // dots around a tile that a line's width could still show
 const inside = (r: Ring) => r.filter(([x, y]) => x > -SEEN && y > -SEEN && x < EXTENT + SEEN && y < EXTENT + SEEN);
@@ -45,6 +46,7 @@ function same(index: ReturnType<typeof stock>, lean: LeanShapes, z: number, x: n
 }
 const tileAt = (lon: number, lat: number, z: number): [number, number] => { const s = Math.sin((lat * Math.PI) / 180), n = 2 ** z; return [Math.floor((lon / 360 + 0.5) * n), Math.floor((0.5 - Math.log((1 + s) / (1 - s)) / 4 / Math.PI) * n)]; };
 
+const file = (path: string) => JSON.parse(readFileSync(new URL(`../../public/${path}`, import.meta.url), "utf8"));
 const doc = JSON.parse(readFileSync(new URL("../../public/airspace/class_airspace.json", import.meta.url), "utf8")) as CaDoc;
 const fc = outlineFeatures(doc) as unknown as Fc;
 const shapes: Shape[] = fc.features.map((f) => ({ props: f.properties, rings: f.geometry.coordinates }));
@@ -61,6 +63,22 @@ test("the real airspace file: every tile holds what MapLibre's own helper would 
   assert.ok(tiles > 1000 && corners > 100_000, `${tiles} tiles, ${corners} corners compared`);
 });
 
+test("the real cable files, curved as they are drawn: every tile as MapLibre's own helper would cut it, lists as JSON", () => {
+  // the tags as MapLibre writes them into a tile: nothing for null, a list or an object as its JSON
+  const told = (p: Record<string, unknown>) => Object.fromEntries(Object.entries(p).filter(([, v]) => v != null).map(([k, v]) => [k, typeof v === "object" ? JSON.stringify(v) : v]));
+  let corners = 0, parts = 0;
+  for (const name of ["submarine_cables", "submarine_cables_extra", "submarine_cables_approx"]) {
+    const d = curveCableLines(file(`cables/${name}.json`)).doc as { features: { type: string; properties: Record<string, unknown>; geometry: { type: string } }[] }, lines = lineShapes(d.features);
+    assert.equal(lines.length, d.features.length, "every line of the file");
+    parts += lines.filter((l) => l.rings.length > 1).length;
+    const index = stock({ type: "FeatureCollection", features: d.features.map((f) => ({ ...f, properties: told(f.properties) })) } as never), lean = new LeanShapes(lines, false);
+    assert.ok(lean.bytes < 3e6, `${name}: ${lean.bytes} bytes`);
+    for (let z = 0; z <= 4; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) corners += same(index, lean, z, x, y);
+    for (const [lon, lat] of [[3, 54], [-5.2, 50], [-74, 39.5], [-157.9, 21.2], [179.9, -17], [-179.9, 30], [103.8, 1.2], [10.6, 59.2]]) for (let z = 5; z <= LAST_ZOOM; z++) { const [x, y] = tileAt(lon, lat, z); for (let i = -1; i <= 1; i++) for (let j = -1; j <= 1; j++) corners += same(index, lean, z, (x + i + 2 ** z) % 2 ** z, y + j); }
+  }
+  assert.ok(corners > 100_000 && parts > 10, `${corners} corners, ${parts} lines in several parts`);
+});
+
 test("it takes a small part of the memory", () => {
   const lean = new LeanShapes(shapes), corners = shapes.reduce((n, s) => n + s.rings.reduce((m, r) => m + r.length, 0), 0);
   assert.ok(corners > 180_000 && lean.bytes < 3.5e6, `${corners} corners, ${lean.bytes} bytes`);
@@ -69,7 +87,7 @@ test("it takes a small part of the memory", () => {
 test("lines, holes, words and numbers of every kind, and a shape across the 180° line", () => {
   let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   const walk = (lon: number, lat: number, n: number, d: number) => { const l: number[][] = []; for (let i = 0; i < n; i++) { l.push([+lon.toFixed(5), +lat.toFixed(5)]); lon += (rnd() - .4) * d; lat += (rnd() - .5) * d; } return l; };
-  const lines = [walk(-80, 35, 400, .3), walk(178, 10, 300, .2), walk(20, -30, 50, 2)].map((l, i) => ({ props: { n: `é${i}`, v: i - 1.5, big: 2 ** 33, neg: -1 - i } as Record<string, string | number>, rings: [l] }));
+  const lines = [walk(-80, 35, 400, .3), walk(178, 10, 300, .2), walk(20, -30, 50, 2)].map((l, i) => ({ props: { n: `é${i}`, v: i - 1.5, big: 2 ** 33, neg: -1 - i, yes: i === 1 } as Record<string, unknown>, rings: [l] }));
   const lfc = { type: "FeatureCollection", features: lines.map((s) => ({ type: "Feature", properties: s.props, geometry: { type: "LineString", coordinates: s.rings[0] } })) } as unknown as Fc;
   const index = stock(lfc), lean = new LeanShapes(lines, false); let n = 0;
   for (let z = 0; z <= 4; z++) for (let x = 0; x < 2 ** z; x++) for (let y = 0; y < 2 ** z; y++) n += same(index, lean, z, x, y);
@@ -92,7 +110,8 @@ test("the protocol: set up once a map library; the page cuts until the helper is
     postMessage(m: ToHelper, move: ArrayBuffer[] = []) { said.push(Object.keys(m)[0]); const got = structuredClone(m, { transfer: move }); setTimeout(() => this.take!(got), 0); } };
   const start = () => { started++; return port as unknown as Worker; };
   const ask = async (t: string, at = "0/0/0") => { const d = (await load({ url: t.replace("{z}/{x}/{y}", at) })).data; return read(d instanceof Uint8Array ? d : new Uint8Array(d)).map((f) => f.props); };
-  const first = new LeanShapes(one(3)), a = shapesSource(lib, "box", first, start), b = shapesSource(lib, "box", first, start);
+  serveShapes(lib); serveShapes(lib);
+  const first = new LeanShapes(one(3)), a = shapesSource("box", first, start), b = shapesSource("box", first, start);
   assert.deepEqual([added, started], [1, 1]); assert.notEqual(a.tiles[0], b.tiles[0], "new shapes, new addresses: no old tile is taken for a new one");
   assert.deepEqual([b.type, b.minzoom, b.maxzoom], ["vector", 0, LAST_ZOOM]);
   assert.deepEqual(await ask(b.tiles[0]), [{ i: 3 }]); assert.deepEqual(said, [], "cut by the page: the helper has not come yet");
@@ -102,7 +121,7 @@ test("the protocol: set up once a map library; the page cuts until the helper is
   assert.deepEqual(said, ["take"]); assert.equal(first.bytes, 0, "moved, not copied: the page holds none of it");
   const [p, q] = await Promise.all([ask(b.tiles[0]), ask(b.tiles[0], "3/0/0")]);
   assert.deepEqual([p, q], [[{ i: 3 }], []]); assert.deepEqual(said, ["take", "cut", "cut"]);
-  const c = shapesSource(lib, "box", new LeanShapes(one(4)), start);
+  const c = shapesSource("box", new LeanShapes(one(4)), start);
   assert.deepEqual(await ask(c.tiles[0]), [{ i: 4 }]);
   dropShapes("box"); dropShapes("nobody");
   assert.deepEqual(await ask(c.tiles[0]), []);
