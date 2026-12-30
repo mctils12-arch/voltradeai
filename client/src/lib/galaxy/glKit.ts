@@ -53,33 +53,39 @@ export function bindTex(gl: WebGL2RenderingContext, unit: number, tex: WebGLText
   gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(kind, tex);
 }
 
-/** Smooth 3D noise, tileable, `n` cells a side, one byte each in `ch` channels: value noise in the first, finer in each next. */
-export function noiseCube(n: number, seed: number): Uint8Array {
-  const out = new Uint8Array(n * n * n * 4);
-  let s = seed >>> 0;
-  const rnd = (): number => { s = (s + 0x6d2b79f5) >>> 0; let t = s; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
-  for (let c = 0; c < 4; c++) {
-    const cells = [4, 8, 16, 32][c] * (n / 64) | 0 || 2;
-    const g = new Float32Array(cells ** 3 * 3);
-    for (let i = 0; i < g.length; i += 3) { const z = rnd() * 2 - 1, a = rnd() * Math.PI * 2, r = Math.sqrt(1 - z * z); g[i] = r * Math.cos(a); g[i + 1] = r * Math.sin(a); g[i + 2] = z; }
-    const at = (x: number, y: number, z: number): number => ((z % cells) * cells * cells + (y % cells) * cells + (x % cells)) * 3;
-    const k = cells / n, fade = (t: number): number => t * t * t * (t * (t * 6 - 15) + 10);
-    for (let z = 0; z < n; z++) for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
-      const X = x * k, Y = y * k, Z = z * k, xi = X | 0, yi = Y | 0, zi = Z | 0, fx = X - xi, fy = Y - yi, fz = Z - zi;
-      const d = (i: number, j: number, l: number): number => { const o = at(xi + i, yi + j, zi + l); return g[o] * (fx - i) + g[o + 1] * (fy - j) + g[o + 2] * (fz - l); };
-      const u = fade(fx), v = fade(fy), w = fade(fz), mix = (a: number, b: number, t: number): number => a + (b - a) * t;
-      const val = mix(mix(mix(d(0, 0, 0), d(1, 0, 0), u), mix(d(0, 1, 0), d(1, 1, 0), u), v), mix(mix(d(0, 0, 1), d(1, 0, 1), u), mix(d(0, 1, 1), d(1, 1, 1), u), v), w);
-      out[(z * n * n + y * n + x) * 4 + c] = Math.max(0, Math.min(255, Math.round((val * 0.75 + 0.5) * 255)));
-    }
-  }
-  return out;
-}
-export function noiseTexture(gl: WebGL2RenderingContext, n = 64, seed = 7): WebGLTexture {
-  const t = gl.createTexture()!;
-  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, t);
-  gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
-  gl.texImage3D(gl.TEXTURE_3D, 0, gl.RGBA8, n, n, n, 0, gl.RGBA, gl.UNSIGNED_BYTE, noiseCube(n, seed));
+/** Smooth 3D noise that repeats without a seam, 64 cells a side, four channels each twice as fine as the last. The chip
+ *  makes it itself: worked out on the page it held it up for a tenth of a second. */
+export interface NoiseCube { tex: WebGLTexture; ready(): boolean; failed(): boolean; dispose(): void }
+const NOISE_N = 64;
+export function noiseCube(gl: WebGL2RenderingContext, seed = 7): NoiseCube {
+  const q = program(gl, "noise", FULL_VERT, `#version 300 es
+precision highp float; precision highp int; in vec2 uv; out vec4 o; uniform float z; uniform int seed;
+vec3 g(ivec3 c,int n){ c=((c%n)+n)%n; uint x=uint(c.x)*73856093u^uint(c.y)*19349663u^uint(c.z)*83492791u^uint(seed*7919+n); x^=x>>16; x*=0x7feb352du; x^=x>>15; x*=0x846ca68bu; x^=x>>16;
+ float a=float(x&65535u)/65535.*6.2831853, h=float(x>>16)/32767.5-1.; float r=sqrt(max(0.,1.-h*h)); return vec3(r*cos(a),r*sin(a),h); }
+float pn(vec3 p,int n){ p*=float(n); vec3 i=floor(p), f=p-i, u=f*f*f*(f*(f*6.-15.)+10.); ivec3 c=ivec3(i); float v[8];
+ for(int k=0;k<8;k++){ ivec3 e=ivec3(k&1,(k>>1)&1,k>>2); v[k]=dot(g(c+e,n),f-vec3(e)); }
+ return mix(mix(mix(v[0],v[1],u.x),mix(v[2],v[3],u.x),u.y),mix(mix(v[4],v[5],u.x),mix(v[6],v[7],u.x),u.y),u.z); }
+void main(){ vec3 p=vec3(uv,z); o=clamp(vec4(pn(p,4),pn(p,8),pn(p,16),pn(p,31))*.78+.5,0.,1.); }`);
+  const tex = gl.createTexture()!;
+  gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, tex);
+  gl.texStorage3D(gl.TEXTURE_3D, 7, gl.RGBA8, NOISE_N, NOISE_N, NOISE_N);
   gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR); gl.texParameteri(gl.TEXTURE_3D, gl.TEXTURE_MAG_FILTER, gl.LINEAR);
-  gl.generateMipmap(gl.TEXTURE_3D);
-  return t;
+  let made = false;
+  return {
+    tex, failed: q.failed,
+    /** changes the bound framebuffer and the viewport the one time it draws */
+    ready() {
+      if (made) return true;
+      const p = q.ready();
+      if (!p) return false;
+      const fb = gl.createFramebuffer(), vao = gl.createVertexArray();
+      gl.bindFramebuffer(gl.FRAMEBUFFER, fb); gl.viewport(0, 0, NOISE_N, NOISE_N); gl.useProgram(p.p); gl.disable(gl.BLEND); gl.bindVertexArray(vao);
+      gl.uniform1i(p.at("seed"), seed);
+      for (let i = 0; i < NOISE_N; i++) { gl.framebufferTextureLayer(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, tex, 0, i); gl.uniform1f(p.at("z"), (i + 0.5) / NOISE_N); gl.drawArrays(gl.TRIANGLES, 0, 3); }
+      gl.deleteFramebuffer(fb); gl.deleteVertexArray(vao); q.dispose();
+      gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_3D, tex); gl.generateMipmap(gl.TEXTURE_3D); gl.bindTexture(gl.TEXTURE_3D, null);
+      return (made = true);
+    },
+    dispose() { if (!made) q.dispose(); gl.deleteTexture(tex); },
+  };
 }
