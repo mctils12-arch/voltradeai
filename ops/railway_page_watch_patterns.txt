@@ -1,0 +1,25 @@
+# Railway "watch paths" of the voltradeai-pages service: which releases build a
+# new page. The setting's copy, line for line without the comments. Gitignore
+# style, last match wins; server/watchPatterns.test.ts holds it against what the
+# page is really built from.
+#
+# Files the main server is built from as well (shared/, datacore/) deploy both:
+# the main server brings its own page, and the two are the same.
+/client/**
+/shared/**
+/datacore/**
+/script/**
+/attached_assets/**
+/server/pageServer.ts
+/server/pageRelease.ts
+/server/fileVersions.ts
+/ops/railway_watch_patterns.txt
+/vite.config.ts
+/tailwind.config.ts
+/postcss.config.js
+/components.json
+/tsconfig.json
+/package-lock.json
+/Dockerfile.page
+!/**/*.test.ts
+!/**/*.test.tsx

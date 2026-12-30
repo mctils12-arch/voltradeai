@@ -90,7 +90,10 @@ test("installFastTileZoom: present and future sources get it, a source's own fun
   const map = {
     addSource(id: string, spec: never) { sources[id] = { ...(spec as object) }; return this; },
     getSource: (id: string) => sources[id],
-    style: { tileManagers: { old: undefined } },
+    style: { tileManagers: { old: undefined } as Record<string, undefined> },
+    heard: [] as (() => void)[],
+    on(e: string, f: () => void) { assert.equal(e, "style.load"); this.heard.push(f); },
+    off(_: string, f: () => void) { this.heard = this.heard.filter((g) => g !== f); },
   };
   const orig = map.addSource;
   const own: TileZoomFn = () => 3;
@@ -100,11 +103,16 @@ test("installFastTileZoom: present and future sources get it, a source's own fun
   assert.equal(sources.a.calculateTileZoom, sources.old.calculateTileZoom, "one shared function, so one shared camera memory");
   map.addSource("b", { calculateTileZoom: own } as never);
   assert.equal(sources.b.calculateTileZoom, own);
+  sources.photo = {}; map.style.tileManagers.photo = undefined; // the style's own, made after the map
+  map.heard.forEach((f) => f());
+  assert.equal(sources.photo.calculateTileZoom, sources.a.calculateTileZoom);
   undo();
+  assert.equal(map.heard.length, 0);
   assert.equal(map.addSource, orig);
 });
 
 test("contract: a source's calculateTileZoom is what MapLibre walks the tile tree with", () => {
+  assert.match(ml("style/style.ts"), /for \(const id in nextState\.sources\) \{\s*this\.addSource\(id, nextState\.sources\[id\], \{validate: false\}\);[^]*?this\.fire\(new Event\('style\.load'\)\);/);
   assert.match(ml("tile/tile_manager.ts"), /calculateTileZoom: this\._source\.calculateTileZoom,/);
   assert.match(ml("geo/projection/covering_tiles.ts"), /const tileZoomFunc = options\.calculateTileZoom \|\| defaultCalculateTileZoom;/);
 });
@@ -463,7 +471,7 @@ test("datamap uses all seven, in the order they need", () => {
   assert.ok(at("maplibregl.setWorkerCount?.(") < created, "the worker count is read when the map is created");
   assert.ok(at("installFastValidation(map)") > created);
   assert.ok(at("installLabelUpdateFilter(map)") > created);
-  assert.ok(at("installPlacementPace(map)") > created);
+  assert.ok(at("installPlacementPace(map, undefined, { movingMs") > created);
   assert.ok(at("installFastTileZoom(map") > created);
   assert.ok(at("installSourceUpdateBudget(map") > created);
   assert.match(datamap, /endFirstPaintPlacement\(map\);\s*setMapSettled\(true\);\s*\}, 4000\);/, "ended before the settled layers mount");

@@ -15,6 +15,7 @@ import { FLEET2 } from "./aircraft2.mjs";
 import { buildAircraft } from "./airframe.mjs";
 import { SHIPS, buildShip } from "./ships.mjs";
 import { SATS, buildSat } from "./sats.mjs";
+import { LANDERS, buildLander } from "./landers.mjs";
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../client/public/models");
 const FLEET = [...FLEET1, ...FLEET2];
@@ -23,11 +24,12 @@ const jobs = [
   ...FLEET.map((s) => ({ id: s.id, kind: "aircraft", name: s.name, ref: s.ref, s, L: s.L })),
   ...SHIPS.map((s) => ({ id: `ship_${s.id}`, kind: "ship", name: s.name, ref: "typical proportions of the class; a general shape, never a named ship", s, L: s.L })),
   ...SATS.map((s) => ({ id: `sat_${s.id}`, kind: "satellite", name: s.name, ref: s.ref, s, L: 0 })),
+  ...LANDERS.map((s) => ({ id: `moon_${s.id}`, kind: "lander", name: s.name, ref: s.ref, s, L: 0 })),
 ];
 
 function build(j) {
-  const mk = j.kind === "aircraft" ? buildAircraft : j.kind === "ship" ? buildShip : buildSat;
-  const hi = mk(j.s, 1), lo = mk(j.s, 0), close = j.kind === "satellite" ? null : mk(j.s, 2); // satellites are drawn one at a time already
+  const mk = j.kind === "aircraft" ? buildAircraft : j.kind === "ship" ? buildShip : j.kind === "lander" ? buildLander : buildSat;
+  const hi = mk(j.s, 1), lo = mk(j.s, 0), close = j.kind === "satellite" || j.kind === "lander" ? null : mk(j.s, 2); // satellites are drawn one at a time already
   if (j.kind === "aircraft") { // never ship a craft with a part hanging in the air or glass dragged along the skin
     const L = looseParts(hi, j.L); if (L.length) throw new Error(`${j.id}: ${L.length} loose part(s), see loose.mjs`);
     if (!LONG_GLASS.has(j.id) && smearedGlass(hi, j.L, 1) + smearedGlass(close, j.L, 2)) throw new Error(`${j.id}: smeared window glass`);

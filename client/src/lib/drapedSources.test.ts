@@ -71,6 +71,26 @@ test("every ground tile gets the same tiles of every source, and is drawn again 
   assert.ok(a.out.some((o: Any) => o.again.some(Boolean)) && a.out.some((o: Any) => !o.again.some(Boolean)));
 });
 
+test("a large window that turns: pieces of the ground come and go on every frame, layers are switched off and on", async () => {
+  const r = rnd(5), looks: Look[] = [], types = ["fill", "line", "raster"];
+  const at = (z: number, n: number, x: number, y: number): [number, number][] => [...new Map(Array.from({ length: n }, () => [(1120 + x + Math.floor(r() * 7)) >> (12 - z), (1600 + y + Math.floor(r() * 5)) >> (12 - z)] as [number, number]).map((t) => [t.join(), t])).values()];
+  let l: Look = { ground: at(12, 22, 0, 0), sources: Array.from({ length: 12 }, (_, s) => ({ z: 9 + (s % 5), tiles: s % 5 === 4 ? [[2241, 3201], [2242, 3203]] as [number, number][] : at(9 + (s % 5), 9, 0, 0), revision: s % 2 ? 0 : 3, type: types[s % 3] })) };
+  for (let f = 0; f < 500; f++) {
+    l = structuredClone(l);
+    const x = Math.floor(f / 60);
+    if (r() < 0.8) { l.ground.splice(Math.floor(r() * l.ground.length), 1 + Math.floor(r() * 2)); l.ground = [...new Map([...l.ground, ...at(12, 2, x, 0)].map((g) => [g.join(), g])).values()]; }
+    if (r() < 0.05) l.ground.reverse();
+    for (const [i, s] of l.sources.entries()) {
+      if (r() < 0.06) s.type = s.type === "symbol" ? types[i % 3] : "symbol"; // away for a while, or for one frame
+      if (s.z < 13 && r() < 0.15) s.tiles = [...new Map([...s.tiles.slice(r() < 0.5 ? 1 : 0), ...at(s.z, 1, x, 0)].map((t) => [t.join(), t])).values()];
+      if (r() < 0.02) s.revision++;
+    }
+    looks.push(l);
+  }
+  const a = await fly(false, looks), b = await fly(true, looks);
+  for (let i = 0; i < looks.length; i++) assert.deepEqual(b.out[i], a.out[i], `frame ${i}`);
+});
+
 test("nothing is sorted while nothing moves", async () => {
   const { RenderToTexture, TerrainTileManager, OverscaledTileID } = await load();
   const tm = Object.create(TerrainTileManager.prototype), rtt = Object.create(RenderToTexture.prototype), g = new OverscaledTileID(5, 0, 5, 3, 3);

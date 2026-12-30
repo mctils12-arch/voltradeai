@@ -205,6 +205,9 @@ export function selectTiles(view: MoonView, opts: {
   /** lowest and highest ground of a tile, metres (rangeOf in moonRelief.ts). Without it every tile might hold the Moon's
    *  highest peak, and from a mile up that is ten kilometres of ground beyond the picture's edge. */
   range?: (t: TileId) => readonly [number, number];
+  /** finest level the GROUND is cut to when the pictures end before it: beside a lander one piece of a 5 km tile is 166 m
+   *  long, and the ground between its corners is metres off the elevation. The picture is then the coarser one's part. */
+  groundTo?: number;
 } = {}): DrawTile[] {
   // Work on the ground really under the eye, not the mean sphere. The seas lie 2 to 3 km below it, so a camera low over
   // Hadley or Tranquility is INSIDE the mean sphere, and every distance and horizon below came out as nonsense: the
@@ -213,9 +216,9 @@ export function selectTiles(view: MoonView, opts: {
   const v: MoonView = { ...view, eye: { x: view.eye.x * s, y: view.eye.y * s, z: view.eye.z * s } };
   const splitPx = opts.splitPx ?? SPLIT_TEXEL_PX;
   const maxTiles = opts.maxTiles ?? 260;
-  const eyeLen = Math.max(1.00001, len(v.eye));
+  const trueLen = len(v.eye), eyeLen = Math.max(1.000001, trueLen);   // 2 m at the least
   const horizon = Math.acos(1 / eyeLen);     // a peak beyond it still shows: each tile adds the horizon of its own top
-  const eyeDir = { x: v.eye.x / eyeLen, y: v.eye.y / eyeLen, z: v.eye.z / eyeLen };
+  const eyeDir = { x: v.eye.x / trueLen, y: v.eye.y / trueLen, z: v.eye.z / trueLen };
   // frustum side planes through the eye (inward normals), from the pinhole and the view rectangle
   const pad = 24;
   const plane = (a: Vec3, sa: number, m: number): Vec3 => {
@@ -243,7 +246,8 @@ export function selectTiles(view: MoonView, opts: {
     // ground seen edge-on needs fewer texels: scale the demand by how squarely the eye sees it (never below 0.3)
     const cosView = Math.max(0.3, Math.min(1, (eyeLen * Math.cos(gap) - 1) / dist));
     const texelPx = (((degPerTile(t.level) * D2R) / 256) / dist) * v.k * v.dpr * Math.sqrt(cosView);
-    const kids = t.level < ROOT_LEVEL + 1 || (texelPx > split && canSplit(t));
+    const kids = t.level < ROOT_LEVEL + 1 || (texelPx > split && canSplit(t))
+      || (t.level < (opts.groundTo ?? 0) && degPerTile(t.level) * D2R > dist * GROUND_CUT);
     if (kids && out.length >= maxTiles) full = true;
     if (kids && !full) {
       for (let i = 0; i < 4; i++) visit({ level: t.level + 1, x: t.x * 2 + (i & 1), y: t.y * 2 + (i >> 1) });
@@ -263,6 +267,9 @@ export function selectTiles(view: MoonView, opts: {
   }
   return out;
 }
+
+/** `groundTo`: a tile is cut again while it is longer than this many times its distance from the eye. */
+const GROUND_CUT = 0.8;
 
 /** A tile splits while its children are served, or while they still lead to the first served level. */
 export function canSplit(t: TileId): boolean {
@@ -301,11 +308,12 @@ export function litArrivalDir(dir: Vec3, toSun: Vec3, minLit = 0.72): Vec3 {
 
 // ── elevation on the CPU (labels, camera floor) ─────────────────────────────
 
+const same = (m: number): number => m;
 /** Bilinear height in metres from the decoded grid; longitude wraps, latitude clamps. */
-export function sampleHeightM(grid: Int16Array | null, lonDeg: number, latDeg: number, w: number = HEIGHT.W, h: number = HEIGHT.H): number {
+export function sampleHeightM(grid: Int16Array | null, lonDeg: number, latDeg: number, w: number = HEIGHT.W, h: number = HEIGHT.H, as: (m: number) => number = same): number {
   if (!grid) return 0;
   const fx = (((lonDeg + 180) / 360) * w - 0.5 + w * 4) % w;
   const fy = Math.max(0, Math.min(h - 1, ((90 - latDeg) / 180) * h - 0.5));
   const x0 = Math.floor(fx), y0 = Math.floor(fy), x1 = (x0 + 1) % w, y1 = Math.min(h - 1, y0 + 1), a = fx - x0, b = fy - y0;
-  return (grid[y0 * w + x0] * (1 - a) + grid[y0 * w + x1] * a) * (1 - b) + (grid[y1 * w + x0] * (1 - a) + grid[y1 * w + x1] * a) * b;
+  return (as(grid[y0 * w + x0]) * (1 - a) + as(grid[y0 * w + x1]) * a) * (1 - b) + (as(grid[y1 * w + x0]) * (1 - a) + as(grid[y1 * w + x1]) * a) * b;
 }

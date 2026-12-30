@@ -34,6 +34,7 @@ import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError }
 import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
 import { bootAmbientRadiationPoll, latestAmbientRadiation } from "./ambientRadiation";
 import { version as pkgVersion } from "../package.json";
+import { pageVersion } from "./pageRelease";
 import {
   archiveVessels, archiveTrains, compressOldHoursAsync, rollupOldDaysAsync,
   recentTrackCached, archiveStats, archiveBaseDir,
@@ -186,6 +187,7 @@ import { gaugePoints, plantsNearGauges, powerplantTable } from "./riverPlants";
 import { plantsUnderAlerts } from "./plantsUnderAlerts";
 import { bootChainArchive } from "./optionsChainArchive";
 import { bootOiArchive } from "./optionsOiArchive";
+import { bootPaperLog } from "./optionsPaperLog";
 import { bootPricePanel } from "./pricePanel";
 import { bootWalkforward } from "./walkforward";
 import { bootEdgeP2 } from "./edgeP2";
@@ -597,8 +599,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     // (new layer rows) while still running an old bundle (no effects for
     // them) — pill flips, label stays "off", nothing renders (the
     // 2026-07-04 production desync). The client compares against its
-    // baked-in version and tells the user to reload.
-    res.json({ layers: freshLayers, server_version: pkgVersion });
+    // baked-in version and tells the user to reload. page_version is what that
+    // comparison uses: page files can be newer than this server (server/pageRelease.ts).
+    res.json({ layers: freshLayers, server_version: pkgVersion, page_version: pageVersion() });
   });
 
   // Live aircraft overlay (RAW) — community ADS-B chain, THREE deep
@@ -1793,6 +1796,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   bootChainArchive();
   // Index-option open-interest sidecar (Edge P1 gate 1; optionsOiArchive.ts).
   bootOiArchive();
+  // LOG-ONLY test of one sold-put rule at real quotes (server/optionsPaperLog.ts):
+  // market-data reads and one JSON file, no orders. VOLTRADE_OPTIONS_PAPER_LOG=off.
+  bootPaperLog();
 
   // Survivorship-reduced 2016+ daily price panel (human order 2026-10-28;
   // server/pricePanel.ts): nightly 20:15-04:00 ET, paced, resumable, disk-
