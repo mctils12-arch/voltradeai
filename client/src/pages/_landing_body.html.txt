@@ -12,7 +12,7 @@
     <div class="nav-cta">
       <a href="/login" data-route="/login" class="btn btn-quiet" data-when="out">Log in</a>
       <a href="/login?new=1" data-route="/login?new=1" class="btn btn-primary" data-when="out">Create account</a>
-      <a href="/profile" data-route="/profile" class="btn btn-quiet" data-when="in">Profile</a>
+      <a href="/profile" data-route="/profile" class="btn btn-quiet nav-me" data-when="in"><i id="me-letter" aria-hidden="true"></i><span>Your account</span></a>
       <a href="/app#/data" class="btn btn-primary" data-when="in">Open the map</a>
     </div>
   </div>
@@ -31,6 +31,7 @@
         <a href="/app#/data" class="btn btn-primary btn-xl" data-when="in">Open the live map</a>
         <a href="/app#/analyze/options" class="btn btn-line btn-xl" data-when="in">Look up a stock</a>
       </div>
+      <p class="hero-me" data-when="in"><span>You&rsquo;re signed in as <b id="me-email"></b></span><button type="button" id="me-out">Sign out</button></p>
     </div>
     <img class="hero-globe" src="/landing/satellites.webp" width="780" height="710" fetchpriority="high"
       alt="The live 3D globe over the Americas, with thousands of satellites drawn in orbit around it" />

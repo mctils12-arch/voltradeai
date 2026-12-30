@@ -35,10 +35,24 @@ export default function LandingPage() {
       cleanups.push(() => root.removeEventListener("click", onClick));
     }
 
-    // Signed in already: the buttons say "Open the map" instead of "Create account".
-    fetch("/api/auth/me", { credentials: "include" }).then((r) => r.json()).then((me: { authenticated?: boolean }) => {
-      if (!cancelled && root && me?.authenticated) root.dataset.account = "in";
+    // Signed in already: the buttons say "Open the map" instead of "Log in", and the page says whose account it is.
+    fetch("/api/auth/me", { credentials: "include" }).then((r) => r.json()).then((me: { authenticated?: boolean; email?: string }) => {
+      if (cancelled || !root || !me?.authenticated) return;
+      const put = (id: string, text: string) => { const el = document.getElementById(id); if (el) el.textContent = text; };
+      put("me-email", me.email ?? "your account"); put("me-letter", (me.email ?? "").charAt(0));
+      root.dataset.account = "in";
     }).catch(() => { /* no answer: the signed-out buttons work for everybody */ });
+    const out = document.getElementById("me-out") as HTMLButtonElement | null;
+    if (out) {
+      const onOut = () => {
+        out.disabled = true;
+        fetch("/api/auth/logout", { method: "POST", credentials: "include" })
+          .then((r) => { if (!r.ok) throw new Error(String(r.status)); window.location.assign("/"); }) // a fresh page, with Log in
+          .catch(() => { out.disabled = false; out.textContent = "Try again"; });
+      };
+      out.addEventListener("click", onOut);
+      cleanups.push(() => out.removeEventListener("click", onOut));
+    }
 
     // ── DATA INTELLIGENCE section wiring (additive, directive 2026-07-04).
     // Live stats and the early-access form must work even if the globe

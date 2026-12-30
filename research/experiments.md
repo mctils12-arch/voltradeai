@@ -129408,3 +129408,14 @@ STARVED: yes. Queued: a count by function of placing labels and of each source's
 
 **Rollback:** revert. The older trading panels are unchanged.
 STARVED: no.
+
+## 2026-12-29 [PRODUCT] — The front page says whose account is signed in (client/src/pages/landing.tsx, _landing_body.html.txt, _landing_styles.css.txt)
+VERSION: set when it is released.
+TERRITORY: T-CLIENT, the front page. No server file.
+BACKTEST: N/A.
+WHY (owner, 2026-12-30T00:42Z): "And there is no login button on the home page".
+FOUND: live, signed out, at both addresses: Log in is at the top and under the headline at 1440, 768 and 500 px, after loading and at the foot of the page. Signed in, both turn into "Profile" and "Open the map", and nothing says why. Each address keeps its own sign-in, so one can be signed in and the other not. The service worker never answers a page, and pages are sent no-store, so an old copy is not the likely cause.
+CHANGED: signed in, the bar shows the account's letter and "Your account", and a line under the headline's buttons names the address signed in, with Sign out. Signed out, nothing changes.
+FALSIFIED BY: a report of a missing Log in from somebody whose page shows no address.
+ROLLBACK: revert.
+STARVED: no.
