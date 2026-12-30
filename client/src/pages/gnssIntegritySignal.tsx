@@ -1,18 +1,13 @@
-// GnssIntegritySignalView — the FIRST live SIGNAL detail page for a root
-// past ladder gate 2 (#/data/gnss-integrity). datacore/signal_ladder.json's
-// gnss_integrity_adsb entry: GATE 2 (SIGNAL) PASS, re-confirmed and
-// strengthened 2026-08-15 at 4 accumulated archive days; GATE 1 is
-// PARTIAL — DTU Space's Bornholm RF station independently corroborates the
-// phenomenon/region, not the exact sample days (research/open_questions.md).
-// Reads /api/data/gnss-integrity-signal (server/gnssIntegritySignal.ts) —
-// a live, no-token aggregate computed over a rolling window of the
-// aircraft archive. PREMIUM EXPERIENCE STANDARD (c): every number here
-// carries freshness/provenance, and the honest caveats (gate-1-partial,
-// small sample) are surfaced as prominently as the pass verdict itself —
-// this is a SIGNAL, not tradeable, and says so.
-// Reuses .vt-filings-*/.vt-quality-*/.vt-ladder-badge-* — no new CSS.
-import { useEffect, useState } from "react";
+// GPS interference over the Baltic (#/data/gnss-integrity): how often aircraft
+// there report lost GPS accuracy against aircraft near New York and Paris
+// (server/gnssIntegritySignal.ts). A pattern that held up in tests, not a
+// trading signal, and the page gives its limits as plainly as its result.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, Radio } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { gnssResultLine, gnssSinceAugustLine } from "@/lib/pageFigures";
+import { relativeAge } from "@/lib/signalProducts";
+import { dayWords } from "@/lib/dayWords";
 
 interface BandRow {
   band: string;
@@ -30,7 +25,6 @@ interface SignalPayload {
   warming_up?: boolean;
   root_id?: string;
   generated_at?: string;
-  gate?: { current_gate: number; status: string };
   verdict?: "PASS" | "FAIL" | "INCONCLUSIVE";
   bands?: BandRow[];
   region?: {
@@ -42,14 +36,10 @@ interface SignalPayload {
     candidate: { days_read: string[]; days_missing: string[]; rows_scanned: number; truncated: boolean };
     control: { days_read: string[]; days_missing: string[]; rows_scanned: number; truncated: boolean };
   };
-  methodology_note?: string;
-  caveats?: string[];
-  license?: { source: string; note: string };
-  note?: string;
 }
 
 const BAND_LABEL: Record<string, string> = {
-  cruise: "Cruise (≥25,000 ft)", mid: "Mid (10–25,000 ft)", low: "Low (<10,000 ft)", ground: "Ground",
+  cruise: "Cruising (above 25,000 ft)", mid: "Middle (10,000 to 25,000 ft)", low: "Low (below 10,000 ft)", ground: "On the ground",
 };
 
 function pct(n: number): string {
@@ -60,23 +50,8 @@ function pval(p: number): string {
 }
 
 export default function GnssIntegritySignalView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<SignalPayload | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/gnss-integrity-signal");
-        if (!r.ok) throw new Error(String(r.status));
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<SignalPayload>("/api/data/gnss-integrity-signal");
+  const data = feed.data;
 
   const bands = data?.bands ?? [];
 
@@ -86,71 +61,72 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Radio size={16} />
         <div>
-          <div className="vt-filings-title">GNSS integrity anomaly — Baltic corridor</div>
+          <h1 className="vt-filings-title">GPS interference over the Baltic Sea</h1>
           <div className="vt-filings-sub">
-            {data && !data.warming_up
-              ? <>gate 2 (SIGNAL) {(data.gate?.status || "").replace("gate2_", "")} · derived from our own ADS-B position archive</>
-              : error ? "feed error — retry on refresh" : "loading…"}
+            Aircraft that lost GPS accuracy near Gdańsk and Gotland, from the signals they send.
           </div>
         </div>
+        <CopyLink />
       </div>
 
-      {error && <div className="vt-filings-state">Could not load the signal — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && <div className="vt-filings-state">First archive scan in progress — retry shortly.</div>}
-
-      {!error && data && !data.warming_up && (
+      <FeedBody feed={feed} warming="The server is reading its aircraft record. This can take a few minutes.">
+      {data && (
         <div className="vt-streams-body om-sb">
           <section className="vt-quality-section">
             <div className="vt-quality-section-head">
-              <span>Verdict</span>
+              <h2>Result</h2>
               <span className="vt-quality-section-sub">
-                {data.region?.candidate_label} vs. {data.region?.control_label}
+                {data.region?.candidate_label ?? "Baltic corridor"} compared with New York and Paris
               </span>
             </div>
             <div className="vt-ladder-row">
               <div className="vt-ladder-row-top">
-                <span className="vt-ladder-row-name">GPS position-integrity degradation (nic==0), broadcast-origin only</span>
+                <span className="vt-ladder-row-name">Aircraft reporting that their GPS position can't be trusted</span>
                 <span className={`vt-ladder-badge vt-ladder-badge-${data.verdict === "PASS" ? "pass" : data.verdict === "FAIL" ? "fail" : "pending"}`}>
-                  {data.verdict === "PASS" ? "gate 2 pass" : data.verdict || "—"}
+                  {data.verdict === "PASS" ? "pattern found" : data.verdict === "FAIL" ? "pattern not found" : bands.length > 0 ? "not clear" : "too few flights to say"}
                 </span>
+              </div>
+              <div className="vt-ladder-row-note">
+                A jammer on the ground reaches aircraft high up but not those near the ground, so we expected higher rates at
+                cruising and middle heights only. {bands.length > 0 ? gnssResultLine(bands) : "There are not enough flights yet to tell."}
               </div>
             </div>
           </section>
 
           <section className="vt-quality-section">
             <div className="vt-quality-section-head">
-              <span>Per-altitude-band statistics</span>
-              <span className="vt-quality-section-sub">one-tailed exact binomial test, p&lt;0.01 significance bar</span>
+              <h2>By height</h2>
+              <span className="vt-quality-section-sub">higher counts as real only when chance would give it less than 1 time in 100</span>
             </div>
             {bands.length === 0 && (
-              <div className="vt-filings-state">No broadcast-origin rows in both regions for the current window yet.</div>
+              <div className="vt-filings-state">There are no flights in both areas for these days yet.</div>
             )}
             {bands.length > 0 && (
               <div className="vt-filings-tablewrap">
                 <table className="vt-filings-table">
                   <thead>
                     <tr>
-                      <th>Band</th>
-                      <th className="num">Candidate</th>
-                      <th className="num">Candidate rate</th>
-                      <th className="num">Control rate</th>
-                      <th className="num">p-value</th>
-                      <th>Elevated?</th>
+                      <th>Height</th>
+                      <th className="num">Reports without GPS accuracy</th>
+                      <th className="num">Share, Baltic</th>
+                      <th className="num">Share, New York and Paris</th>
+                      <th className="num">Odds of chance (p)</th>
+                      <th>Higher?</th>
                     </tr>
                   </thead>
                   <tbody>
                     {bands.map((b) => (
                       <tr key={b.band}>
-                        <td data-l="Band">{BAND_LABEL[b.band] || b.band}</td>
-                        <td data-l="Candidate" className="num">{b.candidate_k}/{b.candidate_n}</td>
-                        <td data-l="Candidate rate" className="num">{pct(b.candidate_n ? b.candidate_k / b.candidate_n : 0)}</td>
-                        <td data-l="Control rate" className="num">{pct(b.control_rate)}</td>
-                        <td data-l="p-value" className="num">{pval(b.p_value)}</td>
-                        <td data-l="Elevated?">
+                        <td data-l="Height">{BAND_LABEL[b.band] || b.band}</td>
+                        <td data-l="Reports without GPS accuracy" className="num">{b.candidate_k.toLocaleString()} of {b.candidate_n.toLocaleString()}</td>
+                        <td data-l="Share, Baltic" className="num">{pct(b.candidate_n ? b.candidate_k / b.candidate_n : 0)}</td>
+                        <td data-l="Share, New York and Paris" className="num">{pct(b.control_rate)}</td>
+                        <td data-l="Odds of chance (p)" className="num">{pval(b.p_value)}</td>
+                        <td data-l="Higher?">
                           <span className={`vt-ladder-badge vt-ladder-badge-${b.elevated ? "pass" : "raw"}`}>
-                            {b.elevated ? "elevated" : "not elevated"}
+                            {b.elevated ? "higher" : "not higher"}
                           </span>
-                          {b.expected_to_elevate && <span className="vt-filings-sub" style={{ marginLeft: 6 }}>(expected)</span>}
+                          {b.expected_to_elevate && <span className="vt-filings-sub" style={{ marginLeft: 6 }}>(expected to be higher)</span>}
                         </td>
                       </tr>
                     ))}
@@ -161,34 +137,49 @@ export default function GnssIntegritySignalView({ onBack }: { onBack: () => void
           </section>
 
           <section className="vt-quality-section">
-            <div className="vt-quality-section-head"><span>Freshness</span></div>
+            <div className="vt-quality-section-head"><h2>What it is based on</h2></div>
             <div className="vt-filings-sub">
-              candidate region: {data.freshness?.candidate.days_read.length ?? 0} day(s) read
-              {data.freshness?.candidate.days_missing.length ? `, ${data.freshness.candidate.days_missing.length} missing` : ""}
-              {" "}({data.freshness?.candidate.rows_scanned.toLocaleString()} rows scanned) ·
-              archive carries this field only since {data.freshness?.writer_live_since} · generated {data.generated_at}
+              {data.freshness?.candidate.days_read.length ?? 0} day{data.freshness?.candidate.days_read.length === 1 ? "" : "s"} of flights
+              {data.freshness?.candidate.days_missing.length ? `, with ${data.freshness.candidate.days_missing.length} more missing` : ""}
+              {" "}and {(data.freshness?.candidate.rows_scanned ?? 0).toLocaleString()} position reports read for the Baltic.
+              {data.freshness?.writer_live_since ? ` We have recorded GPS accuracy since ${dayWords(data.freshness.writer_live_since.slice(0, 10))}.` : ""}
+              {" "}Worked out {relativeAge(data.generated_at)}.
             </div>
           </section>
 
           <section className="vt-quality-section">
-            <div className="vt-quality-section-head"><span>Method &amp; honest caveats</span></div>
-            <div className="vt-filings-sub">{data.methodology_note}</div>
-            {(data.caveats || []).map((c, i) => (
-              <div key={i} className="vt-filings-sub" style={{ color: "var(--accent-orange)" }}>⚠ {c}</div>
-            ))}
+            <div className="vt-quality-section-head"><h2>What to keep in mind</h2></div>
+            <div className="vt-filings-sub">
+              Only positions that aircraft send themselves are counted. Positions worked out by ground receivers are left out,
+              because they say nothing about the aircraft's own GPS. A high rate at every height would point to bad data and
+              would count as a failed test.
+            </div>
+            <div className="vt-filings-sub" style={{ color: "var(--accent-orange)" }}>
+              A monitoring station of DTU Space on Bornholm, an island just west of this area, confirms that GPS interference
+              was real and frequent there in 2026. It does not confirm it for each day shown here.
+            </div>
+            <div className="vt-filings-sub" style={{ color: "var(--accent-orange)" }}>
+              The record is young, and the rates move as more days come in. {gnssSinceAugustLine(bands)}
+            </div>
+            <div className="vt-filings-sub" style={{ color: "var(--accent-orange)" }}>
+              This is not a trading signal. It is not a warning service either. Don't use it to plan a flight.
+            </div>
           </section>
 
           <section className="vt-quality-section">
-            <div className="vt-quality-section-head"><span>Source &amp; license</span></div>
-            <div className="vt-filings-sub">{data.license?.note}</div>
+            <div className="vt-quality-section-head"><h2>Sources</h2></div>
             <div className="vt-filings-sub">
-              Gate-1 phenomenon corroboration: DTU Space's Tein RF monitoring station on Bornholm, as
-              reported by Danish public broadcaster DR (2026-08-15) — independent of this signal's own
-              ADS-B source, not derived from it.
+              Aircraft positions come from adsb.lol (ODbL 1.0), with adsb.fi and airplanes.live as backups for
+              non-commercial use.
+            </div>
+            <div className="vt-filings-sub">
+              The monitoring station on Bornholm (Tein) is as reported by the Danish broadcaster DR on Aug 15, 2026. It is
+              independent of our aircraft data.
             </div>
           </section>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

@@ -31,7 +31,8 @@ import { cityTilesHandler } from "./cityTiles";
 import { cityPhotoHandler } from "./cityPhotos";
 import { saveSnapshot, loadSnapshot } from "./derivedSnapshot";
 import { bootWaterViolatorsPoll, latestWaterViolators, waterViolatorsLastError } from "./waterViolators";
-import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, REALTIME_FEED } from "./alpacaFeed";
+import { resolveAlpacaFeed, alpacaErrorBody, mergeRealtimeTrades, newestTradingDay, REALTIME_FEED } from "./alpacaFeed";
+import { loadSnapshots, normalizeSymbol, parseSymbolList, toProviderSymbol } from "./marketSymbols";
 import { bootAmbientRadiationPoll, latestAmbientRadiation } from "./ambientRadiation";
 import { version as pkgVersion } from "../package.json";
 import { pageVersion } from "./pageRelease";
@@ -85,12 +86,16 @@ import { registerArgoRoutes } from "./argoFloat";
 import { registerSalinityRoutes } from "./oceanSalinity";
 import { registerAuthRoutes, db, requireOwner } from "./auth";
 import { publicPython, PublicPythonBusy } from "./publicPython";
+import { engineSentence } from "./engineSentence";
 import { liveSiteReport } from "./siteReport";
 import { registerBotRoutes, publicJobsReport } from "./bot";
-import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources } from "./vesselStream";
+import { vesselStreamEnabled, bootVesselStream, vesselFeedHealth, vesselLayerStatus, vesselNeverFramed, aisstreamDialDue, aisstreamNote, withRegionalSources, vesselReachNote } from "./vesselStream";
 import { startNorwayAis, KYSTVERKET_AIS_ATTRIBUTION, KYSTVERKET_AIS_COVERAGE } from "./aisNorway";
 import { mapDigitrafficAis, freshAisFixes, aisSog, aisCog, aisSize, aisHeading, DIGITRAFFIC_AIS_ATTRIBUTION, DIGITRAFFIC_AIS_LOCATIONS_URL, DIGITRAFFIC_AIS_VESSELS_URL } from "./aisFeed";
 import { vesselTrackPayload, newerVesselFix } from "./vesselTrackSanity";
+import { trackAnswer, trackHours, trackId, trackRequest } from "./apiTrack";
+import { v1QueryProblem } from "./v1Params";
+import { contractsPart, publicArchiveStats, topCount } from "./v1Answers";
 import { expandBbox1dp, buildVesselSnapshot, sinceUnchanged, shouldRebuildSnapshot, VESSEL_SNAPSHOT_TTL_MS, type VesselSnapshot } from "./liveDelta";
 import { vesselFindHandler } from "./vesselFind";
 import { cableShipsHandler } from "./cableShips";
@@ -100,7 +105,7 @@ import { computeShadowStatsAsync } from "./shadowFleet";
 import { setFoldMismatchHook } from "./vesselArchiveFold";
 import { computePortDwellAsync, portsFromSites } from "./portDwell";
 import { registerPortAnchorage } from "./portAnchorage";
-import { cachedGraphSync, bootGraphPoll, neighborhood, resolveEntityId, setGraphPollAuditWriter } from "./entityGraph";
+import { cachedGraphSync, bootGraphPoll, neighborhood, parseHops, resolveEntityId, setGraphPollAuditWriter } from "./entityGraph";
 import { cachedGemMethaneProximity, MATCH_RADIUS_KM } from "./gemMethaneProximity";
 import { cachedGemCoalMineFeatures } from "./gemCoalMineFeatures";
 import { cachedGemCoalTerminals } from "./gemCoalTerminals";
@@ -119,7 +124,7 @@ import {
 } from "./owmTiles";
 import { createApiKeyStore, SELF_SERVE_MAX_KEYS, SELF_SERVE_TIER } from "./apiKeyAccounts";
 import {
-  parseApiKeys, makeRateLimiter, meterUsage, apiMeta, agentToolSpec, openApiSpec, LICENSE_MARKS, ApiTier,
+  parseApiKeys, makeRateLimiter, rateLimitHeaders, meterUsage, apiMeta, agentToolSpec, agentToolsAs, toolFormat, TOOL_FORMATS, openApiSpec, LICENSE_MARKS, ApiTier,
 } from "./apiProduct";
 import { addToWaitlist } from "./waitlist";
 import {
@@ -131,6 +136,7 @@ import { bootForm4Poll, latestForm4Filings } from "./edgarForm4";
 import { form4History } from "./edgarForm4FiledHistory";
 import { peekAircraftHexes, entityForHex, loadEntitySpine } from "./aircraftEntities";
 import { bootAircraftArchiveWarm, sendWarming } from "./aircraftArchiveWarm";
+import { installKeptAnswers } from "./keptAnswers";
 import { bootAlertsPoll, latestAlerts } from "./nwsAlerts";
 import { registerStormReportRoutes } from "./spcReports";
 import { registerHurricaneRoutes } from "./nhcStorms";
@@ -150,8 +156,8 @@ import { bootFailuresPoll, latestFailures } from "./fdicBanks";
 import { bootComplaintsPoll, latestComplaintStats } from "./nhtsaComplaints";
 import { bootGridDemandPoll, latestDemand, latestDemandPoll, gridDemandEnabled } from "./gridDemand";
 import { bootGridGenerationPoll, latestGeneration, latestGenerationPoll, gridGenerationEnabled } from "./gridGeneration";
-import { bootEpaCamdPoll, latestEpaCamd, aggregateByFacility, epaCamdUsingDemoKey } from "./epaCamd";
-import { bootGridStressPoll, latestGridStress, gridStressEnabled, REGION_LABEL } from "./gridStress";
+import { bootEpaCamdPoll, latestEpaCamd, aggregateByFacility, quarterCoverage, epaCamdUsingDemoKey } from "./epaCamd";
+import { bootGridStressPoll, latestGridStress, gridStressEnabled, REGION_LABEL, STRAIN_WITHHELD_REASON } from "./gridStress";
 import { bootSuperfundPoll, latestSuperfund } from "./superfund";
 import { floodZoneAt } from "./femaFlood";
 import { latestPfas } from "./pfas";
@@ -216,8 +222,8 @@ import { boot13FPoll, latest13FFilings, trimHoldings, FOCUSED_MAX_HOLDINGS } fro
 import { filings13fHistory } from "./edgar13fFiledHistory";
 import { bootFredPoll, latestFredSeries, buildMacroPayload, fredEnabled } from "./fredMacro";
 import { raceDeadline, slotExpired, makeSlot, ROUTE_DEADLINE_MS, type InflightSlot } from "./routeGuards";
-import { bootContractsPoll, latestContracts } from "./usaSpending";
-import { bootFdaPoll, latestFdaEvents } from "./fdaEvents";
+import { bootContractsPoll, latestContracts, contractsForPage } from "./usaSpending";
+import { bootFdaPoll, latestFdaEvents, servedFdaEvents } from "./fdaEvents";
 import { bootClinicalTrialsPoll, latestClinicalTrials } from "./clinicalTrials";
 import { annotateWithTicker, loadSponsorIndex } from "./clinicalTrialsTicker";
 import { bootAppStorePoll, latestAppStoreRankings, lookupAppStoreTickerHistory, readAppStoreAggregateHistory } from "./appStoreRankings";
@@ -225,7 +231,7 @@ import { bootGithubActivityPoll, latestGithubActivity, lookupGithubOrgHistory, r
 import { bootUsgsPoll, latestGauges } from "./usgsWater";
 import { registerRiverGaugesNational } from "./usgsWaterNational";
 import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
-import { bootStreamsInventoryPoll, feedsWithSavedData, getStreamsInventoryCached } from "./streamsInventory";
+import { bootStreamsInventoryPoll, feedsWithSavedData, getStreamsInventoryCached, publicInventory } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
 import { attachLayerContracts, layerHealthList } from "./layerContract";
 import { applyRuntimeStatus, type RegistryLayer } from "./layerRuntimeStatus";
@@ -329,6 +335,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   registerPlaneKeyRoutes(app, planeKeys, requireOwner, (req) => accounts.accountOf(req)?.id ?? null);
   registerBotRoutes(app);
 
+  // Data pages show their last saved answer, with its age, while the server
+  // reads the data again after a restart (server/keptAnswers.ts). Before the
+  // data routes, after the account and bot routes, which it never touches.
+  installKeptAnswers(app);
+
   // ── Watchlist persistence ─────────────────────────────────────────────────
   try {
     db.prepare("CREATE TABLE IF NOT EXISTS watchlists (user_email TEXT, ticker TEXT, added_at TEXT, PRIMARY KEY (user_email, ticker))").run();
@@ -339,10 +350,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     if (!session) return res.json({ tickers: [] });
 
     const sessionRow = db.prepare("SELECT user_id FROM sessions WHERE token = ?").get(session) as any;
-    if (!sessionRow) return res.json({ tickers: [] });
+    if (!sessionRow) return res.status(401).json({ error: "Not authenticated" });
 
     const user = db.prepare("SELECT email FROM users WHERE id = ?").get(sessionRow.user_id) as any;
-    if (!user) return res.json({ tickers: [] });
+    if (!user) return res.status(401).json({ error: "Not authenticated" });
 
     const rows = db.prepare("SELECT ticker FROM watchlists WHERE user_email = ? ORDER BY added_at DESC").all(user.email) as any[];
     res.json({ tickers: rows.map((r: any) => r.ticker) });
@@ -358,15 +369,19 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const user = db.prepare("SELECT email FROM users WHERE id = ?").get(sessionRow.user_id) as any;
     if (!user) return res.status(401).json({ error: "Not authenticated" });
 
-    const { ticker } = req.body || {};
-    if (!ticker || typeof ticker !== "string") return res.status(400).json({ error: "Ticker required" });
-    if (!/^[A-Za-z.]{1,10}$/.test(ticker)) return res.status(400).json({ error: "Invalid ticker format" });
+    // Dash class shares (BRK-B) are fine to save; the price read maps them for the provider.
+    const ticker = normalizeSymbol(req.body?.ticker);
+    if (!ticker) return res.status(400).json({ error: "That is not a symbol we can look up. Use a form like AAPL or BRK.B." });
 
     try {
       db.prepare("INSERT OR IGNORE INTO watchlists (user_email, ticker, added_at) VALUES (?, ?, ?)").run(
-        user.email, ticker.toUpperCase(), new Date().toISOString()
+        user.email, ticker, new Date().toISOString()
       );
-    } catch (e) { console.error("[watchlist-add]", e); }
+    } catch (e) {
+      // A save that failed must not answer ok: the page tells the person.
+      console.error("[watchlist-add]", e);
+      return res.status(500).json({ error: "Your watchlist could not be saved. Try again in a moment." });
+    }
 
     res.json({ ok: true });
   });
@@ -383,7 +398,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
     const { ticker } = req.body || {};
     if (ticker && typeof ticker === "string") {
-      db.prepare("DELETE FROM watchlists WHERE user_email = ? AND ticker = ?").run(user.email, ticker.toUpperCase());
+      try {
+        db.prepare("DELETE FROM watchlists WHERE user_email = ? AND ticker = ?").run(user.email, ticker.toUpperCase());
+      } catch (e) {
+        console.error("[watchlist-remove]", e);
+        return res.status(500).json({ error: "Your watchlist could not be saved. Try again in a moment." });
+      }
     }
 
     res.json({ ok: true });
@@ -391,10 +411,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // ── Single-ticker analysis ────────────────────────────────────────────────
   app.get("/api/analyze/:ticker", async (req, res) => {
-    const { ticker } = req.params;
+    const asked = normalizeSymbol(req.params.ticker);
+    const ticker = asked && toProviderSymbol(asked);
 
-    if (!ticker || !/^[A-Za-z.]{1,10}$/.test(ticker)) {
-      return res.status(400).json({ error: "Invalid ticker symbol. Please use letters only (e.g. AAPL, SPY, TSLA)." });
+    // analyze.py reads the word SCAN as its whole-market command, never as a symbol.
+    if (!ticker || ticker === "SCAN") {
+      return res.status(400).json({ error: "That isn't a symbol we can look up. Try one like AAPL, SPY or BRK.B." });
     }
 
     const scriptPath = path.resolve(process.cwd(), "analyze.py");
@@ -430,10 +452,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Backend: insights.py. Has its own timeout because it touches more
   // sources (Finnhub, SEC EDGAR, yfinance) than /api/analyze.
   app.get("/api/insights/:ticker", async (req, res) => {
-    const { ticker } = req.params;
+    const asked = normalizeSymbol(req.params.ticker);
+    const ticker = asked && toProviderSymbol(asked);
 
-    if (!ticker || !/^[A-Za-z.]{1,10}$/.test(ticker)) {
-      return res.status(400).json({ error: "Invalid ticker symbol. Please use letters only (e.g. AAPL, SPY, TSLA)." });
+    if (!ticker) {
+      return res.status(400).json({ error: "That isn't a symbol we can look up. Try one like AAPL, SPY or BRK.B." });
     }
 
     const scriptPath = path.resolve(process.cwd(), "insights.py");
@@ -472,10 +495,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Optional tax query params (?bracket=0.37&state=0.093&ltcg=0.20&niit=0)
   // tune the after-tax math. Research/education only — never places orders.
   app.get("/api/research/:ticker", async (req, res) => {
-    const { ticker } = req.params;
+    const asked = normalizeSymbol(req.params.ticker);
+    const ticker = asked && toProviderSymbol(asked);
 
-    if (!ticker || !/^[A-Za-z.]{1,10}$/.test(ticker)) {
-      return res.status(400).json({ error: "Invalid ticker symbol. Please use letters only (e.g. AAPL, MSFT, NVDA)." });
+    if (!ticker) {
+      return res.status(400).json({ error: "That isn't a symbol we can look up. Try one like AAPL, SPY or BRK.B." });
     }
 
     // Build the optional tax flags from query params, validating each as a
@@ -497,10 +521,15 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const cwd = path.resolve(process.cwd(), "alphadesk");
 
     try {
-      const { stdout } = await publicPython.run(`research ${ticker.toUpperCase()} ${taxFlags.join(" ")}`, () => execAsync(
+      const { stdout, stderr } = await publicPython.run(`research ${ticker.toUpperCase()} ${taxFlags.join(" ")}`, () => execAsync(
         `python3 -m alphadesk "${ticker.toUpperCase()}" --json ${taxFlags.join(" ")}`.trim(),
         { timeout: 120000, maxBuffer: 1024 * 1024 * 2, cwd }
       ), 5 * 60_000);
+
+      // Which source did not answer (the engine writes the kind of error only, never an address or key).
+      for (const line of String(stderr || "").split("\n").filter((l) => l.startsWith("[alphadesk] ")).slice(0, 12)) {
+        console.warn(`[research] ${ticker.toUpperCase()} ${line.slice(0, 160)}`);
+      }
 
       const output = stdout.trim();
       if (!output) {
@@ -902,6 +931,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       // down only when nothing delivers; the worldwide source alone is `sources[0]`
       feed_down: (vh.down && !regional.some((r) => r.ok)) || undefined,
       coverage_limited: (vh.down && regional.some((r) => r.ok)) || undefined,
+      reach_note: hit.data.count === 0 ? vesselReachNote(vesselPositions, now) : undefined,
       feed_silent_s: vh.silentMs != null ? Math.round(vh.silentMs / 1000) : undefined,
       last_message_at: vesselLastMsgAt || undefined,
       sources: [
@@ -1110,16 +1140,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/data/track/:kind/:id", async (req, res) => {
     const kind = req.params.kind === "vessels" ? "vessels"
                : req.params.kind === "trains" ? "trains" : "aircraft";
-    const id = String(req.params.id || "").slice(0, 24);
-    if (!id) return res.status(400).json({ error: "id required" });
+    const checked = trackId(kind, req.params.id); // checked per kind before the archive is read (server/apiTrack.ts)
+    if (!checked.ok) return res.status(400).json({ error: checked.error });
+    const id = checked.id;
     try {
       // 2026-12-06 (owner report: the watched plane's logged section loses its
       // start): an aircraft gets its WHOLE flight, evenly thinned, fix times,
       // labelled altitude (server/aircraftFlightTrack.ts). Same path, same
       // fields plus new ones; vessels and trains keep the read below.
       if (kind === "aircraft") {
-        const hex = id.toLowerCase();
-        if (!/^[0-9a-f~]{6,7}$/.test(hex)) return res.status(400).json({ error: "icao24 hex required" });
+        const hex = id;
         return res.json(await aircraftFlightTrack(hex, req.query as Record<string, unknown>, { nearest: (la, lo) => nearestAirport(la, lo, 6, ["L", "M", "S", "W"]) }));
       }
       // plane-tracking T2: ?from=&to= (unix sec) replays a SPECIFIC archived
@@ -1273,7 +1303,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
 
   // Archive growth observability (volume watch — see wishlist).
   app.get("/api/data/archive/stats", (_req, res) => {
-    try { res.json({ ...archiveStats(), generated_at: new Date().toISOString() }); } catch (e: any) { res.status(500).json({ error: e?.message }); }
+    try { res.json({ ...publicArchiveStats(archiveStats()), generated_at: new Date().toISOString() }); } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
   registerArchiveOffloadRoutes(app); // R2 cold tier: offload + rolling replay window + /api/data/archive/offload-status
   registerReplayWindowRoute(app); // GET /api/data/replay/window: per-layer source URL, held range and gaps for one window (server/replayWindow.ts)
@@ -1310,7 +1340,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       const sites: any[] = (datacoreSites as any).sites || (datacoreSites as any) || [];
       const hits = firesNearFacilities(sites, latest.detections || [], r);
       res.json({
-        enabled: true, kind: "raw", as_of: latest.at, radius_km: r,
+        enabled: true, kind: "raw", as_of: latest.at, from_saved: latest.fromSaved || undefined, radius_km: r,
         fires_checked: (latest.detections || []).length,
         facilities_with_fires: hits.length,
         facilities: hits,
@@ -1403,7 +1433,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       const inv = getStreamsInventoryCached();
       if (!inv) { res.json({ warming_up: true, count: 0, streams: [] }); return; }
-      res.json(inv);
+      res.json(publicInventory(inv));
     } catch (e: any) { res.status(500).json({ error: e?.message }); }
   });
 
@@ -2319,7 +2349,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       if (!held) { sendWarming(res); return; }
       const { series, as_of, coverage } = held;
       res.set("Cache-Control", "public, max-age=1800");
-      const top = Math.min(parseInt(String(req.query.top || "50"), 10) || 50, 200);
+      const top = topCount(req.query.top, 50, 200);
       const kept = servedOwners(series).slice(0, top);
       res.json({
         kind: "derived",
@@ -2481,19 +2511,24 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // `days` (<=90, same cap convention as insider/earnings history) archived
   // day-files directly, one day materialized and discarded at a time, to
   // serve that ticker's ratio series from the 2024-06-17+ deep archive.
-  app.get("/api/data/short-volume/history", (req, res) => {
+  app.get("/api/data/short-volume/history", async (req, res) => {
     const days = Math.min(90, Math.max(1, parseInt(String(req.query.days || "30"), 10) || 30));
     const symbol = typeof req.query.symbol === "string" ? req.query.symbol.trim() : "";
     try {
       if (symbol) {
         const series = lookupSymbolHistory(symbol, days, undefined);
+        // how many day files the search went through: 0 is an empty archive, not an unknown ticker
+        const daysOnFile = (await import("./finraShortVolume")).listArchivedDates(undefined, days).length;
         return res.json({
           kind: "raw",
           source: "FINRA Reg SHO daily short sale volume (CNMS consolidated file) — free with attribution",
           symbol: symbol.toUpperCase(),
           days,
+          days_on_file: daysOnFile,
           count: series.length,
-          note: series.length ? undefined : "no rows for this symbol in the archived window (delisted, not yet listed, or a typo)",
+          note: series.length ? undefined
+            : daysOnFile === 0 ? "the archive holds no day files yet, so no symbol can be looked up"
+            : "no rows for this symbol in the archived window (delisted, not yet listed, or a typo)",
           series,
         });
       }
@@ -2503,7 +2538,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         days,
         today: latestShortVol()?.summary ?? null,
         trend: readSummaryHistory(days, undefined),
-        note: "market-wide agg_short_ratio trend; this log started accumulating 2026-07-06 — pass ?symbol=TICKER for that ticker's multi-year ratio series from the existing day-archive instead",
+        note: "market-wide agg_short_ratio trend; this log started accumulating 2026-07-06 — pass ?symbol=TICKER for that ticker's own daily ratio series (at most the last 90 trading days on file)",
       });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || "history read failed" });
@@ -2769,6 +2804,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       source: "FDIC Bank Data API — bank failures (US government data)",
       attribution: "FDIC Bank Data API",
       time: hit.at,
+      from_saved: hit.fromSaved || undefined,
       count: hit.failures.length,
       note: "most recent US bank failures/assistance events, amounts in $ thousands as published; cost is the estimated DIF loss and is null until estimated; regional-bank-stress signals stay gate-locked until ladder validation",
       failures: hit.failures,
@@ -2916,6 +2952,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       time: hit.at,
       count: hit.stats.length,
       note: "hourly demand (MWh) for US48 + major balancing authorities, ~1-2h publication lag; latest_forecast_mwh is EIA's day-ahead forecast FOR THE SAME HOUR as latest_mwh (null when not yet published); the US48 forecast aggregate back-fills progressively as BAs report, so it can understate near the leading edge; industrial-activity nowcast signals stay gate-locked until ladder validation",
+      strain_withheld: STRAIN_WITHHELD_REASON, // the grid stress page's own rule, so both pages withhold or show together
       respondents: hit.stats,
       poll: latestDemandPoll(), // the last poll: newest hour, rows archived, any read-back (eia930CatchUp.ts)
     });
@@ -2945,7 +2982,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       attribution: "EIA-930 Hourly Electric Grid Monitor",
       time: hit.at,
       count: hit.stats.length,
-      note: "hourly net generation (MWh) by fuel type for US48 + major balancing authorities, ~1-2h publication lag; storage fuel types (BAT/OES/PS/UES) legitimately read negative during charging; no predictive claim — the operator-concentration fusion hypothesis this feeds stays ladder-locked until its own gate 1 (research/open_questions.md, CLAUDE.md FUSION HYPOTHESES (b))",
+      note: "hourly net generation (MWh) by fuel type for US48 + major balancing authorities; `time` is when we polled, each respondent's latest_period is its newest data hour and can be many hours older; storage fuel types (BAT/OES/PS/UES) legitimately read negative during charging; no predictive claim — the operator-concentration fusion hypothesis this feeds stays ladder-locked until its own gate 1 (research/open_questions.md, CLAUDE.md FUSION HYPOTHESES (b))",
       respondents: hit.stats,
       poll: latestGenerationPoll(), // the last poll: newest hour, rows archived, any read-back (eia930CatchUp.ts)
     });
@@ -2970,12 +3007,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       source: "U.S. EPA Clean Air Markets Division (CAMD) — Continuous Emissions Monitoring, unit-level daily",
       attribution: "U.S. EPA Clean Air Markets Division (CAMD)",
       state: "TX",
-      note: "Per-facility rollup (sum grossLoad MW-days, sum operating hours) of the newest archived quarter — direct plant-utilization ground truth from EPA's own unit-level CEMS reporting. RAW, no predictive claim; any trading signal built from this stays gate-2-locked.",
+      note: "Per-facility rollup (sum grossLoad MWh, sum operating hours) of the newest archived quarter — direct plant-utilization ground truth from EPA's own unit-level CEMS reporting. RAW, no predictive claim; any trading signal built from this stays gate-2-locked.",
       key_mode: epaCamdUsingDemoKey() ? "shared api.data.gov DEMO_KEY (rate-limited)" : "dedicated key",
       time: hit.at,
       year: hit.year,
       quarter: hit.quarter,
       unit_days: hit.rows.length,
+      coverage: quarterCoverage(hit.rows, hit.year, hit.quarter),
       facilities: aggregateByFacility(hit.rows),
     });
   });
@@ -3170,8 +3208,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // unsourced. See datacore/signal_ladder.json's gem_methane_plume_proximity
   // entry for the full account.
   app.get("/api/data/methane-plumes", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemMethaneProximity();
+    // a "still loading" answer must not be kept for a day (same in the seven routes like it below)
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Methane Emitters Tracker (GMET)",
@@ -3202,13 +3241,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // rate) and 2(d) (matching operators' own disclosed methane intensity)
   // are unbuilt; this only answers "which assets get flagged repeatedly."
   app.get("/api/data/methane-plumes/asset-stats", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemMethaneProximity();
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Methane Emitters Tracker (GMET)",
                          warming_up: true, count: 0, assetStats: [] });
     }
+    res.set("Cache-Control", "public, max-age=86400"); // a real answer only: a kept "warming" answer would hold the page for a day
     res.json({
       kind: "raw",
       predictive: false,
@@ -3218,6 +3257,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         + MATCH_RADIUS_KM + "km, ambiguous matches excluded). A count/rate of repeat detections is NOT "
         + "an emissions signal on its own — no base rate or disclosed-intensity comparison exists yet "
         + "(gate 2(c)/(d), research/open_questions.md).",
+      match_radius_km: MATCH_RADIUS_KM,
       count: hit.assetStats.length,
       assetStats: hit.assetStats,
     });
@@ -3233,8 +3273,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // client map layer itself is a separate follow-up (same earthquakes/
   // buoys/GMET-plumes precedent).
   app.get("/api/data/coal-mine-features", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemCoalMineFeatures();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Coal Mine Boundaries and Methane Sources",
@@ -3264,8 +3304,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // named gas_pipelines/gas_finance as the still-unrouted half — this is
   // a separate, previously-unrouted registry it did not name).
   app.get("/api/data/coal-terminals", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemCoalTerminals();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global Coal Terminals Tracker",
@@ -3295,8 +3335,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // session's own backlog survey named (chemicals/iron_steel_plants/
   // iron_ore_mines — research/open_questions.md's dated GEM-suite entry).
   app.get("/api/data/iron-ore-mines", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemIronOreMines();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global Iron Ore Mines Tracker",
@@ -3326,8 +3366,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // PRODUCT session's own backlog survey named (chemicals/
   // iron_steel_plants/iron_ore_mines).
   app.get("/api/data/iron-steel-plants", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemIronSteelPlants();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global Iron and Steel Tracker",
@@ -3362,8 +3402,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // session's own backlog survey named (chemicals/iron_steel_plants/
   // iron_ore_mines — research/open_questions.md's dated GEM-suite entry).
   app.get("/api/data/chemicals", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemChemicals();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global Chemicals Inventory",
@@ -3398,9 +3438,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // full name-join account). STATIC reference dataset, same ~2x/year
   // re-ingest cadence as the rest of the GEM family.
   app.get("/api/data/steel-raw-materials", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemSteelRawMaterials();
     const geo = cachedSteelRawMaterialsGeoJSON();
+    res.set("Cache-Control", hit && geo ? "public, max-age=86400" : "no-cache");
     if (!hit || !geo) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Production-Consumption of Met Coal & Iron Ore by Steel Industry",
@@ -3444,8 +3484,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // for the full live-verified reasoning (32 distinct yard coordinates
   // across 1,125 located carriers, one shipbuilder per coordinate).
   app.get("/api/data/lng-shipyards", (_req, res) => {
-    res.set("Cache-Control", "public, max-age=86400");
     const hit = cachedGemLngShipyards();
+    res.set("Cache-Control", hit ? "public, max-age=86400" : "no-cache");
     if (!hit) {
       return res.json({ kind: "raw", predictive: false,
                          source: "Global Energy Monitor — Global LNG Carrier Tracker (by shipyard)",
@@ -3890,7 +3930,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         days,
         today: latestAttention()?.day ?? null,
         trend: readAggregateHistory(days, undefined),
-        note: "seed-total daily pageviews across the curated ticker->article panel; pass ?ticker=TICKER for that ticker's own series",
+        note: "seed-total daily pageviews across the curated ticker->article panel (null on a day when a ticker is missing); pass ?ticker=TICKER for that ticker's own series",
       });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || "history read failed" });
@@ -3980,6 +4020,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       source: "FMCSA Out-of-Service Orders (data.transportation.gov, public domain)",
       attribution: "FMCSA Out-of-Service Orders",
       time: hit.at,
+      from_saved: hit.fromSaved || undefined,
       count: hit.obs.length,
       note: "trailing-45-day window of motor-carrier out-of-service orders, polled every 6h; status ACTIVE/INACTIVE/PENDING and rescind_date as published — an order whose rescind_date is added after it ages out of the window will not be re-observed (known v1 limitation)",
       orders: hit.obs,
@@ -4020,14 +4061,16 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.json({ kind: "raw", source: "openFDA + Federal Register", warming_up: true, count: 0, events: [] });
     }
     res.set("Cache-Control", "public, max-age=300");
+    const events = servedFdaEvents(hit.events);
     res.json({
       kind: "raw",
       source: "openFDA (drugsfda approvals) + Federal Register (FDA advisory-committee notices)",
       attribution: "openFDA (U.S. FDA); Federal Register (U.S. National Archives)",
       time: hit.at,
-      count: hit.events.length,
+      count: events.length,
+      more_approvals: hit.moreApprovals === true,
       note: "No PDUFA target dates — legally unavailable free (21 CFR 314.430); adcom dates carry parse confidence",
-      events: hit.events,
+      events,
     });
   });
 
@@ -4048,6 +4091,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       source: "ClinicalTrials.gov API v2 (industry-sponsored Phase 2/3, primary completion date within -60d..+365d)",
       attribution: "ClinicalTrials.gov (U.S. National Library of Medicine)",
       time: hit.at,
+      from_saved: hit.fromSaved || undefined,
       tracked: hit.tracked,
       count: hit.events.length,
       note: "Change events from the last 14 days. Dates are sponsor self-reported; coarse=true means a month-only date. ticker/cik are set only where the sponsor's exact normalized name matches an SEC filer whose SIC is pharma/biotech (current-day snapshot map, identity only — not a signal); null otherwise.",
@@ -4074,8 +4118,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       source: "Apple marketingtools RSS top-free/top-grossing charts (US/GB/CA) + iTunes Lookup rating counts (US)",
       attribution: "Apple Inc.",
       time: hit.at,
+      from_saved: hit.fromSaved || undefined,
       count: hit.records.length,
-      note: "GATE 1 (DATA) only — no signal validated yet. Android excluded (ToS-blocked). rank:null means outside the top 100 that day, never a fabricated worst rank.",
+      note: "GATE 1 (DATA) only — no signal validated yet. Android excluded (ToS-blocked). rank:null means outside the top 100 that day, never a fabricated worst rank. A chart with no rows in `records` was not read.",
       records: hit.records,
     });
   });
@@ -4168,7 +4213,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         weeks,
         today: latestGithubActivity()?.at ?? null,
         trend: readGithubActivityAggregateHistory(weeks),
-        note: "watchlist-wide per-week trend: orgs_reporting counts orgs with at least one non-null field that week; totals exclude nulls (never coerced to 0); pass ?ticker=TICKER for that org's own weekly series",
+        note: "watchlist-wide per-week trend: orgs_reporting counts orgs with at least one non-null field that week; a total is null when any of the orgs_expected has no figure that week; pass ?ticker=TICKER for that org's own weekly series",
       });
     } catch (e: unknown) {
       res.status(500).json({ error: (e as Error)?.message || "history read failed" });
@@ -4190,6 +4235,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.json({ kind: "raw", source: "USAspending.gov", warming_up: true, count: 0, contracts: [] });
     }
     res.set("Cache-Control", "public, max-age=300");
+    const page = contractsForPage(hit.txns, 500);
     res.json({
       kind: "raw",
       source: "USAspending.gov, U.S. Department of the Treasury (contracts A-D, |amt| >= $25k)",
@@ -4197,7 +4243,9 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       time: hit.at,
       count: hit.txns.length,
       note: "action dates are signature dates — DoD/USACE publish ~90 days late; rt is the as-seen date",
-      contracts: hit.txns.slice(0, 500),
+      listed_count: page.listedTotal,
+      listed_sent: page.listedSent,
+      contracts: page.contracts,
     });
   });
 
@@ -4304,10 +4352,17 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return null;
     }
     const gate = apiLimiter.allow(key, info.tier);
+    for (const [name, value] of Object.entries(rateLimitHeaders(gate, info.tier))) res.setHeader(name, value);
     if (!gate.ok) {
-      res.setHeader("retry-after", String(gate.retryAfterSec));
-      res.status(429).json({ error: "rate limit", tier: info.tier, retry_after_sec: gate.retryAfterSec });
+      res.status(429).json({ error: "rate limit", tier: info.tier, limit: gate.limitedBy, retry_after_sec: gate.retryAfterSec });
       try { meterUsage({ key, endpoint: req.path, status: 429, tier: info.tier }); } catch {}
+      return null;
+    }
+    // a value that can't be read is a 400 that names it, not a silent default (server/v1Params.ts)
+    const problem = v1QueryProblem(req.path, req.query);
+    if (problem) {
+      res.status(400).json({ error: problem, docs: "/developers" });
+      meterUsage({ key, endpoint: req.path, status: 400, tier: info.tier });
       return null;
     }
     return { key, tier: info.tier };
@@ -4324,7 +4379,12 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // The API rendered as LLM/agent tool definitions (Anthropic tool use /
   // OpenAI functions / MCP). Public like /meta — it's documentation, not
   // data; the tool calls themselves still require an x-api-key.
-  app.get("/api/v1/agent-tools", (_req, res) => res.json(agentToolSpec()));
+  // ?format=openai|mcp gives the same tools in the other two shapes.
+  app.get("/api/v1/agent-tools", (req, res) => {
+    const format = toolFormat(req.query.format);
+    if (!format) return res.status(400).json({ error: `format must be ${TOOL_FORMATS.join(", ")}`, docs: "/developers" });
+    res.json(format === "anthropic" ? agentToolSpec() : agentToolsAs(format));
+  });
   // Standard-tooling counterpart to agent-tools: an OpenAPI 3.0 document
   // (Postman/Insomnia import, client codegen, Swagger UI). Public like meta/
   // agent-tools — it's documentation, not data; the calls themselves still
@@ -4407,15 +4467,21 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   app.get("/api/v1/tracks/:kind/:id", async (req, res) => {
     const auth = requireApiKey(req, res);
     if (!auth) return;
-    const kind = String(req.params.kind);
-    if (!["aircraft", "vessels", "trains"].includes(kind)) {
-      return res.status(400).json({ error: "kind must be aircraft|vessels|trains" });
+    const asked = trackRequest(req.params.kind, req.params.id); // kind and id are checked before the archive is read
+    if (!asked.ok) {
+      res.status(400).json({ error: asked.error, docs: "/developers" });
+      meterUsage({ key: auth.key, endpoint: "/api/v1/tracks", status: 400, tier: auth.tier });
+      return;
     }
+    const { kind, id } = asked;
     try {
       // PERF: streamed + cached — same freeze fix as /api/data/track above.
-      const track = await recentTrackCached(kind as any, String(req.params.id));
+      const read = await recentTrackCached(kind, id);
       const mark = (`tracks/${kind}`) as keyof typeof LICENSE_MARKS;
-      res.json(v1Envelope(mark, { id: req.params.id, kind, points: track }));
+      res.json(v1Envelope(mark, trackAnswer({
+        id, kind, read, hours: trackHours(req.query.hours), nowMs: Date.now(),
+        shiptype: kind === "vessels" ? vesselStatics.get(id)?.shiptype : null,
+      })));
       meterUsage({ key: auth.key, endpoint: `/api/v1/tracks/${kind}`, status: 200, tier: auth.tier });
     } catch (e: any) {
       res.status(500).json({ error: e?.message || "track read failed" });
@@ -4466,7 +4532,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     const auth = requireApiKey(req, res);
     if (!auth) return;
     try {
-      res.json(v1Envelope("stats/archive", archiveStats()));
+      res.json(v1Envelope("stats/archive", publicArchiveStats(archiveStats())));
       meterUsage({ key: auth.key, endpoint: "/api/v1/stats/archive", status: 200, tier: auth.tier });
     } catch (e: any) {
       res.status(500).json({ error: e?.message });
@@ -4718,7 +4784,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     }
     const id = resolveEntityId(graph, entity);
     if (!id) return res.status(404).json({ kind: "raw", error: `entity not found: ${entity}` });
-    const hops = Math.max(0, Math.min(3, parseInt(String(req.query.hops ?? "1"), 10) || 1));
+    const hops = parseHops(req.query.hops);
     res.json({ kind: "raw", built_at: graph.built_at, entity: id, hops, caveat: graph.caveat, ...neighborhood(graph, id, hops) });
   });
 
@@ -4751,7 +4817,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         meterUsage({ key: auth.key, endpoint: "/api/v1/graph", status: 404, tier: auth.tier });
         return;
       }
-      const hops = Math.max(0, Math.min(3, parseInt(String(req.query.hops ?? "1"), 10) || 1));
+      const hops = parseHops(req.query.hops);
       res.json(v1Envelope("graph", { entity: id, hops, caveat: graph.caveat, ...neighborhood(graph, id, hops) }, graph.built_at));
       meterUsage({ key: auth.key, endpoint: "/api/v1/graph", status: 200, tier: auth.tier });
     } catch (e: any) {
@@ -4948,7 +5014,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         meterUsage({ key: auth.key, endpoint: "/api/v1/data/appstore-rankings", status: 503, tier: auth.tier });
         return;
       }
-      res.json(v1Envelope("data/appstore-rankings", { count: hit.records.length, records: hit.records }, hit.at));
+      res.json(v1Envelope("data/appstore-rankings", { from_saved: hit.fromSaved || undefined, count: hit.records.length, records: hit.records }, hit.at));
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/appstore-rankings", status: 200, tier: auth.tier });
     } catch (e: any) {
       res.status(500).json({ error: e?.message });
@@ -4974,7 +5040,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       if (ticker) {
         const series = lookupAppStoreTickerHistory(ticker, days);
-        res.json(v1Envelope("data/appstore-rankings", { ticker: ticker.toUpperCase(), days, count: series.length, series }));
+        res.json(v1Envelope("data/appstore-rankings", { ticker: ticker.toUpperCase(), days, count: series.length,
+          note: series.length ? undefined : "no rows for this ticker in this window: it may not be one of the 16 apps we follow", series }));
       } else {
         res.json(v1Envelope("data/appstore-rankings", { days, trend: readAppStoreAggregateHistory(days) }));
       }
@@ -5031,7 +5098,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       if (ticker) {
         const series = lookupGithubOrgHistory(ticker, weeks);
-        res.json(v1Envelope("data/github-activity", { ticker: ticker.toUpperCase(), weeks, count: series.length, series }));
+        res.json(v1Envelope("data/github-activity", { ticker: ticker.toUpperCase(), weeks, count: series.length,
+          note: series.length ? undefined : "no rows for this ticker in this window: it may not be one of the 15 companies we follow", series }));
       } else {
         res.json(v1Envelope("data/github-activity", { weeks, trend: readGithubActivityAggregateHistory(weeks) }));
       }
@@ -5096,7 +5164,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     try {
       if (commodity) {
         const rows = lookupCropConditionHistory(commodity, weeks);
-        res.json(v1Envelope("data/crop-conditions", { commodity, weeks, count: rows.length, rows }));
+        res.json(v1Envelope("data/crop-conditions", { commodity, weeks, count: rows.length,
+          note: rows.length ? undefined : "no ratings on file for this crop in this window: the USDA only rates crops during the growing season", rows }));
       } else {
         res.json(v1Envelope("data/crop-conditions", { weeks, trend: readConditionsAggregateHistory(weeks) }));
       }
@@ -5335,7 +5404,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return;
       }
       const events = annotateWithTicker(hit.events, loadSponsorIndex());
-      res.json(v1Envelope("data/clinical-trials", { tracked: hit.tracked, count: events.length, events }, hit.at));
+      res.json(v1Envelope("data/clinical-trials", { from_saved: hit.fromSaved || undefined, tracked: hit.tracked, count: events.length, events }, hit.at));
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/clinical-trials", status: 200, tier: auth.tier });
     } catch (e: unknown) {
       res.status(500).json({ error: (e as Error)?.message });
@@ -5357,7 +5426,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         meterUsage({ key: auth.key, endpoint: "/api/v1/data/fda-events", status: 503, tier: auth.tier });
         return;
       }
-      res.json(v1Envelope("data/fda-events", { count: hit.events.length, events: hit.events }, hit.at));
+      const events = servedFdaEvents(hit.events);
+      res.json(v1Envelope("data/fda-events", { count: events.length, more_approvals: hit.moreApprovals === true, events }, hit.at));
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/fda-events", status: 200, tier: auth.tier });
     } catch (e: unknown) {
       res.status(500).json({ error: (e as Error)?.message });
@@ -5421,7 +5491,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         meterUsage({ key: auth.key, endpoint: "/api/v1/data/fmcsa-oos", status: 503, tier: auth.tier });
         return;
       }
-      res.json(v1Envelope("data/fmcsa-oos", { count: hit.obs.length, note: "trailing-45-day window, polled every 6h; status and rescind_date as published; an order rescinded after it ages out of the window is not re-observed; raw, the aggregate-volume hypothesis is gate-locked and untested", orders: hit.obs }, hit.at));
+      res.json(v1Envelope("data/fmcsa-oos", { from_saved: hit.fromSaved || undefined, count: hit.obs.length, note: "trailing-45-day window, polled every 6h; status and rescind_date as published; an order rescinded after it ages out of the window is not re-observed; raw, the aggregate-volume hypothesis is gate-locked and untested", orders: hit.obs }, hit.at));
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/fmcsa-oos", status: 200, tier: auth.tier });
     } catch (e: unknown) {
       res.status(500).json({ error: (e as Error)?.message });
@@ -5521,7 +5591,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         meterUsage({ key: auth.key, endpoint: "/api/v1/data/bank-failures", status: 503, tier: auth.tier });
         return;
       }
-      res.json(v1Envelope("data/bank-failures", { count: hit.failures.length, failures: hit.failures }, hit.at));
+      res.json(v1Envelope("data/bank-failures", { from_saved: hit.fromSaved || undefined, count: hit.failures.length, failures: hit.failures }, hit.at));
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/bank-failures", status: 200, tier: auth.tier });
     } catch (e: unknown) {
       res.status(500).json({ error: (e as Error)?.message });
@@ -5632,7 +5702,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         return;
       }
       const { series, as_of, coverage } = held;
-      const top = Math.min(parseInt(String(req.query.top || "50"), 10) || 50, 200);
+      const top = topCount(req.query.top, 50, 200);
       const kept = servedOwners(series).slice(0, top);
       res.json(v1Envelope("data/fleet-utilization", {
         owners_total: series.length,
@@ -5781,7 +5851,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           days,
           today: latestAttention()?.day ?? null,
           trend: readAggregateHistory(days, undefined),
-          note: "seed-total daily pageviews across the curated ticker->article panel; pass ?ticker=TICKER for that ticker's own series",
+          note: "seed-total daily pageviews across the curated ticker->article panel (null on a day when a ticker is missing); pass ?ticker=TICKER for that ticker's own series",
         }));
       }
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/attention-history", status: 200, tier: auth.tier });
@@ -5868,10 +5938,13 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           series,
         };
       } else if (q) {
+        const matches = searchCotMarkets(q, undefined);
         payload = {
           query: q,
-          matches: searchCotMarkets(q, undefined),
-          note: "matched against the newest archived week only; pass the returned code to ?code= for its multi-week series",
+          matches,
+          note: matches.length
+            ? "matched against the newest archived week only; pass the returned code to ?code= for its multi-week series"
+            : "no market in the newest archived week matches this name or code",
         };
       } else {
         payload = {
@@ -5908,8 +5981,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }
       res.json(v1Envelope("data/contracts", {
         count: hit.txns.length,
-        note: "contracts A-D, |Transaction Amount| >= $25,000; action_date (ad) is the signature date, not the event date — rt (as-seen date) is the only honest event date, and DoD/USACE awards publish ~90 days late. GATE 2 (award/market-cap ratio predicts better small-cap forward returns) was REJECTED 2026-08-15 — RAW display only, not a trading signal. tkr:null rows are unmatched and must be skipped, never guessed.",
-        contracts: hit.txns.slice(0, 500),
+        ...contractsPart(hit.txns),
+        note: "contracts A-D, |Transaction Amount| >= $25,000; `contracts` holds the largest by size, at most 500 (`returned`), out of `total` held; action_date (ad) is the signature date, not the event date — rt (as-seen date) is the only honest event date, and DoD/USACE awards publish ~90 days late. GATE 2 (award/market-cap ratio predicts better small-cap forward returns) was REJECTED 2026-08-15 — RAW display only, not a trading signal. tkr:null rows are unmatched and must be skipped, never guessed.",
       }, hit.at));
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/contracts", status: 200, tier: auth.tier });
     } catch (e: unknown) {
@@ -5982,7 +6055,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
           days,
           today: latestShortVol()?.summary ?? null,
           trend: readSummaryHistory(days),
-          note: "market-wide agg_short_ratio trend; this log started accumulating 2026-07-06 — pass ?symbol=TICKER for that ticker's multi-year ratio series from the existing day-archive instead",
+          note: "market-wide agg_short_ratio trend; this log started accumulating 2026-07-06 — pass ?symbol=TICKER for that ticker's own daily ratio series (at most the last 90 trading days on file)",
         }));
       }
       meterUsage({ key: auth.key, endpoint: "/api/v1/data/short-volume-history", status: 200, tier: auth.tier });
@@ -6708,10 +6781,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // `planner`. Plans only — it never places an order. Education, not advice.
   app.post("/api/plan", async (req, res) => {
     const body = req.body && typeof req.body === "object" ? req.body : {};
-    if (!body.ticker || !/^[A-Za-z.]{1,10}$/.test(String(body.ticker))) {
+    const planned = normalizeSymbol(body.ticker);
+    if (!planned) {
       return res.status(400).json({ error: "Invalid ticker symbol." });
     }
-    const payload = Buffer.from(JSON.stringify(body)).toString("base64");
+    const payload = Buffer.from(JSON.stringify({ ...body, ticker: toProviderSymbol(planned) })).toString("base64");
     const cwd = path.resolve(process.cwd(), "alphadesk");
     try {
       const { stdout } = await publicPython.run(null, () => execAsync(
@@ -6723,6 +6797,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       return res.json(JSON.parse(out));
     } catch (err: any) {
       if (err instanceof PublicPythonBusy) return res.status(429).json({ error: err.message });
+      const said = engineSentence(err);
+      if (said) return res.status(400).json({ error: said });
       console.error("[plan] error:", err?.message || err);
       return res.status(500).json({ error: "Trade plan failed." });
     }
@@ -6734,10 +6810,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // for the ETF Builder view. Backed by etf_analyzer.py which threads the
   // per-holding yfinance calls. Heavier than /api/analyze — give it 3min.
   app.get("/api/etf/:ticker", async (req, res) => {
-    const { ticker } = req.params;
+    const asked = normalizeSymbol(req.params.ticker);
+    const ticker = asked && toProviderSymbol(asked);
 
-    if (!ticker || !/^[A-Za-z.]{1,10}$/.test(ticker)) {
-      return res.status(400).json({ error: "Invalid ticker symbol. Use letters only (e.g. SPY, QQQ, VTI)." });
+    if (!ticker) {
+      return res.status(400).json({ error: "That isn't a symbol we can look up. Try one like AAPL, SPY or BRK.B." });
     }
 
     const scriptPath = path.resolve(process.cwd(), "etf_analyzer.py");
@@ -6944,9 +7021,10 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // ── Polygon news ─────────────────────────────────────────────────────────────
   app.get("/api/news", async (req, res) => {
     const POLYGON_KEY = process.env.POLYGON_API_KEY || "";
-    const ticker = req.query.ticker as string || "";
+    const wanted = req.query.ticker ? normalizeSymbol(req.query.ticker) : "";
     // Bug 32: validate ticker param
-    if (ticker && !/^[A-Za-z.]{1,10}$/.test(ticker)) return res.status(400).json({ error: "Invalid ticker" });
+    if (wanted === null) return res.status(400).json({ error: "Invalid ticker" });
+    const ticker = toProviderSymbol(wanted);
     try {
       const url = ticker
         ? `https://api.polygon.io/v2/reference/news?ticker=${encodeURIComponent(ticker)}&limit=20&apiKey=${POLYGON_KEY}`
@@ -6976,17 +7054,28 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
         fetch("https://data.alpaca.markets/v1beta1/screener/stocks/most-actives?by=volume&top=100", { headers: alpacaHeaders }),
         fetch("https://data.alpaca.markets/v1beta1/screener/stocks/movers?top=50", { headers: alpacaHeaders }),
       ]);
-      const active = await activeRes.json();
-      const movers = await moversRes.json();
+      // each list is read on its own: one refusal (or an HTML error page) must not pass for "no movers today"
+      const readList = async (r: Response): Promise<any> => {
+        const body = await r.json().catch(() => null);
+        const refused = body === null ? "no JSON" : alpacaErrorBody(r.status, body);
+        if (refused) console.warn("[scanner] list not read:", refused);
+        return refused ? null : body;
+      };
+      const active = await readList(activeRes);
+      const movers = await readList(moversRes);
+      const missing: string[] = [];
+      if (!active) missing.push("active");
+      if (!movers) missing.push("movers");
 
       const tickerSet = new Set<string>();
-      (active.most_actives || []).forEach((s: any) => tickerSet.add(s.symbol));
-      (movers.gainers || []).forEach((s: any) => tickerSet.add(s.symbol));
-      (movers.losers || []).forEach((s: any) => tickerSet.add(s.symbol));
+      (active?.most_actives || []).forEach((s: any) => tickerSet.add(s.symbol));
+      (movers?.gainers || []).forEach((s: any) => tickerSet.add(s.symbol));
+      (movers?.losers || []).forEach((s: any) => tickerSet.add(s.symbol));
       ["AAPL","MSFT","GOOGL","AMZN","TSLA","NVDA","META","AMD","NFLX","SPY","QQQ","DIS","BA","JPM","GS","V","MA","COIN","PLTR","SOFI"].forEach(t => tickerSet.add(t));
 
       const allTickers = Array.from(tickerSet).slice(0, 150);
       const stocks: any[] = [];
+      const barTimes: unknown[] = [];
       let upstreamError: string | null = null;
 
       for (let i = 0; i < allTickers.length; i += 50) {
@@ -7000,21 +7089,25 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
             const bar = snap.dailyBar || {};
             const prev = snap.prevDailyBar || {};
             const c = bar.c || 0;
-            const pc = prev.c || c;
-            const change = pc > 0 ? ((c - pc) / pc) * 100 : 0;
+            // no close for the day before is "not known", never a flat day
+            const change = prev.c > 0 ? ((c - prev.c) / prev.c) * 100 : null;
             if (c > 1 && bar.v > 50000) {
-              stocks.push({ ticker, close: c, open: bar.o || c, high: bar.h || c, low: bar.l || c, volume: bar.v || 0, vwap: bar.vw || c, change_pct: Math.round(change * 100) / 100 });
+              barTimes.push(bar.t);
+              stocks.push({ ticker, close: c, open: bar.o || c, high: bar.h || c, low: bar.l || c, volume: bar.v || 0, vwap: bar.vw || c, change_pct: change === null ? null : Math.round(change * 100) / 100 });
             }
           }
-        } catch {}
+        } catch (e) {
+          upstreamError = e instanceof Error ? e.message : "price read failed";
+        }
       }
       stocks.sort((a: any, b: any) => b.volume - a.volume);
       // Zero results WITH an upstream error is a dead feed, not an empty
       // market — tell the client so it can show a designed error state.
       if (stocks.length === 0 && upstreamError) {
-        return res.status(502).json({ error: upstreamError, results: [], date: new Date().toISOString().split("T")[0] });
+        return res.status(502).json({ error: upstreamError, results: [], date: null });
       }
-      res.json({ results: stocks, feed: ALPACA_DATA_FEED, date: new Date().toISOString().split("T")[0] });
+      if (upstreamError) missing.push("prices");
+      res.json({ results: stocks, missing, feed: ALPACA_DATA_FEED, date: newestTradingDay(barTimes) });
     } catch (e: any) {
       res.status(500).json({ error: e.message });
     }
@@ -7037,24 +7130,26 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // Stock snapshots (for watchlist prices)
   app.get("/api/market/snapshots", async (req, res) => {
     try {
-      const symbols = req.query.symbols as string || "";
-      if (!symbols) return res.json({});
-      // Bug 31: validate symbols — comma-separated tickers only
-      if (!/^[A-Za-z.,]{1,500}$/.test(symbols)) return res.status(400).json({ error: "Invalid symbols" });
-      const snapUrl = (feed: string) => `https://data.alpaca.markets/v2/stocks/snapshots?symbols=${encodeURIComponent(symbols)}&feed=${feed}`;
+      if (!req.query.symbols) return res.json({});
+      // Bug 31: only well-formed symbols go upstream. A badly formed one is left
+      // out, and so is one the provider refuses (marketSymbols.ts): it must not
+      // cost the others their price.
+      const symbols = parseSymbolList(req.query.symbols);
+      if (symbols.length === 0) return res.status(400).json({ error: "None of those symbols can be looked up." });
+      const readFeed = (feed: string) => loadSnapshots(symbols, (list) =>
+        fetch(`https://data.alpaca.markets/v2/stocks/snapshots?symbols=${encodeURIComponent(list)}&feed=${feed}`, { headers: alpacaHeaders }));
       // 2026-11-12: under delayed_sip the IEX tape is read alongside, for real-time
       // display prices (alpacaFeed.ts mergeRealtimeTrades); its failure changes nothing.
-      const [snapRes, rtRes] = await Promise.all([
-        fetch(snapUrl(ALPACA_DATA_FEED), { headers: alpacaHeaders }),
-        ALPACA_DATA_FEED === "delayed_sip" ? fetch(snapUrl(REALTIME_FEED), { headers: alpacaHeaders }).catch(() => null) : Promise.resolve(null),
+      const [snap, rt] = await Promise.all([
+        readFeed(ALPACA_DATA_FEED),
+        ALPACA_DATA_FEED === "delayed_sip" ? readFeed(REALTIME_FEED).catch(() => null) : Promise.resolve(null),
       ]);
-      const body = await snapRes.json();
-      const errMsg = alpacaErrorBody(snapRes.status, body);
-      if (errMsg) return res.status(502).json({ error: errMsg });
-      let rtBody: Record<string, any> | null = null;
-      if (rtRes) {
-        try { const j = await rtRes.json(); if (!alpacaErrorBody(rtRes.status, j)) rtBody = j; } catch { rtBody = null; }
+      if (snap.data === null) {
+        console.error("[market-snapshots]", snap.error);
+        return res.status(502).json({ error: "The price service did not answer. Try again in a moment." });
       }
+      const body = snap.data;
+      const rtBody = rt?.data ?? null;
       res.json(rtBody ? mergeRealtimeTrades(body, rtBody) : body);
     } catch (e: any) {
       res.status(500).json({ error: e.message });
@@ -7064,12 +7159,22 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // News proxy
   app.get("/api/market/news", async (req, res) => {
     try {
-      const ticker = req.query.ticker as string || "";
+      const asked = req.query.ticker;
+      const ticker = asked ? normalizeSymbol(asked) : null;
+      if (asked && !ticker) {
+        return res.status(400).json({ error: "That is not a symbol we can look up. Use a form like AAPL or BRK.B.", results: [] });
+      }
       const url = ticker
-        ? `https://data.alpaca.markets/v1beta1/news?limit=20&sort=desc&symbols=${ticker}`
+        ? `https://data.alpaca.markets/v1beta1/news?limit=20&sort=desc&symbols=${encodeURIComponent(toProviderSymbol(ticker))}`
         : `https://data.alpaca.markets/v1beta1/news?limit=20&sort=desc`;
       const newsRes = await fetch(url, { headers: alpacaHeaders });
       const json = await newsRes.json();
+      // A refusal parses as a body with no stories: say so instead of "no news".
+      const refusal = alpacaErrorBody(newsRes.status, json);
+      if (refusal) {
+        console.error("[market-news]", refusal);
+        return res.status(502).json({ error: "The news service did not answer. Try again in a moment.", results: [] });
+      }
       // Transform to standard format
       const results = (json.news || []).map((n: any) => ({
         id: n.id || "",
@@ -7083,7 +7188,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
       }));
       res.json({ results });
     } catch (e: any) {
-      res.status(500).json({ error: e.message, results: [] });
+      console.error("[market-news]", e);
+      res.status(502).json({ error: "The news service did not answer. Try again in a moment.", results: [] });
     }
   });
 

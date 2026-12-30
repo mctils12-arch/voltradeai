@@ -30,13 +30,13 @@ test("below the high-res levels no date is claimed: the undated 15 m mosaic is w
   // the old picker accepted the level-less Citations row and showed 2022-01-24 here
   const c = pickEsriCapture(CUSHING, 10);
   assert.equal(c.known, false);
-  assert.equal(c.label, "date n/a");
+  assert.equal(c.label, "photo date unknown");
   assert.equal(c.source, "Earthstar Geographics");
   assert.equal(c.resM, 15);
   assert.match(captureTitle(c), /no capture date published/);
 });
 
-test("garbage or empty answers are 'date n/a', never a guess", () => {
+test("garbage or empty answers are 'photo date unknown', never a guess", () => {
   for (const body of [null, {}, { results: "x" }, { results: [] }, { results: [{ attributes: { "DATE (YYYYMMDD)": "2022", MinMapLevel: "0", MaxMapLevel: "19" } }] }]) {
     assert.deepEqual(pickEsriCapture(body, 14), CAPTURE_UNKNOWN);
   }

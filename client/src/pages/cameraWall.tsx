@@ -65,7 +65,7 @@ function Tile({ cam, visible }: { cam: Camera; visible: boolean }) {
       <div className="vt-wall-cap">
         <span title={cam.name}>{cam.name}</span>
         <small>{live ? "Live" : img ? `Photo · ${fmtAge(age)}` : ""}</small>
-        <button type="button" aria-label={`Remove ${cam.name}`} onClick={() => writeWall(readWall().filter((c) => c.id !== cam.id))}><X size={16} aria-hidden /></button>
+        <button type="button" className="inline-flex items-center justify-center" aria-label={`Remove ${cam.name}`} onClick={() => writeWall(readWall().filter((c) => c.id !== cam.id))}><X size={16} strokeWidth={1.75} aria-hidden="true" /></button>
       </div>
     </section>
   );

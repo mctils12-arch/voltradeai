@@ -15,6 +15,7 @@ import { useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Brain, RefreshCw } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
 import { ageText } from "@/lib/forecast";
 import {
   type BrainReport, type BrainComponent, type ShortTerm, type LongTerm, type SelectionArm, type StatusFilter,
@@ -22,6 +23,7 @@ import {
   signedPct, frac, ciText, icText, windowText, groupByKind, filterComponents, headlineArm, brainKpis,
 } from "@/lib/brain";
 import { Bar, KpiStrip, KpiTile, Panel } from "./cockpit";
+import { dayWords } from "@/lib/dayWords";
 
 const POLL_MS = 5 * 60_000;
 
@@ -76,9 +78,10 @@ export default function BrainPage() {
         </KpiStrip>
       ) : null}
 
+      {q.isError && rep ? <div className="vt-fc-state" data-tone="orange" role="status">The last update didn't load. This is the one before it.</div> : null}
       {q.isLoading ? <Skeleton /> : q.isError && !rep ? (
         <div className="vt-fc-state" data-tone="red" role="alert">
-          <b>Brain service unavailable.</b> {String(q.error instanceof Error ? q.error.message : q.error).slice(0, 160)} — the page retries every 5 minutes.
+          <b>Brain service unavailable.</b> {extractErrorMessage(q.error, "The request failed.")} The page tries again every 5 minutes.
         </div>
       ) : rep ? (
         <div className="vt-ck-grid" data-basis="wide">
@@ -93,7 +96,7 @@ export default function BrainPage() {
             <div className="vt-br-gaps">
               {rep.long_term.gaps.map((g) => <p key={g}>{g}</p>)}
             </div>
-            <p className="vt-br-prov">Long-term sources: {rep.long_term.sources.map((s) => `${s.file} (${s.date})`).join(" · ")}.</p>
+            <p className="vt-br-prov">Long-term sources: {rep.long_term.sources.map((s) => `${s.file} (${dayWords(s.date)})`).join(" · ")}.</p>
           </Panel>
         </div>
       ) : null}
@@ -198,7 +201,7 @@ function longProv(it: LongTerm["items"][number]): string {
     it.horizon && it.horizon !== "—" ? it.horizon : "",
     it.compared_to && it.compared_to !== "—" ? `vs ${it.compared_to}` : "",
     it.variants_tried ? `${it.variants_tried} variant${it.variants_tried === 1 ? "" : "s"} tried` : "",
-    `${it.source_file} (${it.date})`,
+    `${it.source_file} (${dayWords(it.date)})`,
   ];
   return parts.filter(Boolean).join(" · ");
 }
@@ -259,7 +262,7 @@ function Combinations({ rep, now }: { rep: BrainReport; now: number }) {
               </table>
             </div>
             <p className="vt-br-finding">{lc.discount}</p>
-            <p className="vt-br-prov">{lc.horizon} · {lc.source_file} ({lc.date})</p>
+            <p className="vt-br-prov">{lc.horizon} · {lc.source_file} ({dayWords(lc.date)})</p>
           </div>
         ))}
       </div>

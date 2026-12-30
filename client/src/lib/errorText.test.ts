@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { extractErrorMessage } from "./errorText";
 
 const FALLBACK = "The report could not be loaded.";
@@ -20,4 +21,13 @@ test("anything a person cannot read becomes the fallback", () => {
 
 test("a message the page wrote itself is kept", () => {
   assert.equal(extractErrorMessage(new Error("Research failed"), FALLBACK), "Research failed");
+});
+
+test("the pages use the one helper and print no raw error message", () => {
+  for (const page of ["apikeys", "research", "InsightsView", "ETFBuilderView", "news", "watchlist"]) {
+    const src = readFileSync(new URL(`../pages/${page}.tsx`, import.meta.url), "utf8");
+    assert.match(src, /import \{ extractErrorMessage \} from "@\/lib\/errorText";/, page);
+    assert.doesNotMatch(src, /function extractErrorMessage/, `${page} has no copy of its own`);
+    assert.doesNotMatch(src, /\(error as (any|Error)\)\??\.message/, page);
+  }
 });

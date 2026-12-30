@@ -1,0 +1,94 @@
+/* House style for the market lists: the screener, the sector map, news and the
+   watchlist. The shared pieces are in house.css; only what those four need on
+   top of them is here. */
+
+/* the page header of the stand-alone pages */
+.vt-h-pagehead { margin-bottom: 16px; }
+.vt-h-pagehead > h1 { margin: 0 0 4px; font-family: var(--font-body); font-size: 20px; font-weight: 600; line-height: 1.3; letter-spacing: 0; text-transform: none; color: var(--text-primary); }
+
+/* what is loaded and how old it is on the left, Refresh on the right */
+.vt-h-status { display: flex; align-items: center; justify-content: space-between; gap: 4px 12px; padding: 4px 0; }
+.vt-h-status > .vt-h-note { flex: 1 1 auto; min-width: 0; font-variant-numeric: tabular-nums; }
+.vt-h-status > .vt-h-btn { flex: 0 0 auto; margin-right: -8px; }
+
+/* a text field with its icon inside */
+.vt-h-search { position: relative; display: block; }
+.vt-h-search > svg { position: absolute; left: 10px; top: 50%; transform: translateY(-50%); color: var(--h-quiet); pointer-events: none; }
+.vt-h-search > .vt-h-input { padding-left: 32px; }
+.vt-h-search > .vt-h-btn { position: absolute; right: 0; top: 50%; transform: translateY(-50%); }
+.vt-h-search:has(> .vt-h-btn) > .vt-h-input { padding-right: 40px; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-search > .vt-h-btn { min-width: 44px; }
+
+/* screener: the arrow sits left of a right-aligned label, so the label stays over its figures */
+.vt-h-screen-t th button { min-height: 28px; }
+.vt-h-screen-t th:not(:first-child) button { flex-direction: row-reverse; }
+.vt-h-screen-t th svg { flex: 0 0 auto; }
+.vt-h-screen-t th:not([aria-sort]) svg { opacity: 0.45; }
+.vt-h-screen-t th:last-child, .vt-h-screen-t td:last-child { width: 72px; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-screen-t th button { min-height: 44px; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-screen-t td { height: 44px; }
+/* a phone held upright has no room for five idle arrows; the sorted column keeps its own */
+@media (max-width: 639px) { .vt-h-screen-t th:not([aria-sort]) svg { display: none; } }
+/* the narrow column */
+.vt-h-screen[data-compact="true"] > .vt-h-group { margin-top: 0; padding-top: 0; border-top: 0; }
+.vt-h-screen[data-compact="true"] .vt-h-grow { flex-basis: 110px; }
+.vt-h-screen[data-compact="true"] .vt-h-seg > button { padding: 0 10px; }
+.vt-h-screen[data-compact="true"] .vt-h-screen-t { font-size: 12px; }
+.vt-h-screen[data-compact="true"] .vt-h-screen-t th { padding: 3px 5px; }
+.vt-h-screen[data-compact="true"] .vt-h-screen-t td { padding: 5px 5px; }
+.vt-h-screen[data-compact="true"] .vt-h-screen-t :is(th, td):first-child { padding-left: 0; }
+.vt-h-screen[data-compact="true"] .vt-h-screen-t :is(th, td):last-child { width: 36px; padding-right: 0; }
+
+/* heat cells: the fill is a muted red-to-green scale (--heat is its strength), the figure is always printed */
+.vt-h-heat { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 2px; min-width: 0; padding: 6px; border-radius: 2px; font-size: 12px; line-height: 1.3; text-align: center; color: var(--text-primary); font-variant-numeric: tabular-nums; background: color-mix(in srgb, var(--accent-green) var(--heat), transparent); }
+.vt-h-heat[data-side="down"] { background: color-mix(in srgb, var(--accent-red) var(--heat), transparent); }
+.vt-h-heat > b { max-width: 100%; font-weight: 500; overflow-wrap: anywhere; }
+.vt-h-heat[role="button"] { cursor: pointer; }
+.vt-h-heat[role="button"]:hover { box-shadow: inset 0 0 0 1px var(--h-rule-strong); }
+.vt-h-heat[role="button"]:focus-visible { outline-offset: -2px; }
+.vt-h-heatgrid { display: grid; grid-template-columns: repeat(auto-fill, minmax(72px, 1fr)); gap: 2px; }
+.vt-h-heatgrid > .vt-h-heat { height: 56px; }
+
+/* sectors: width follows the sector's weight where there is room, equal cells where there is not */
+.vt-h-sectors { container-type: inline-size; }
+.vt-h-sectors > div { display: grid; grid-template-columns: repeat(auto-fill, minmax(100px, 1fr)); gap: 2px; }
+.vt-h-sectors .vt-h-heatrow { display: contents; }
+.vt-h-sectors .vt-h-heat { min-height: 76px; }
+.vt-h-sectors .vt-h-heat > .fig { font-size: 14px; }
+@container (min-width: 900px) {
+  .vt-h-sectors > div { display: flex; flex-direction: column; }
+  .vt-h-sectors .vt-h-heatrow { display: flex; gap: 2px; }
+  .vt-h-sectors .vt-h-heat { flex: var(--weight) 1 0; min-width: 104px; }
+  .vt-h-sectors .vt-h-heatrow[data-size="large"] > .vt-h-heat { min-height: 88px; }
+}
+
+/* news: a list, one hairline between stories */
+.vt-h-news { margin: 0; padding: 0; list-style: none; container-type: inline-size; }
+.vt-h-news > li { padding: 12px 0; border-top: 1px solid rgba(120, 165, 220, 0.07); }
+.vt-h-news > li:first-child { border-top: 0; }
+.vt-h-news-in { display: grid; gap: 6px 32px; }
+.vt-h-news-in > div { min-width: 0; }
+.vt-h-news-t { margin: 0; font-family: var(--font-body); font-size: 14px; font-weight: 500; line-height: 1.4; letter-spacing: 0; text-transform: none; color: var(--text-primary); max-width: 80ch; overflow-wrap: anywhere; }
+.vt-h-news-t > a { color: inherit; text-decoration: none; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+.vt-h-news-t > a:hover { text-decoration: underline; text-decoration-color: var(--h-quiet); text-underline-offset: 3px; }
+.vt-h-news-d { margin: 4px 0 0; font-size: 13px; line-height: 1.5; color: var(--text-secondary); max-width: 80ch; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; overflow-wrap: anywhere; }
+.vt-h-news-m { display: flex; flex-wrap: wrap; align-items: center; align-content: flex-start; gap: 4px 12px; font-size: 12px; line-height: 1.5; color: var(--h-quiet); font-variant-numeric: tabular-nums; }
+.vt-h-news-m > img { width: 14px; height: 14px; border-radius: 2px; }
+.vt-h-news-m > a { margin-left: auto; display: inline-flex; align-items: center; gap: 4px; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-news-m > :is(a, button) { min-width: 44px; min-height: 44px; justify-content: center; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-news-t > a { padding: 4px 0; }
+@container (min-width: 820px) {
+  .vt-h-news-in { grid-template-columns: minmax(0, 1fr) 300px; }
+}
+
+/* watchlist */
+.vt-h-watch-add { display: flex; gap: 8px; max-width: 420px; margin: 4px 0 12px; }
+.vt-h-watch-add > .vt-h-search { flex: 1 1 auto; min-width: 0; }
+.vt-h-watch-add > .vt-h-btn { min-height: 34px; }
+.vt-h-quick { display: flex; flex-wrap: wrap; gap: 8px; }
+.vt-h-watch-t th, .vt-h-watch-t td { padding-left: 6px; padding-right: 6px; }
+.vt-h-watch-act { display: inline-flex; align-items: center; justify-content: flex-end; gap: 4px; }
+.vt-h-watch-act > .vt-h-link { min-height: 24px; }
+.vt-h-watch-act > .vt-h-btn { min-height: 24px; padding: 0 5px; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-watch-act > .vt-h-link { min-width: 44px; min-height: 44px; }
+:is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-watch-act > .vt-h-btn { min-width: 44px; }

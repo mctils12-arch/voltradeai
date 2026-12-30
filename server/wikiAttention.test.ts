@@ -143,12 +143,13 @@ test("readAggregateHistory: seed-total views + ticker count per archived day, as
     JSON.stringify({ date, ticker, article: ARTICLES[ticker] || ticker, views, rt: date });
   fs.writeFileSync(path.join(dir, "2026-05-20.jsonl"), `${row("2026-05-20", "NVDA", 500)}\n${row("2026-05-20", "GME", 300)}\n`);
   fs.writeFileSync(path.join(dir, "2026-05-21.jsonl"), `${row("2026-05-21", "NVDA", 600)}\n`);
-  const trend = readAggregateHistory(90, base);
+  const trend = readAggregateHistory(90, base, 2); // a seed of these two companies
   assert.deepEqual(trend.map((t) => t.date), ["2026-05-20", "2026-05-21"], "ascending by date");
   assert.equal(trend[0].tickers, 2);
   assert.equal(trend[0].total_views, 800);
   assert.equal(trend[1].tickers, 1);
-  assert.equal(trend[1].total_views, 600);
+  assert.equal(trend[1].total_views, null, "one of the two is missing, so 600 is not the total");
+  assert.equal(readAggregateHistory(90, base)[0].total_views, null, "two companies are not the whole seed");
   assert.deepEqual(readAggregateHistory(5, path.join(base, "nonexistent")), [], "missing dir = empty, not a throw");
 });
 
@@ -189,4 +190,16 @@ test("refreshAttention: cold cache backfills from disk when the live fetch cycle
     _resetAttentionForTests();
     if (prevDataDir === undefined) delete process.env.DATA_DIR; else process.env.DATA_DIR = prevDataDir;
   }
+});
+
+test("a company whose article was corrected starts a new record, and the day's total keeps one row for it", () => {
+  assert.equal(ARTICLES.HOOD, "Robinhood_(company)", "was 'Robinhood_Markets', a redirect");
+  assert.equal(ARTICLES.OKLO, "Oklo_Inc.", "was 'Oklo', a region of Gabon");
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "wiki-"));
+  const dir = path.join(base, "wikiattention"); fs.mkdirSync(dir, { recursive: true });
+  const row = (article: string, views: number, date: string) => JSON.stringify({ date, ticker: "OKLO", article, views, rt: "x" });
+  fs.writeFileSync(path.join(dir, "2026-12-25.jsonl"), row("Oklo", 105, "2026-12-25") + "\n");
+  fs.writeFileSync(path.join(dir, "2026-12-26.jsonl"), row("Oklo", 105, "2026-12-26") + "\n" + row("Oklo_Inc.", 70, "2026-12-26") + "\n");
+  assert.deepEqual(lookupTickerHistory("OKLO", 5, base), [{ date: "2026-12-26", views: 70 }]);
+  assert.deepEqual(readAggregateHistory(5, base, 1).map((d) => [d.tickers, d.total_views]), [[1, 105], [1, 70]]);
 });

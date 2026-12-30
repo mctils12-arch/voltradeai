@@ -102,6 +102,12 @@ export interface RatingRecord {
 
 export type AppStoreRecord = RankRecord | RatingRecord;
 
+/** Whether an answer holds a chart at all. */
+export const chartHasEntries = (json: unknown): boolean => {
+  const results = (json as { feed?: { results?: unknown } } | null)?.feed?.results;
+  return Array.isArray(results) && results.length > 0;
+};
+
 /** Parses one marketingtools RSS chart response into a rank row PER
  *  watchlist app (present or not) — a stable row per ticker per day is
  *  what makes rank:null legible as "checked, not found" rather than
@@ -176,7 +182,11 @@ export async function fetchAppStoreSnapshot(
     for (const chart of CHARTS) {
       try {
         const url = `https://rss.marketingtools.apple.com/api/v2/${storefront}/apps/${chart}/100/apps.json`;
-        out.push(...parseChart(await getJson(fetchImpl, url), storefront, chart, WATCHLIST, rt));
+        const json = await getJson(fetchImpl, url);
+        // a chart with no entries was not read: writing rank:null for every
+        // app would claim that each was looked for and is outside the top 100
+        if (!chartHasEntries(json)) throw new Error(`${url} -> no entries`);
+        out.push(...parseChart(json, storefront, chart, WATCHLIST, rt));
       } catch (e: any) {
         console.error(`[datacore] appstore chart ${storefront}/${chart}:`, e?.message || e);
       }
@@ -324,12 +334,12 @@ export function lookupAppStoreTickerHistory(ticker: string, days: number, baseDi
   return out;
 }
 
-export interface AppStoreTrendPoint { date: string; ranked_slots: number; total_slots: number; total_rating_count: number; }
+export interface AppStoreTrendPoint { date: string; ranked_slots: number; total_slots: number; total_rating_count: number | null; }
 
 /** Watchlist-wide trend: how many (ticker,storefront,chart) slots landed a
  *  non-null rank that day, out of the slots actually fetched, plus summed
- *  rating counts across whichever apps returned a Lookup row — ascending by
- *  date. total_slots is the day's OWN fetched-row count (not a hardcoded
+ *  rating counts — null on a day when any app's count is missing, because a
+ *  sum over fewer apps would read as a fall — ascending by date. total_slots is the day's OWN fetched-row count (not a hardcoded
  *  16*3*2), so a dead storefront/chart cycle (fetchAppStoreSnapshot's own
  *  per-source try/catch) never silently deflates the ratio's denominator. */
 export function readAppStoreAggregateHistory(days: number, baseDir?: string): AppStoreTrendPoint[] {
@@ -342,7 +352,8 @@ export function readAppStoreAggregateHistory(days: number, baseDir?: string): Ap
       date: iso,
       ranked_slots: rankRows.filter((r) => r.rank !== null).length,
       total_slots: rankRows.length,
-      total_rating_count: ratingRows.reduce((s, r) => s + (r.ratingCount ?? 0), 0),
+      total_rating_count: ratingRows.length && ratingRows.every((r) => r.ratingCount !== null)
+        ? ratingRows.reduce((s, r) => s + (r.ratingCount ?? 0), 0) : null,
     };
   });
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
@@ -351,10 +362,10 @@ export function readAppStoreAggregateHistory(days: number, baseDir?: string): Ap
 
 // ── Cache + poll ────────────────────────────────────────────────────────────
 
-let cache: { at: number; records: AppStoreRecord[] } | null = null;
+let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; records: AppStoreRecord[] } | null = null;
 let polling = false;
 
-export function latestAppStoreRankings(): { at: number; records: AppStoreRecord[] } | null {
+export function latestAppStoreRankings(): { at: number; fromSaved?: boolean; records: AppStoreRecord[] } | null {
   return cache;
 }
 
@@ -390,7 +401,7 @@ export async function refreshAppStoreCache(fetchImpl: FetchFn = fetch as any, no
       const dates = listArchivedAppStoreDates(baseDir, 1);
       if (dates.length) {
         const restored = readArchivedAppStoreDay(dates[0], baseDir);
-        if (restored.length) cache = { at: Date.now(), records: restored };
+        if (restored.length) cache = { at: Date.now(), records: restored, fromSaved: true };
       }
     }
   } catch (e: any) {

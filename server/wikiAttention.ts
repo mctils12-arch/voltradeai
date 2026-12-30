@@ -148,7 +148,12 @@ function attDir(baseDir?: string): string {
   return path.join(baseDir || archiveBaseDir(), "wikiattention");
 }
 
-const keyOf = (o: AttentionObs) => `${o.date}|${o.ticker}`;
+const keyOf = (o: AttentionObs) => `${o.date}|${o.ticker}|${o.article}`; // a corrected article is saved beside the old one
+
+/** Whether a saved row counts the article we follow for that company now. A
+ *  company whose article was corrected starts a new record: two articles in one
+ *  series would read as a jump in attention. */
+const isCurrentArticle = (o: AttentionObs): boolean => ARTICLES[o.ticker] === undefined || ARTICLES[o.ticker] === o.article;
 
 function seedSeen(dir: string, nowMs: number): void {
   // seed window comfortably exceeds the fetch window; ~23 keys/day is tiny
@@ -316,23 +321,29 @@ export function lookupTickerHistory(ticker: string, days: number, baseDir?: stri
   const dates = listArchivedDates(baseDir, days);
   const out: AttentionTickerPoint[] = [];
   for (const iso of dates) {
-    const r = readArchivedDay(iso, baseDir).find((x) => x.ticker.toUpperCase() === t);
+    const r = readArchivedDay(iso, baseDir).find((x) => x.ticker.toUpperCase() === t && isCurrentArticle(x));
     if (r) out.push({ date: r.date, views: r.views });
   }
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return out;
 }
 
-export interface AttentionTrendPoint { date: string; tickers: number; total_views: number; }
+export interface AttentionTrendPoint { date: string; tickers: number; total_views: number | null; }
 
 /** Market-wide trend: seed-total pageviews per archived day, ascending by
  *  date. Day-files are seed-size (~23 rows), so summing every archived day
- *  is a bounded read, unlike FINRA's need for a separately persisted log. */
-export function readAggregateHistory(days: number, baseDir?: string): AttentionTrendPoint[] {
+ *  is a bounded read, unlike FINRA's need for a separately persisted log.
+ *  `total_views` is null on a day when any company of the seed is missing: a
+ *  sum over fewer companies would read as a fall in attention. */
+export function readAggregateHistory(days: number, baseDir?: string, seedSize = Object.keys(ARTICLES).length): AttentionTrendPoint[] {
   const dates = listArchivedDates(baseDir, days);
   const out = dates.map((iso) => {
-    const rows = readArchivedDay(iso, baseDir);
-    return { date: iso, tickers: rows.length, total_views: rows.reduce((s, r) => s + r.views, 0) };
+    // one row a company: its present article where the day has it, else the one followed then
+    const byTicker = new Map<string, AttentionObs>();
+    for (const r of readArchivedDay(iso, baseDir)) if (!byTicker.has(r.ticker) || isCurrentArticle(r)) byTicker.set(r.ticker, r);
+    const rows = [...byTicker.values()];
+    const tickers = rows.length;
+    return { date: iso, tickers, total_views: tickers >= seedSize ? rows.reduce((s, r) => s + r.views, 0) : null };
   });
   out.sort((a, b) => (a.date < b.date ? -1 : a.date > b.date ? 1 : 0));
   return out;
@@ -351,7 +362,7 @@ export function readAggregateHistory(days: number, baseDir?: string): AttentionT
 function backfillFromArchive(baseDir?: string): AttentionDay | null {
   const dates = listArchivedDates(baseDir, 20);
   const obs: AttentionObs[] = [];
-  for (const iso of dates) obs.push(...readArchivedDay(iso, baseDir));
+  for (const iso of dates) obs.push(...readArchivedDay(iso, baseDir).filter(isCurrentArticle));
   return pickLatestCompleteDay(obs);
 }
 

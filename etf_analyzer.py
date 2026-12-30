@@ -5,8 +5,8 @@ VolTradeAI — ETF Builder (production-source edition)
 Uses the same data infrastructure as the bot:
   - Alpaca SIP for all price history & current prices (BATCH endpoint —
     pulls 5y daily bars for ALL holdings in 1-2 HTTP calls)
-  - Polygon /v3/reference/tickers for per-holding metadata (sector via SIC,
-    industry, list_date, market cap, shares outstanding, description, etc.)
+  - Polygon /v3/reference/tickers for per-holding metadata (industry from SIC,
+    list_date, market cap, shares outstanding, description, etc.)
   - Finnhub /stock/metric for valuation (P/E, beta, dividend yield, 52w range)
   - NASDAQ public API for the full holdings list (all 100 of QQQ, 500 of SPY)
   - yfinance kept ONLY for ETF-specific fund accessors (expense ratio,
@@ -103,18 +103,23 @@ def _safe_int(x):
 
 # ─── Family / index heuristics ───────────────────────────────────────────────
 
-_REBALANCE_BY_FAMILY = [
-    ("SPDR", "Quarterly (S&P 500 reconstitution: 3rd Fri of Mar/Jun/Sep/Dec)"),
-    ("iShares Core S&P", "Quarterly (S&P reconstitution)"),
-    ("iShares Russell", "Annual (Russell reconstitution in June)"),
-    ("Vanguard", "Quarterly (CRSP index reconstitution)"),
-    ("Invesco QQQ", "Quarterly (Nasdaq-100 review)"),
-    ("Invesco S&P", "Quarterly (S&P review)"),
-    ("ARK", "Active — discretionary, no fixed schedule"),
-    ("First Trust", "Quarterly review"),
-    ("Schwab", "Quarterly (per underlying index)"),
-    ("WisdomTree", "Annual reconstitution"),
-    ("VanEck", "Quarterly review"),
+# When an index changes its members or weights, by the start of the index's name.
+# The index decides this, not the fund company: Vanguard's S&P 500 fund follows
+# S&P's dates, not CRSP's. Russell went from yearly to June and December in 2026.
+_REBALANCE_BY_INDEX = [
+    ("S&P", "Quarterly, after the third Friday of March, June, September and December (S&P)"),
+    ("Nasdaq-100", "Quarterly (Nasdaq)"),
+    ("Dow Jones Industrial", "No fixed dates: members change when the index committee decides"),
+    ("Russell", "Twice a year, in June and December (FTSE Russell)"),
+    ("CRSP", "Quarterly, in March, June, September and December (CRSP)"),
+    ("FTSE Developed", "Twice a year, in March and September (FTSE Russell)"),
+    ("FTSE Emerging", "Twice a year, in March and September (FTSE Russell)"),
+    ("MSCI", "Quarterly, in February, May, August and November (MSCI)"),
+    ("Bloomberg", "Monthly (Bloomberg)"),
+    ("ICE US Treasury", "Monthly (ICE)"),
+    ("Gold spot", "Never: it holds bullion"),
+    ("Silver spot", "Never: it holds bullion"),
+    ("Active", "Active — discretionary, no fixed schedule"),
 ]
 
 _INDEX_BY_TICKER = {
@@ -145,41 +150,49 @@ _INDEX_BY_TICKER = {
     "VNQ": "MSCI US Investable Market Real Estate 25/50",
     "REM": "FTSE NAREIT All Mortgage Capped",
     "MORT": "MVIS US Mortgage REITs",
+    # rule-based strategies, but each follows a published index
+    "MOAT": "Morningstar Wide Moat Focus",
+    "QYLD": "Cboe Nasdaq-100 BuyWrite V2",
+    "XYLD": "Cboe S&P 500 BuyWrite",
+    "RYLD": "Cboe Russell 2000 BuyWrite",
 }
 
 
 def _rebalance_for(family: str, ticker: str) -> str:
-    if ticker.upper() in _INDEX_BY_TICKER and "Active" in _INDEX_BY_TICKER[ticker.upper()]:
-        return "Active — discretionary, no fixed schedule"
-    fam = family or ""
-    for key, sched in _REBALANCE_BY_FAMILY:
-        if key.lower() in fam.lower():
+    index = _INDEX_BY_TICKER.get(ticker.upper(), "")
+    for start, sched in _REBALANCE_BY_INDEX:
+        if index.startswith(start):
             return sched
-    return "Check issuer prospectus for the official rebalance schedule"
+    if "ark" in (family or "").lower().split():
+        return "Active — discretionary, no fixed schedule"
+    return "Set by the fund's index or manager: see its prospectus"
 
 
-def _index_for(ticker: str, category: str) -> str:
+def _index_for(ticker: str) -> str:
     t = ticker.upper()
     if t in _INDEX_BY_TICKER:
         return _INDEX_BY_TICKER[t]
-    if category:
-        return f"(Tracks a {category.lower()} benchmark)"
-    return "Unknown"
+    # Whether an unlisted fund follows an index is not something its category says.
+    return "Not stated"
 
 
 def _management_style(info: dict, ticker: str) -> str:
+    """Active or passive where the fund, its name or its index says so, else "Not stated"."""
     t = ticker.upper()
     if t in {"ARKK", "ARKQ", "ARKW", "ARKG", "ARKF", "ARKX", "JEPI", "JEPQ",
-             "DIVO", "QYLD", "RYLD", "XYLD", "NUSI", "BALI", "PFFA", "AVUV",
-             "AVDV", "AVEM", "FFTY", "MOAT"}:
+             "DIVO", "NUSI", "BALI", "PFFA", "AVUV", "AVDV", "AVEM", "FFTY"}:
         return "Active"
-    name = (info.get("longName") or "").lower()
-    if "active" in name or "actively managed" in name:
+    if t in _INDEX_BY_TICKER:
+        return "Passive (index-tracking)"
+    name = (info.get("longName") or "").lower().split()
+    if "active" in name or "actively" in name:
         return "Active"
-    family = (info.get("fundFamily") or "").lower()
-    if "ark" in family or "actively managed" in family:
+    family = (info.get("fundFamily") or "").lower().split()
+    if "ark" in family or "actively" in family:
         return "Active"
-    return "Passive (index-tracking)"
+    if "index" in name:
+        return "Passive (index-tracking)"
+    return "Not stated"
 
 
 # ─── SPAC heuristic ──────────────────────────────────────────────────────────
@@ -245,7 +258,12 @@ def _extract_top_holdings_yfinance(funds_data):
 
 
 def _extract_expense_ratio(funds_data, info):
-    """yfinance is still the best free source for expense ratio."""
+    """The yearly fee as a fraction (0.000945 for SPY's 0.0945%), or None.
+
+    Yahoo gives it in two units: the fund profile's annualReportExpenseRatio is a
+    fraction, the quote's netExpenseRatio is already in percent. Each is read in
+    its own unit; guessing from the size turned SPY's 0.0945 into 9.45%.
+    """
     try:
         fo = funds_data.fund_operations
         if fo is not None and hasattr(fo, "loc"):
@@ -255,16 +273,25 @@ def _extract_expense_ratio(funds_data, info):
                     try:
                         val = _safe_float(fo.loc[row_name].iloc[0])
                         if val is not None:
-                            return val if val < 1 else val / 100.0
+                            return val
                     except Exception:
                         pass
     except Exception:
         pass
-    for k in ("annualReportExpenseRatio", "netExpenseRatio", "expenseRatio"):
-        v = _safe_float(info.get(k))
-        if v is not None:
-            return v if v < 1 else v / 100.0
-    return None
+    fraction, percent = _safe_float(info.get("annualReportExpenseRatio")), _safe_float(info.get("netExpenseRatio"))
+    return fraction if fraction is not None else None if percent is None else percent / 100.0
+
+
+def _contribution(weight, r, fund_r):
+    """
+    What a holding added to the fund's return: its weight at the start of the
+    period times its return. Only today's weight is published, so the start weight
+    is worked back from it, as if the fund hadn't traded the holding: a stock that
+    tripled was a smaller part of the fund before it did.
+    """
+    if weight is None or r is None or fund_r is None or r <= -1:
+        return None
+    return weight * (1 + fund_r) / (1 + r) * r
 
 
 def _extract_fund_overview(funds_data):
@@ -303,7 +330,7 @@ def _fetch_holding_full(symbol, weight, name_hint, perf_data):
     pre-computed in the batch Alpaca call. So this function only needs to
     fetch the per-symbol metadata (Polygon + Finnhub).
     """
-    cache_key = f"holding_full_v2_{symbol.upper()}"
+    cache_key = f"holding_full_v3_{symbol.upper()}"
     cached = _cache_get(cache_key, ttl_seconds=3600)
 
     if cached is None:
@@ -353,7 +380,7 @@ def _fetch_holding_slim(symbol, weight, name_hint, perf_data):
 
 def analyze_etf(ticker: str) -> dict:
     ticker = ticker.upper().strip()
-    cache_key = f"etf_v3_{ticker}"  # bumped v2 → v3 because data sources changed
+    cache_key = f"etf_v4_{ticker}"  # v4 (2026-12-28): contributions, period returns and fees are worked out differently
     cached = _cache_get(cache_key, ttl_seconds=900)
     if cached is not None:
         cached["from_cache"] = True
@@ -491,7 +518,7 @@ def analyze_etf(ticker: str) -> dict:
         "five_year_avg_return": _safe_float(info.get("fiveYearAverageReturn")),
         "inception_date": inception,
         "management_style": _management_style(info, ticker),
-        "tracks_index": _index_for(ticker, category),
+        "tracks_index": _index_for(ticker),
         "rebalance_schedule": _rebalance_for(family or "", ticker),
         "long_business_summary": (info.get("longBusinessSummary")
                                    or (poly_etf or {}).get("description")),
@@ -537,10 +564,7 @@ def analyze_etf(ticker: str) -> dict:
         for p in _PERIODS:
             r = perf.get(p)
             etf_r = etf_performance.get(p)
-            if r is not None and h.get("weight") is not None:
-                contrib[p] = h["weight"] * r
-            else:
-                contrib[p] = None
+            contrib[p] = _contribution(h.get("weight"), r, etf_r)
             if r is not None and etf_r is not None:
                 drag_flag[p] = r < etf_r
             else:

@@ -27,6 +27,7 @@ import threading
 import os
 import requests
 import live_price  # 2026-11-11: the current price for analyze_ticker's display (see that block)
+import page_figures  # 2026-12-27: real benchmarks and company figures for the page's read only (PAGE_READ)
 
 
 # ── Timeout wrapper for yfinance calls (prevents indefinite hangs) ────────────
@@ -351,7 +352,7 @@ SECTOR_PE_MEDIANS = {
     "Unknown":               20.0,
 }
 
-def assess_valuation(info, spot):
+def assess_valuation(info, spot, benchmarks=None):
     """
     Multi-factor valuation assessment combining:
     - P/E vs sector median
@@ -360,6 +361,11 @@ def assess_valuation(info, spot):
     - Price-to-Sales
     - DCF discount (using analyst target price as proxy)
     Returns: dict with overall verdict, score 0-100, and per-factor breakdown.
+
+    benchmarks (page_figures.benchmarks, the page's read only) replaces the fixed
+    sector table and the fixed 5% rate with read figures. A factor whose
+    benchmark could not be read is listed as "not available" and not scored.
+    Without it (the bot's scan and the daemon) nothing changes.
     """
     signals = []
     scores  = []
@@ -369,6 +375,16 @@ def assess_valuation(info, spot):
 
     # ── Factor 1: Forward P/E vs sector ────────────────────────────────────────
     fpe = info.get("forwardPE") or info.get("trailingPE")
+    pe_basis = f"{sector} median {sector_pe:.0f}x"
+    if benchmarks is not None:
+        # The fund's P/E is on the last 12 months, so the stock's must be too.
+        fpe, sector_pe, fund = info.get("trailingPE"), benchmarks["sector_pe"], benchmarks["sector_fund"]
+        if sector_pe:
+            pe_basis = f"{sector_pe:.1f} for the {sector} sector fund ({fund}), last 12 months"
+        elif fpe and fpe > 0:
+            fpe = None
+            signals.append({"factor": "P/E vs Sector", "value": None, "benchmark": None, "verdict": "not available",
+                            "detail": "No current sector P/E could be read, so it is left out of the score."})
     if fpe and fpe > 0:
         ratio = fpe / sector_pe
         if ratio < 0.80:
@@ -387,11 +403,13 @@ def assess_valuation(info, spot):
             "value":  round(fpe, 1),
             "benchmark": sector_pe,
             "verdict": label,
-            "detail": f"P/E {fpe:.1f} vs {sector} median {sector_pe:.0f}x ({ratio:.2f}x)"
+            "detail": f"P/E {fpe:.1f} vs {pe_basis} ({ratio:.2f}x)"
         })
 
     # ── Factor 2: PEG ratio ─────────────────────────────────────────────────────
     peg = info.get("pegRatio")
+    if peg is None and benchmarks is not None:
+        peg = info.get("trailingPegRatio")  # the name Yahoo uses now
     if peg and peg > 0:
         if peg < 0.75:
             score = 90; label = "very cheap"
@@ -479,9 +497,15 @@ def assess_valuation(info, spot):
 
     # ── Factor 6: Earnings yield vs risk-free ───────────────────────────────────
     eps = info.get("trailingEps") or info.get("forwardEps")
+    rf_rate, rf_name = 5.0, "risk-free"  # approximate 10Y treasury
+    if benchmarks is not None:
+        rf_rate, rf_name = benchmarks["bond_yield"], "on 10-year Treasuries"
+        if rf_rate is None and eps and eps > 0:
+            eps = None
+            signals.append({"factor": "Earnings Yield", "value": None, "benchmark": None, "verdict": "not available",
+                            "detail": "The 10-year Treasury yield could not be read, so it is left out of the score."})
     if eps and eps > 0 and spot > 0:
         earn_yield = eps / spot * 100
-        rf_rate    = 5.0  # approximate 10Y treasury
         excess     = earn_yield - rf_rate
         if excess > 3:
             score = 85; label = "cheap vs bonds"
@@ -499,7 +523,7 @@ def assess_valuation(info, spot):
             "value":   round(earn_yield, 2),
             "benchmark": rf_rate,
             "verdict": label,
-            "detail":  f"Earnings yield {earn_yield:.2f}% vs {rf_rate:.1f}% risk-free"
+            "detail":  f"Earnings yield {earn_yield:.2f}% vs {rf_rate:.1f}% {rf_name}"
         })
 
     if not scores:
@@ -523,7 +547,7 @@ def assess_valuation(info, spot):
         "score":         overall_score,
         "sector":        sector,
         "signals":       signals,
-        "factors_count": len(signals),
+        "factors_count": len(scores),
     }
 
 
@@ -635,8 +659,14 @@ def compute_skew(calls, puts, spot, T):
 
 
 # ── Spread builders ────────────────────────────────────────────────────────────
+# page=True (the page's read only): a debit spread costs the long leg's ask less
+# the short leg's bid, its win chance is the chance of ending past break-even,
+# and strikes keep their decimals. The bot's scan keeps the values it had.
 
-def build_bull_call_spread(calls, spot, T, r, rv20, exp):
+def _strike(k, page):
+    return page_figures.strike_text(k) if page else f"{k:.0f}"
+
+def build_bull_call_spread(calls, spot, T, r, rv20, exp, page=False):
     spreads = []
     near = nearest_strikes(calls, spot, n_each_side=5, pct_band=0.06)
     if near.empty:
@@ -659,16 +689,17 @@ def build_bull_call_spread(calls, spot, T, r, rv20, exp):
             if bid_s <= 0:
                 continue
 
-            net_debit    = round((ask_l + bid_l) / 2 - bid_s, 2)
+            net_debit    = round((ask_l if page else (ask_l + bid_l) / 2) - bid_s, 2)
             spread_width = round(K_short - K_long, 2)
             max_profit   = round(spread_width - net_debit, 2)
             if net_debit <= 0 or max_profit <= 0:
                 continue
 
             bs   = black_scholes(spot, K_long, T, r, iv_l, 'call')
+            win  = black_scholes(spot, K_long + net_debit, T, r, iv_l, 'call')["prob_itm"] if page else bs["prob_itm"]
             baq  = bid_ask_quality(bid_l, ask_l)
             iv_e = max(0.0, min((iv_l * 100 - rv20) / 100.0, 1.0))
-            pp   = bs["prob_itm"] / 100
+            pp   = win / 100
             rr   = min(max_profit / (net_debit + 0.01), 5) / 5
 
             sc = composite_score(iv_e, baq, pp, rr)
@@ -681,16 +712,16 @@ def build_bull_call_spread(calls, spot, T, r, rv20, exp):
                 "net_debit":     net_debit,
                 "max_profit":    max_profit,
                 "max_loss":      net_debit,
-                "prob_profit":   round(bs["prob_itm"], 1),
+                "prob_profit":   round(win, 1),
                 "iv":            round(iv_l * 100, 1),
                 "delta":         bs["delta"],
                 "score":         sc,
-                "description":   f"Buy ${K_long:.0f}C / Sell ${K_short:.0f}C — expires {exp}",
+                "description":   f"Buy ${_strike(K_long, page)}C / Sell ${_strike(K_short, page)}C — expires {exp}",
             })
     return spreads
 
 
-def build_bear_put_spread(puts, spot, T, r, rv20, exp):
+def build_bear_put_spread(puts, spot, T, r, rv20, exp, page=False):
     spreads = []
     near = nearest_strikes(puts, spot, n_each_side=5, pct_band=0.06)
     if near.empty:
@@ -713,16 +744,17 @@ def build_bear_put_spread(puts, spot, T, r, rv20, exp):
             if bid_s <= 0:
                 continue
 
-            net_debit    = round((ask_l + bid_l) / 2 - bid_s, 2)
+            net_debit    = round((ask_l if page else (ask_l + bid_l) / 2) - bid_s, 2)
             spread_width = round(K_long - K_short, 2)
             max_profit   = round(spread_width - net_debit, 2)
             if net_debit <= 0 or max_profit <= 0:
                 continue
 
             bs   = black_scholes(spot, K_long, T, r, iv_l, 'put')
+            win  = black_scholes(spot, K_long - net_debit, T, r, iv_l, 'put')["prob_itm"] if page else bs["prob_itm"]
             baq  = bid_ask_quality(bid_l, ask_l)
             iv_e = max(0.0, min((iv_l * 100 - rv20) / 100.0, 1.0))
-            pp   = bs["prob_itm"] / 100
+            pp   = win / 100
             rr   = min(max_profit / (net_debit + 0.01), 5) / 5
 
             sc = composite_score(iv_e, baq, pp, rr)
@@ -735,16 +767,16 @@ def build_bear_put_spread(puts, spot, T, r, rv20, exp):
                 "net_debit":     net_debit,
                 "max_profit":    max_profit,
                 "max_loss":      net_debit,
-                "prob_profit":   round(bs["prob_itm"], 1),
+                "prob_profit":   round(win, 1),
                 "iv":            round(iv_l * 100, 1),
                 "delta":         bs["delta"],
                 "score":         sc,
-                "description":   f"Buy ${K_long:.0f}P / Sell ${K_short:.0f}P — expires {exp}",
+                "description":   f"Buy ${_strike(K_long, page)}P / Sell ${_strike(K_short, page)}P — expires {exp}",
             })
     return spreads
 
 
-def build_short_straddle(calls, puts, spot, T, r, rv20, exp):
+def build_short_straddle(calls, puts, spot, T, r, rv20, exp, page=False):
     spreads = []
     atm_c = find_atm_row(calls, spot)
     atm_p = find_atm_row(puts,  spot)
@@ -785,14 +817,14 @@ def build_short_straddle(calls, puts, spot, T, r, rv20, exp):
         "delta":         0.0,
         "score":         sc,
         "description":   (
-            f"Sell ${K:.0f}C + ${K:.0f}P for ${total_credit:.2f} credit — "
-            f"profit between ${bep_down:.0f}–${bep_up:.0f}"
+            f"Sell ${_strike(K, page)}C + ${_strike(K, page)}P for ${total_credit:.2f} credit — "
+            f"profit between ${_strike(bep_down, page)}–${_strike(bep_up, page)}"
         ),
     })
     return spreads
 
 
-def build_iron_condor(calls, puts, spot, T, r, rv20, exp):
+def build_iron_condor(calls, puts, spot, T, r, rv20, exp, page=False):
     spreads = []
     atm_c_row = find_atm_row(calls, spot)
     iv_approx = float(atm_c_row.get('impliedVolatility', 0.20) or 0.20) if atm_c_row is not None else 0.20
@@ -845,6 +877,9 @@ def build_iron_condor(calls, puts, spot, T, r, rv20, exp):
     bs_sc = black_scholes(spot, K_sc, T, r, iv_sc, 'call')
     iv_sp = float(sp_row.get('impliedVolatility', iv_approx) or iv_approx)
     bs_sp = black_scholes(spot, K_sp, T, r, iv_sp, 'put')
+    if page:  # it pays while the price stays between the two break-evens, a credit wider than the short strikes
+        bs_sc = black_scholes(spot, K_sc + net_credit, T, r, iv_sc, 'call')
+        bs_sp = black_scholes(spot, K_sp - net_credit, T, r, iv_sp, 'put')
     pp = max(0.0, 1.0 - bs_sc["prob_itm"] / 100 - bs_sp["prob_itm"] / 100)
 
     baq  = bid_ask_quality(sc_bid, float(sc_row.get('ask', sc_bid * 1.1) or sc_bid * 1.1))
@@ -866,8 +901,8 @@ def build_iron_condor(calls, puts, spot, T, r, rv20, exp):
         "delta":         0.0,
         "score":         sc,
         "description":   (
-            f"Sell ${K_sp:.0f}P/${K_sc:.0f}C, Buy ${K_lp:.0f}P/${K_lc:.0f}C — "
-            f"profit if stays ${K_sp:.0f}–${K_sc:.0f}"
+            f"Sell ${_strike(K_sp, page)}P/${_strike(K_sc, page)}C, Buy ${_strike(K_lp, page)}P/${_strike(K_lc, page)}C — "
+            f"profit if stays ${_strike(K_sp, page)}–${_strike(K_sc, page)}"
         ),
     })
     return spreads
@@ -887,6 +922,9 @@ def get_sentiment(ticker):
     bull_pct     = 50.0
     reddit_buzz  = 0.5
     trend_spike  = 1.0
+    # Which sources really answered (2026-12-27): the neutral stand-ins above
+    # score 60, "Bullish", so a reader has to be able to tell them from a read.
+    sources      = {"stocktwits": False, "reddit": False, "trends": False}
 
     # ── 1. StockTwits ─────────────────────────────────────────────────────────
     try:
@@ -910,6 +948,7 @@ def get_sentiment(ticker):
             )
             total_sentiment = bull_count + bear_count
             if total_sentiment > 0:
+                sources["stocktwits"] = True
                 bull_pct = round(bull_count / total_sentiment * 100, 1)
             else:
                 bull_pct = 50.0
@@ -934,6 +973,7 @@ def get_sentiment(ticker):
             )
             # buzz_score: fraction of 25 posts mentioning ticker
             reddit_buzz = round(mention_count / 25.0, 3)
+            sources["reddit"] = True
         else:
             reddit_buzz = 0.5
     except Exception:
@@ -953,6 +993,7 @@ def get_sentiment(ticker):
                 prior7 = sum(vals[-14:-7]) / 7.0
                 if prior7 > 0:
                     trend_spike = round(last7 / prior7, 3)
+                    sources["trends"] = True
                 else:
                     trend_spike = 1.0
             else:
@@ -1000,7 +1041,37 @@ def get_sentiment(ticker):
         "reddit_buzz":    reddit_buzz,
         "trend_spike":    trend_spike,
         "contrarian_flag": None,   # filled in after short_pct_float is available
+        "sources":        sources,
     }
+
+
+def rescore_sentiment(sentiment):
+    """
+    Score the page's sentiment from the sources that answered, at the same
+    relative weights. With none, the score is 50 and says so.
+
+    Only the page's read calls this (PAGE_READ). The bot's
+    `--mode=scan` and the daemon keep get_sentiment's own score.
+    """
+    got = sentiment.get("sources") or {}
+    parts = []
+    if got.get("stocktwits"):
+        parts.append((0.40, sentiment["bull_pct"]))
+    if got.get("reddit"):
+        parts.append((0.30, max(0.0, min(sentiment["reddit_buzz"] * 200.0, 100.0))))
+    if got.get("trends"):
+        parts.append((0.30, max(0.0, min(sentiment["trend_spike"] / 3.0 * 100.0, 100.0))))
+    out = dict(sentiment)
+    # Posts and searches count attention, not direction: without StockTwits'
+    # bullish/bearish tags there is nothing to call bullish or bearish.
+    if not got.get("stocktwits"):
+        out["score"], out["signal"] = 50, ("Neutral" if parts else "No reading")
+        return out
+    score = round(sum(w * v for w, v in parts) / sum(w for w, _ in parts), 1)
+    out["score"] = score
+    out["signal"] = ("Extremely Bullish" if score >= 70 else "Bullish" if score >= 55 else
+                     "Neutral" if score >= 45 else "Bearish" if score >= 30 else "Extremely Bearish")
+    return out
 
 
 def _apply_contrarian_flag(sentiment, short_pct_float, fundamentals_strong):
@@ -1025,11 +1096,18 @@ def _apply_contrarian_flag(sentiment, short_pct_float, fundamentals_strong):
 
 # ── Module 2: Earnings Intelligence ───────────────────────────────────────────
 
-def get_earnings_intelligence(ticker, ticker_obj, spot, atm_iv):
+def get_earnings_intelligence(ticker, ticker_obj, spot, atm_iv, page=None):
     """
     Deep earnings analysis: timing, historical beat/miss, post-move size,
     IV vs historical comparison, recommendation.
     Returns comprehensive earnings dict.
+
+    page ({"info", "surface"}, the page's read only): the report's time comes from
+    Yahoo's info or stays unknown, max_drop_pct is the real worst day, and the
+    move options price in is the report's own (page_figures.report_move), not a
+    month of ordinary moves. Past moves are measured on the report dates
+    (page_figures.past_moves): earnings_history is indexed by quarter end. Days
+    are New York's. Without it nothing changes for the bot.
     """
     try:
         import math as _math
@@ -1089,14 +1167,20 @@ def get_earnings_intelligence(ticker, ticker_obj, spot, atm_iv):
                     if et:
                         earnings_time_str = str(et).lower()
 
+            if page is not None and earnings_dt is not None and not isinstance(earnings_dt, _dt):
+                # yfinance answers plain dates now; .date() below fails on one and
+                # the days to the report were lost
+                earnings_dt = _dt(earnings_dt.year, earnings_dt.month, earnings_dt.day)
+            today = _dt.now().date() if page is None else page_figures.today_et()
+            if page is not None and earnings_dt is not None and earnings_dt.date() < today:
+                earnings_dt = None  # the last report, not the next: not "in 0 days"
             if earnings_dt is not None:
-                now = _dt.now()
                 # Strip timezone info if present for comparison
                 if hasattr(earnings_dt, 'tzinfo') and earnings_dt.tzinfo is not None:
                     earnings_dt_naive = earnings_dt.replace(tzinfo=None)
                 else:
                     earnings_dt_naive = earnings_dt
-                days_to_earn = max((earnings_dt_naive.date() - now.date()).days, 0)
+                days_to_earn = max((earnings_dt_naive.date() - today).days, 0)
                 result['days_to_earnings'] = days_to_earn
 
                 # Determine AMC/BMO/During based on time string or hour
@@ -1119,6 +1203,8 @@ def get_earnings_intelligence(ticker, ticker_obj, spot, atm_iv):
                     result['timing'] = 'AMC'  # default assumption
         except Exception:
             pass
+        if page is not None:
+            result['timing'] = page_figures.earnings_timing(page["info"])
 
         # ── 2. Historical EPS beat/miss data ────────────────────────────────
         beat_count     = 0
@@ -1195,9 +1281,17 @@ def get_earnings_intelligence(ticker, ticker_obj, spot, atm_iv):
         result['avg_surprise_pct'] = avg_surprise
 
         # ── 3. Post-earnings price moves ────────────────────────────────────
+        reports = None
+        if page is not None and (total_q > 0 or result['days_to_earnings'] is not None):
+            try:
+                reports = _yf_call_with_timeout(lambda: ticker_obj.get_earnings_dates(limit=12), timeout=15)
+            except Exception as e:
+                print(f"analyze: report dates for {ticker} not read: {type(e).__name__}", file=sys.stderr)
         try:
             hist_2y = _yf_call_with_timeout(lambda: ticker_obj.history(period='2y'), timeout=15)
-            if not hist_2y.empty and len(earnings_dates) >= 2:
+            if page is not None:
+                result.update(page_figures.past_moves(reports, hist_2y['Close']))
+            elif not hist_2y.empty and len(earnings_dates) >= 2:
                 closes = hist_2y['Close']
                 post_beat_moves = []
                 post_miss_moves = []
@@ -1253,7 +1347,9 @@ def get_earnings_intelligence(ticker, ticker_obj, spot, atm_iv):
             if days_to_earn is not None and days_to_earn >= 0 and atm_iv is not None and avg_move is not None:
                 iv_frac       = atm_iv / 100.0
                 iv_implied    = round(iv_frac / _math.sqrt(252) * _math.sqrt(max(days_to_earn, 1)) * 100, 2)
-                options_edge  = round(avg_move - iv_implied, 2)
+                if page is not None:
+                    iv_implied = page_figures.report_move(page["surface"], days_to_earn)
+                options_edge  = None if iv_implied is None else round(avg_move - iv_implied, 2)
                 result['iv_implied_move']     = iv_implied
                 result['historical_avg_move'] = avg_move
                 result['options_edge']        = options_edge
@@ -1291,6 +1387,9 @@ def get_earnings_intelligence(ticker, ticker_obj, spot, atm_iv):
                 rec = f"{rec} | {caution}"
             elif caution:
                 rec = caution
+
+            if page is not None and days_to_earn > 21:
+                rec = None  # too early to call a trade on the report
 
             result['earnings_recommendation'] = rec
             result['caution_flag']            = caution
@@ -1930,6 +2029,12 @@ def compute_relative_strength(hist, spy_hist=None):
 
 # ── Main analysis ──────────────────────────────────────────────────────────────
 
+# True only while this file runs as the website's own read, which is the command
+# line without --mode=scan (the __main__ block sets it). The bot's --mode=scan and
+# the daemon leave it False and get what they always got.
+PAGE_READ = False
+
+
 def analyze_ticker(ticker_symbol):
     import yfinance as yf
     import time
@@ -1991,11 +2096,21 @@ def analyze_ticker(ticker_symbol):
         _price_meta = {"price_source": f"alpaca snapshot ({_live['source']})", "price_asof": _live["asof"],
                        "last_close": round(_last_close, 2), "price_is_partial_session": True}
     r    = 0.05  # risk-free rate
+    benchmarks = None
+    if PAGE_READ:
+        benchmarks = page_figures.benchmarks(info.get("sector"))
+        r = (benchmarks["bill_yield"] or 5.0) / 100
 
     # Realized volatility
     rv10 = realized_vol(hist, 10) or 20.0
     rv20 = realized_vol(hist, 20) or 20.0
     rv30 = realized_vol(hist, 30) or 20.0
+
+    if PAGE_READ:
+        # 20.0 above stands for "too few days of prices"; the page says so instead.
+        rv10, rv30 = realized_vol(hist, 10), realized_vol(hist, 30)
+        if realized_vol(hist, 20) is None:
+            return {"error": f"'{ticker_symbol}' has traded for too few days to analyze. It needs at least 21 days of prices."}
 
     # EWMA + GARCH volatility (faster-reacting estimates)
     ewma_rv = ewma_vol(hist, lambd=0.94, window=60) or rv20
@@ -2005,7 +2120,7 @@ def analyze_ticker(ticker_symbol):
     vol_metrics = compute_volume_metrics(hist)
 
     # Valuation assessment
-    valuation = assess_valuation(info, spot)
+    valuation = assess_valuation(info, spot, benchmarks)
 
     # ── Options expirations ────────────────────────────────────────────────────
     try:
@@ -2016,20 +2131,22 @@ def analyze_ticker(ticker_symbol):
     if not all_expirations:
         return {"error": f"'{ticker_symbol}' has no options market. Most stocks under $5 or with low volume don't have options. Try: SPY, QQQ, AAPL, TSLA, NVDA, MSFT, AMZN, META, GOOGL, AMD, COIN, GME", "no_options": True}
 
+    # days_to_expiry counts whole 24 hours from the server's clock, one short of the calendar
+    _days_to = page_figures.days_until if PAGE_READ else days_to_expiry
     valid_exps = []
     for exp in all_expirations:
-        d = days_to_expiry(exp)
+        d = _days_to(exp)
         if d >= 3:
             valid_exps.append((d, exp))
 
     if not valid_exps:
         for exp in all_expirations:
-            d = days_to_expiry(exp)
+            d = _days_to(exp)
             if d >= 1:
                 valid_exps.append((d, exp))
 
     valid_exps.sort(key=lambda x: x[0])
-    exps_to_scan = [e for _, e in valid_exps[:8]]
+    exps_to_scan = [e for _, e in (page_figures.expiries_to_read(valid_exps) if PAGE_READ else valid_exps[:8])]
 
     all_spreads = []
     vol_surface = []
@@ -2038,7 +2155,7 @@ def analyze_ticker(ticker_symbol):
     first_chain_exp = None   # for skew calculation
 
     for exp in exps_to_scan:
-        d = days_to_expiry(exp)
+        d = _days_to(exp)
         T = T_from_days(d)
 
         try:
@@ -2075,13 +2192,17 @@ def analyze_ticker(ticker_symbol):
                 skew = compute_skew(calls, puts, spot, T)
                 first_chain_exp = exp
 
-            all_spreads += build_bull_call_spread(calls, spot, T, r, rv20, exp)
-            all_spreads += build_bear_put_spread(puts,  spot, T, r, rv20, exp)
-            all_spreads += build_short_straddle(calls, puts, spot, T, r, rv20, exp)
-            all_spreads += build_iron_condor(calls, puts, spot, T, r, rv20, exp)
+            all_spreads += build_bull_call_spread(calls, spot, T, r, rv20, exp, page=PAGE_READ)
+            all_spreads += build_bear_put_spread(puts,  spot, T, r, rv20, exp, page=PAGE_READ)
+            all_spreads += build_short_straddle(calls, puts, spot, T, r, rv20, exp, page=PAGE_READ)
+            all_spreads += build_iron_condor(calls, puts, spot, T, r, rv20, exp, page=PAGE_READ)
 
         except Exception:
             continue
+
+    _month = page_figures.month_ahead(vol_surface) if PAGE_READ else None
+    if _month:
+        atm_iv = _month["atm_iv"]  # the loop above keeps the nearest expiry's
 
     # ── Rank and trim ──────────────────────────────────────────────────────────
     all_spreads.sort(key=lambda x: x["score"], reverse=True)
@@ -2102,6 +2223,9 @@ def analyze_ticker(ticker_symbol):
     # ── 52-week range ──────────────────────────────────────────────────────────
     high_52 = round(float(hist['High'].max()), 2) if not hist.empty else None
     low_52  = round(float(hist['Low'].min()),  2) if not hist.empty else None
+
+    if PAGE_READ:
+        high_52, low_52 = page_figures.year_range(high_52, low_52, spot, info)
 
     # ── Price change ──────────────────────────────────────────────────────────
     # with a live price the day's change is against the last completed close
@@ -2129,7 +2253,12 @@ def analyze_ticker(ticker_symbol):
         pass
 
     try:
-        net_gex, gex_regime = compute_gex(_gex_calls, _gex_puts, spot)
+        if PAGE_READ:
+            _d = _days_to(exps_to_scan[0]) if exps_to_scan else 1
+            _gc, _gp = page_figures.for_gamma(_gex_calls, _d), page_figures.for_gamma(_gex_puts, _d)
+            net_gex, gex_regime = (None, None) if _gc is None or _gp is None else compute_gex(_gc, _gp, spot)
+        else:
+            net_gex, gex_regime = compute_gex(_gex_calls, _gex_puts, spot)
     except Exception:
         net_gex, gex_regime = None, None
 
@@ -2151,10 +2280,10 @@ def analyze_ticker(ticker_symbol):
     try:
         flow_ratio, flow_signal, _cvol, _pvol = compute_options_flow(_gex_calls, _gex_puts)
     except Exception:
-        flow_ratio, flow_signal = 1.0, "Balanced"
+        flow_ratio, flow_signal, _pvol = 1.0, "Balanced", 0.0
 
     try:
-        insider_net = compute_insider_net(ticker)
+        insider_net = page_figures.insider_net(ticker.insider_transactions) if PAGE_READ else compute_insider_net(ticker)
     except Exception:
         insider_net = None
 
@@ -2164,6 +2293,9 @@ def analyze_ticker(ticker_symbol):
     if ivr        is not None: vol_metrics['iv_rank']       = ivr
     vol_metrics['flow_ratio']   = flow_ratio
     vol_metrics['flow_signal']  = flow_signal
+    if PAGE_READ and not _pvol:
+        # no puts traded, or no chain: 1.00x "Balanced" would be a stand-in
+        del vol_metrics['flow_ratio'], vol_metrics['flow_signal']
     if rsi        is not None: vol_metrics['rsi_14']        = rsi
     if mfi        is not None: vol_metrics['mfi']           = mfi
     if insider_net is not None: vol_metrics['insider_net']  = insider_net
@@ -2328,6 +2460,7 @@ def analyze_ticker(ticker_symbol):
         "float_shares":   int(float_shares) if float_shares else None,
         "short_ratio":    short_ratio,
         "short_pct_float": short_pct_float,
+        **({"short_date": page_figures.short_interest_date(info)} if PAGE_READ else {}),
         # Calendar
         "earnings_date":  earnings_date,
     }
@@ -2337,10 +2470,15 @@ def analyze_ticker(ticker_symbol):
     # ── Module 1: Sentiment ──────────────────────────────────────────────────
     try:
         sentiment_data = get_sentiment(ticker_symbol)
+        if PAGE_READ:
+            sentiment_data = rescore_sentiment(sentiment_data)
+        else:
+            sentiment_data.pop("sources", None)  # the bot's read keeps the fields it had
     except Exception:
         sentiment_data = {
             "score": 50, "signal": "Neutral", "bull_pct": 50.0,
-            "reddit_buzz": 0.5, "trend_spike": 1.0, "contrarian_flag": None
+            "reddit_buzz": 0.5, "trend_spike": 1.0, "contrarian_flag": None,
+            **({"sources": {"stocktwits": False, "reddit": False, "trends": False}} if PAGE_READ else {}),
         }
 
     # Apply contrarian flag now that short_pct_float is available
@@ -2354,7 +2492,7 @@ def analyze_ticker(ticker_symbol):
     # ── Module 2: Earnings Intelligence ─────────────────────────────────────
     try:
         earnings_intel_data = get_earnings_intelligence(
-            ticker_symbol, ticker, spot, atm_iv
+            ticker_symbol, ticker, spot, atm_iv, {"info": info, "surface": vol_surface} if PAGE_READ else None
         )
     except Exception:
         earnings_intel_data = {
@@ -2400,12 +2538,18 @@ def analyze_ticker(ticker_symbol):
         edge_factors['squeeze_score'] = squeeze_score
         edge_factors['squeeze_signal'] = squeeze_signal
         edge_factors['squeeze_desc'] = squeeze_desc
+        if PAGE_READ and fundamentals.get('short_pct_float') is None:
+            # "No Squeeze Risk" from a short interest nobody gave
+            for _k in ('squeeze_score', 'squeeze_signal', 'squeeze_desc'):
+                del edge_factors[_k]
     except Exception:
         pass
 
     # Gamma Pin Level
     try:
-        pin_strike, pin_oi, pin_dist = compute_gamma_pin(_gex_calls, _gex_puts, spot)
+        _open = page_figures.open_interest(_gex_calls, _gex_puts) if PAGE_READ else (_gex_calls, _gex_puts)
+        # with nothing open, the first strike would be "the one with the most"
+        pin_strike, pin_oi, pin_dist = compute_gamma_pin(*_open, spot) if _open else (None, None, None)
         if pin_strike is not None:
             edge_factors['gamma_pin'] = pin_strike
             edge_factors['gamma_pin_oi'] = pin_oi
@@ -2418,7 +2562,11 @@ def analyze_ticker(ticker_symbol):
         _spy = _fetch_alpaca_bars("SPY", days=30)
         if _spy.empty:
             _spy = _yf_call_with_timeout(lambda: yf.Ticker("SPY").history(period="1mo"), timeout=10)
+        if PAGE_READ and len(_spy) < 20:
+            _spy = _fetch_alpaca_bars("SPY", days=60)  # 30 calendar days can hold 19 sessions
         rs_score, rs_signal = compute_relative_strength(hist, _spy)
+        if PAGE_READ and len(_spy) < 20:
+            rs_score = None  # the function would answer the stock's own return
         if rs_score is not None:
             edge_factors['relative_strength'] = rs_score
             edge_factors['relative_strength_signal'] = rs_signal
@@ -2437,6 +2585,11 @@ def analyze_ticker(ticker_symbol):
             "reasoning": "Analysis unavailable", "horizon": "Monitor",
             "alt": None, "leveraged_bull": None, "leveraged_bear": None,
         }
+    if PAGE_READ:
+        # each fund with its own multiple: several of the bear funds are 1x, not leveraged
+        for _k in ("alt", "leveraged_bull", "leveraged_bear"):
+            recommendation_data.pop(_k, None)
+        recommendation_data["funds"] = page_figures.funds_on(ticker_symbol, LEVERAGED_ETFS.get(ticker_symbol))
 
     result = {
         "ticker":           ticker_symbol,
@@ -2468,6 +2621,11 @@ def analyze_ticker(ticker_symbol):
         "recommendation":   recommendation_data,
         "edge_factors":     edge_factors,
     }
+    if PAGE_READ:
+        # the one expiry behind the implied volatility, and the one behind the
+        # put/call ratio, dealer gamma, options flow and the top strike
+        result["atm_iv_expiry"] = _month["expiry"] if _month else None
+        result["positioning_expiry"] = exps_to_scan[0] if _gex_calls is not None else None
 
     return result
 
@@ -2690,7 +2848,12 @@ if __name__ == "__main__":
             sys.exit(1)
     else:
         try:
+            if "--mode=scan" not in sys.argv:  # a page read, never the bot's
+                import yfinance
+                from symbol_forms import page_yahoo_symbols
+                page_yahoo_symbols(yfinance)
             # A6 (2026-11-03): the same function the daemon's analyze_ticker route runs.
+            PAGE_READ = "--mode=scan" not in sys.argv
             print(json.dumps(analyze_ticker_rpc(cmd)))
         except Exception as e:
             print(json.dumps({"error": str(e)}))

@@ -382,12 +382,13 @@ export function gzipOldUsaDays(baseDir?: string, nowMs?: number): number {
  *  16 remaining vulnerable modules, "new reader needed"). Dedups by
  *  (aid,mod,amt) exactly like `archiveContractTxns`'s own vintage-row
  *  discipline, newest day first, since a cache is meant to reflect the
- *  most recently seen txns, not the oldest. */
+ *  most recently seen txns, not the oldest; `rt` is the earliest day of
+ *  those read, the day we first saw the action. */
 export function backfillContractsFromArchive(baseDir?: string, nowMs?: number, days = 3): ContractTxn[] {
   const dir = usaDir(baseDir);
   const now = nowMs ?? Date.now();
   const out: ContractTxn[] = [];
-  const seen = new Set<string>();
+  const seen = new Map<string, ContractTxn>();
   for (let d = 0; d < days; d++) {
     const day = new Date(now - d * 86400_000).toISOString().slice(0, 10);
     for (const fp of [path.join(dir, `${day}.jsonl`), path.join(dir, `${day}.jsonl.gz`)]) {
@@ -402,8 +403,10 @@ export function backfillContractsFromArchive(baseDir?: string, nowMs?: number, d
         try {
           const t: ContractTxn = JSON.parse(line);
           const k = `${t.aid}|${t.mod}|${t.amt}`;
-          if (!t.aid || seen.has(k)) continue;
-          seen.add(k);
+          if (!t.aid) continue;
+          const held = seen.get(k);
+          if (held) { if (t.rt < held.rt) held.rt = t.rt; continue; }
+          seen.set(k, t);
           out.push(t);
         } catch { continue; }
       }
@@ -419,6 +422,40 @@ let polling = false;
 
 export function latestContracts(): { at: number; txns: ContractTxn[] } | null {
   return cache;
+}
+
+const FIRST_SEEN_DAYS = 5; // a changed award stays in the two-day search window; this covers it and a gap
+
+/** The rows with the day each was FIRST seen: a poll stamps every row it reads
+ *  with today, also those it has read before. Copies, so what is archived keeps
+ *  its own stamp. */
+export function withFirstSeen(txns: readonly ContractTxn[], earlier: readonly ContractTxn[]): ContractTxn[] {
+  const first = new Map<string, string>();
+  for (const t of earlier) {
+    const k = `${t.aid}|${t.mod}|${t.amt}`, had = first.get(k);
+    if (had === undefined || t.rt < had) first.set(k, t.rt);
+  }
+  return txns.map((t) => {
+    const at = first.get(`${t.aid}|${t.mod}|${t.amt}`);
+    return at !== undefined && at < t.rt ? { ...t, rt: at } : t;
+  });
+}
+
+/** What the page gets: the `n` largest actions, and the `n` largest of those
+ *  matched to a listed company, so that its "Listed companies only" list is not
+ *  just what is left of the first `n`. Largest first, each row once. */
+export function contractsForPage<T extends { amt: number; tkr: string | null }>(txns: readonly T[], n: number): { contracts: T[]; listedTotal: number; listedSent: number } {
+  const listed = txns.filter((t) => !!t.tkr);
+  const contracts = largestContracts([...new Set([...largestContracts(txns, n), ...largestContracts(listed, n)])], 2 * n);
+  return { contracts, listedTotal: listed.length, listedSent: contracts.filter((t) => !!t.tkr).length };
+}
+
+/** The `n` largest contract actions by size, a large cut (negative amount)
+ *  counted by its size too. The route sends these and the page calls them the
+ *  largest: before 2026-12-27 it sent the first 500 held, which after a restart
+ *  is the archive's order, not size. The held list is not reordered. */
+export function largestContracts<T extends { amt: number }>(txns: readonly T[], n: number): T[] {
+  return txns.slice().sort((a, b) => Math.abs(b.amt) - Math.abs(a.amt)).slice(0, n);
 }
 
 const SEC_TICKERS_URL = "https://www.sec.gov/files/company_tickers.json";
@@ -453,7 +490,7 @@ export async function refreshContractsCache(fetchImpl: FetchFn = fetch as any, n
     }
     saveUeiCache(ueiCache);
     const next = resolveCacheItems(cache !== null, txns, () => backfillContractsFromArchive(undefined, nowMs));
-    if (next) cache = { at: Date.now(), txns: next };
+    if (next) cache = { at: Date.now(), txns: withFirstSeen(next, cache?.txns ?? backfillContractsFromArchive(undefined, nowMs, FIRST_SEEN_DAYS)) };
     try { archiveContractTxns(txns, undefined, nowMs); } catch {}
     try { gzipOldUsaDays(undefined, nowMs); } catch {}
   } catch (e: any) {

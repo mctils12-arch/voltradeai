@@ -20,6 +20,7 @@ import {
   refreshContractsCache,
   latestContracts,
   _resetContractsCacheForTests,
+  withFirstSeen,
 } from "./usaSpending";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -200,6 +201,19 @@ test("backfillContractsFromArchive: reads recent archived days (plain + gzipped)
   const out = backfillContractsFromArchive(root, now, 3);
   const ids = out.map((t) => t.aid).sort();
   assert.deepEqual(ids, ["BF-1", "BF-2"], "dedup by (aid,mod,amt) across a plain and a gzipped day; rows with no aid dropped");
+});
+
+test("first seen is the earliest day a row was read, in the page's copy only", () => {
+  const today = parseTxnRow({ ...REAL_ROW, "generated_internal_id": "FS-1" }, "2026-09-10");
+  const newToday = parseTxnRow({ ...REAL_ROW, "generated_internal_id": "FS-2" }, "2026-09-10");
+  const before = [parseTxnRow({ ...REAL_ROW, "generated_internal_id": "FS-1" }, "2026-09-09"), parseTxnRow({ ...REAL_ROW, "generated_internal_id": "FS-1" }, "2026-09-08")];
+  assert.deepEqual(withFirstSeen([today, newToday], before).map((t) => t.rt), ["2026-09-08", "2026-09-10"]);
+  assert.equal(today.rt, "2026-09-10", "the row that goes to the archive keeps its stamp");
+  // and a list read back from the archive does the same
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "vtusa-first-"));
+  fs.mkdirSync(path.join(root, "usaspending"), { recursive: true });
+  for (const t of [today, before[1]]) fs.writeFileSync(path.join(root, "usaspending", `${t.rt}.jsonl`), JSON.stringify(t) + "\n");
+  assert.deepEqual(backfillContractsFromArchive(root, Date.parse("2026-09-10T12:00:00Z"), 3).map((t) => t.rt), ["2026-09-08"]);
 });
 
 test("backfillContractsFromArchive: respects the days window (older files outside it are not read)", () => {

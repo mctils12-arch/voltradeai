@@ -9,6 +9,7 @@
  "field_map": {
   "cusip + auction_date": "dedup key — results are immutable; reopenings share a cusip but auction on new dates",
   "type/term": "Bill | Note | Bond | TIPS | FRN | CMB, with securityTerm",
+  "inflation_indexed / floating_rate": "true, false, or null when the source does not say (rows archived before 2026-12-27 have neither field); inflation_indexed true means high_yield is a REAL yield",
   "bid_to_cover": "bidToCoverRatio — the free auction-stress headline",
   "high_yield / high_discount_rate / high_investment_rate": "whichever the security class carries; the others stay null, never guessed (bills = discount/investment rate, coupons = yield)",
   "avg_median_yield / avg_median_discount_rate": "median accepted level",

@@ -134,6 +134,22 @@ test("computeGenerationStats: pure aggregation, reused for both a live sweep and
   assert.equal(stats[0].fuel_mix[0].fueltype, "NG");
 });
 
+test("computeGenerationStats: the total is of the newest hour in which every fuel reported, or there is none", () => {
+  const stat = (rows: unknown[]) => computeGenerationStats(parseGeneration(ENVELOPE(rows as never), "2026-09-09"))[0];
+  // hour 22 has gas only so far: 90 would read as a fall from 150
+  const late = stat([
+    ROW("2026-09-08T22", "ERCO", "NG", "90"),
+    ROW("2026-09-08T21", "ERCO", "NG", "100"), ROW("2026-09-08T21", "ERCO", "COL", "50"),
+  ]);
+  assert.deepEqual([late.latest_period, late.total_mwh, late.hours_in_window], ["2026-09-08T21", 150, 2]);
+  assert.deepEqual(late.fuel_mix.map((f) => f.latest_mwh), [100, 50]);
+  const never = stat([ROW("2026-09-08T22", "ERCO", "NG", "90"), ROW("2026-09-08T21", "ERCO", "COL", "50")]);
+  assert.deepEqual([never.latest_period, never.total_mwh], ["2026-09-08T22", null]);
+  // a fuel without a single reading in the window is listed but not waited for
+  const empty = stat([ROW("2026-09-08T22", "ERCO", "NG", "90"), { ...ROW("2026-09-08T22", "ERCO", "OTH", "0"), value: null }]);
+  assert.deepEqual([empty.latest_period, empty.total_mwh, empty.fuel_mix.length], ["2026-09-08T22", 90, 2]);
+});
+
 test("readArchivedGeneration: returns the most recent archived day's raw obs, not a merged multi-day window", () => {
   _resetGridGenerationForTests();
   const base = fs.mkdtempSync(path.join(os.tmpdir(), "gridgeneration-"));
@@ -206,4 +222,19 @@ test("refresh: cold cache with nothing archived either stays honestly null, neve
   await refreshGeneration(allFail as any, { EIA_API_KEY: "k" } as any,
                           Date.parse("2026-09-09T12:00:00Z"), base, 0);
   assert.equal(latestGeneration(), null, "no archive and no live result means warming_up is the honest state, not a fabricated one");
+});
+
+test("computeGenerationStats: a fuel that stopped reporting over a day ago no longer holds the figures back", () => {
+  const rows = [];
+  for (let h = 0; h < 48; h++) {
+    const period = new Date(Date.UTC(2026, 8, 7, h)).toISOString().slice(0, 13);
+    rows.push(ROW(period, "ISNE", "NG", String(1000 + h)));
+    if (h < 5) rows.push(ROW(period, "ISNE", "OIL", "10"));
+  }
+  const s = computeGenerationStats(parseGeneration(ENVELOPE(rows), "2026-09-09"))[0];
+  assert.equal(s.latest_period, "2026-09-08T23");
+  assert.equal(s.total_mwh, 1047);
+  // within the day it is still waited for
+  const near = computeGenerationStats(parseGeneration(ENVELOPE(rows.filter((r) => String((r as { period: string }).period) < "2026-09-07T10")), "2026-09-09"))[0];
+  assert.equal(near.latest_period, "2026-09-07T04");
 });

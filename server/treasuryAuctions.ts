@@ -34,10 +34,17 @@ export interface AuctionRec {
   maturity_date: string | null;
   type: string;                // Bill | Note | Bond | TIPS | FRN | CMB
   term: string | null;
+  /** sold as an inflation-protected security (TIPS): high_yield is then a REAL
+   *  yield. TA_WS files these under securityType Note or Bond. null = the
+   *  source sent nothing that says either way. */
+  inflation_indexed: boolean | null;
+  floating_rate: boolean | null;
   reopening: boolean | null;
   bid_to_cover: number | null;
   high_yield: number | null;           // notes/bonds/TIPS
-  high_discount_rate: number | null;   // bills
+  high_discount_rate: number | null;
+  /** floating rate notes only: paid on top of the 13-week bill's rate, in percent */
+  high_discount_margin?: number | null;   // bills
   high_investment_rate: number | null; // bills, coupon-equivalent
   avg_median_yield: number | null;
   avg_median_discount_rate: number | null;
@@ -75,6 +82,17 @@ const pick = (r: unknown, ...names: string[]): unknown => {
   }
   return undefined;
 };
+
+const yesNo = (v: unknown): boolean | null => (v === "Yes" ? true : v === "No" ? false : null);
+
+/** TIPS by any of the source's own marks: its flags, its `type`, or a filled
+ *  reference CPI, which only an inflation-indexed security has. */
+export function isInflationIndexed(r: unknown): boolean | null {
+  const flags = [yesNo(pick(r, "inflationIndexSecurity")), yesNo(pick(r, "tips"))];
+  if (flags.includes(true) || pick(r, "type") === "TIPS" || pick(r, "securityType") === "TIPS") return true;
+  if (pick(r, "refCpiOnIssueDate", "refCpiOnDatedDate", "indexRatioOnIssueDate") !== undefined) return true;
+  return flags.includes(false) ? false : null;
+}
 
 /** TA_WS array -> normalized records. Rows without a cusip + auction date
  *  (announced-but-unauctioned entries appear in the window) are dropped;
@@ -116,10 +134,13 @@ export function parseAuctions(json: any, rt: string): AuctionRec[] {
       maturity_date: day(r?.maturityDate),
       type: r?.securityType || "Unknown",
       term: r?.securityTerm || null,
+      inflation_indexed: isInflationIndexed(r),
+      floating_rate: pick(r, "type") === "FRN" || pick(r, "securityType") === "FRN" ? true : yesNo(pick(r, "floatingRate")),
       reopening: r?.reopening === "Yes" ? true : r?.reopening === "No" ? false : null,
       bid_to_cover: b2c,
       high_yield: num(r?.highYield),
       high_discount_rate: num(pick(r, "highRate", "highDiscountRate")),
+      high_discount_margin: num(pick(r, "highDiscountMargin")),
       high_investment_rate: num(pick(r, "investmentRate", "highInvestmentRate")),
       avg_median_yield: num(pick(r, "medianYield", "averageMedianYield")),
       avg_median_discount_rate: num(pick(r, "medianRate", "averageMedianDiscountRate")),

@@ -146,7 +146,16 @@ test("readAppStoreAggregateHistory: ranked-slot ratio + summed rating counts per
   assert.equal(trend[0].date, "2027-03-01");
   assert.equal(trend[0].total_slots, 2, "both watchlist apps fetched for this one chart");
   assert.equal(trend[0].ranked_slots, 1, "only DUOL landed a non-null rank; BMBL was outside the top 100");
-  assert.equal(trend[0].total_rating_count, 5357702, "BMBL's missing rating row contributes 0, not a crash");
+  assert.equal(trend[0].total_rating_count, null, "BMBL's count is missing, so there is no total for the day");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("readAppStoreAggregateHistory: the total needs every app's count; a day without ratings has none", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vtappstore-"));
+  const both = { results: [{ trackId: 570060128, userRatingCount: 100 }, { trackId: 930441707, userRatingCount: 20 }] };
+  archiveAppStoreRecords(parseLookup(both, TEST_WATCHLIST, "2027-03-11"), dir, Date.parse("2027-03-11T12:00:00Z"));
+  archiveAppStoreRecords(parseChart(CHART_JSON, "us", "top-free", TEST_WATCHLIST, "2027-03-12"), dir, Date.parse("2027-03-12T12:00:00Z"));
+  assert.deepEqual(readAppStoreAggregateHistory(10, dir).map((t) => t.total_rating_count), [120, null]);
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
@@ -221,4 +230,15 @@ test("routes.ts boots the App Store poll and registers /api/data/appstore-rankin
   assert.ok(String(manifest.license).includes("Google Play"), "Android exclusion must be stated");
   assert.ok(String(manifest.field_map.rank).includes("never fabricated"), "rank:null honesty must be stated");
   assert.ok(String(manifest.confidence_model).includes("MOST arbitraged"), "sober prior must be stated in the manifest");
+});
+
+test("fetchAppStoreSnapshot: a chart that answers with no entries was not read, so no app is recorded as unranked on it", async () => {
+  const impl = async (url: string) => {
+    const body = url.includes("top-grossing") ? { feed: { results: [] } } : url.includes("lookup") ? LOOKUP_JSON : CHART_JSON;
+    return { ok: true, status: 200, text: async () => JSON.stringify(body) };
+  };
+  const rows = await fetchAppStoreSnapshot(impl, Date.parse("2026-12-27T12:00:00Z"));
+  const charts = rows.flatMap((r) => (r.t === "rank" ? [r.chart] : []));
+  assert.equal(charts.filter((c) => c === "top-free").length, 3 * WATCHLIST.length);
+  assert.equal(charts.filter((c) => c === "top-grossing").length, 0, "rank:null would claim that each app was looked for");
 });

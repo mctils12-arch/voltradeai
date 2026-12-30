@@ -378,10 +378,10 @@ export function readFireHistory(days = 7, baseDir?: string, nowMs?: number, maxD
 }
 
 // ── in-memory cache + poll loop (mirrors edgarForm4.ts's boot pattern) ─────
-let cache: { at: number; detections: FireDetection[] } | null = null;
+let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; detections: FireDetection[] } | null = null;
 let polling = false;
 
-export function latestFirms(): { at: number; detections: FireDetection[] } | null {
+export function latestFirms(): { at: number; fromSaved?: boolean; detections: FireDetection[] } | null {
   return cache;
 }
 
@@ -480,7 +480,7 @@ export async function refreshFirmsCache(env: NodeJS.ProcessEnv = process.env, fe
     const { detections, source, tried, dayStart } = await fetchFirmsFirstWithRows(key, fetchImpl, nowMs);
     recordPoll(tried, source, nowMs, dayStart);
     const next = resolveCacheItems(cache !== null, detections, () => backfillFirmsFromArchive());
-    if (next) cache = { at: Date.now(), detections: next };
+    if (next) cache = { at: Date.now(), detections: next, fromSaved: detections.length === 0 };
     try { archiveFireDetections(detections); } catch {}
     try { gzipOldFireDays(); } catch {}
   } catch (e: any) {
@@ -488,7 +488,7 @@ export async function refreshFirmsCache(env: NodeJS.ProcessEnv = process.env, fe
     if (tried.length) recordPoll(tried, null, nowMs);
     else console.error("[datacore] FIRMS refresh:", e?.message || e);
     const next = resolveCacheItems(cache !== null, [], () => backfillFirmsFromArchive());
-    if (next) cache = { at: Date.now(), detections: next };
+    if (next) cache = { at: Date.now(), detections: next, fromSaved: true };
   }
 }
 

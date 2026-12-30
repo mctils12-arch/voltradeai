@@ -6,7 +6,9 @@
 // this and hit the Disallowed honeypots self-identify to antiScraping.ts.
 
 import type { Request, Response, Express } from "express";
+import { siteOrigin } from "./accountGuards";
 import { HONEYPOT_PATHS } from "./antiScraping";
+import { registerSitemap } from "./pageHead";
 
 export function buildRobotsTxt(): string {
   const lines = [
@@ -15,6 +17,8 @@ export function buildRobotsTxt(): string {
     "Disallow: /tiles/",
   ];
   for (const h of HONEYPOT_PATHS) lines.push(`Disallow: ${h}`);
+  lines.push("");
+  lines.push(`Sitemap: ${siteOrigin()}/sitemap.xml`);
   lines.push("");
   lines.push("# The public site is crawlable; the data API and internal");
   lines.push("# endpoints are not. Automated harvesting of platform data is");
@@ -27,4 +31,5 @@ export function registerRobots(app: Express) {
   app.get("/robots.txt", (_req: Request, res: Response) => {
     res.type("text/plain").send(buildRobotsTxt());
   });
+  registerSitemap(app);
 }

@@ -11,10 +11,13 @@
 // module docstring in cropConditions.ts). Reuses the .vt-filings-*
 // shell (ATS/grid-stress precedent) — only the bar-chart classes below
 // are new.
-import { useEffect, useState } from "react";
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Sprout } from "lucide-react";
 import HistoryChart, { HistorySection, useTrend } from "@/components/HistoryChart";
 import { goodExcellentSeries, type CropTrendWeek } from "@/lib/historySeries";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { cropMissingLine, cropsToShow } from "@/lib/dataPageWords";
+import { goodExcellentText } from "@/lib/figureWords";
 
 interface ConditionRow {
   commodity: string;      // CORN | SOYBEANS
@@ -59,6 +62,8 @@ function classOf(item: string): ConditionClass | null {
   return null;
 }
 
+const cropName = (c: string) => c.charAt(0) + c.slice(1).toLowerCase();
+
 function CommodityBar({ commodity, rows }: { commodity: string; rows: ConditionRow[] }) {
   const byClass = new Map<ConditionClass, number>();
   for (const r of rows) {
@@ -67,17 +72,16 @@ function CommodityBar({ commodity, rows }: { commodity: string; rows: ConditionR
     if (c) byClass.set(c, r.pct);
   }
   const total = CLASSES.reduce((s, c) => s + (byClass.get(c) ?? 0), 0);
-  const goodPlusExcellent = (byClass.get("GOOD") ?? 0) + (byClass.get("EXCELLENT") ?? 0);
   return (
     <div className="vt-cropcond-commodity">
       <div className="vt-cropcond-commodity-head">
-        <span className="vt-cropcond-commodity-name">{commodity}</span>
+        <span className="vt-cropcond-commodity-name">{cropName(commodity)}</span>
         <span className="vt-cropcond-commodity-gpe">
-          {byClass.size ? `${goodPlusExcellent.toFixed(0)}% good/excellent` : "no reading"}
+          {byClass.size ? goodExcellentText(byClass.get("GOOD"), byClass.get("EXCELLENT")) : "no reading"}
         </span>
       </div>
       <div className="vt-cropcond-bar" role="img"
-           aria-label={`${commodity} condition: ${CLASSES.map((c) => `${c.toLowerCase()} ${(byClass.get(c) ?? 0).toFixed(0)}%`).join(", ")}`}>
+           aria-label={`${cropName(commodity)} condition: ${CLASSES.map((c) => `${c.toLowerCase()} ${byClass.has(c) ? `${byClass.get(c)!.toFixed(0)}%` : "not available"}`).join(", ")}`}>
         {CLASSES.map((c) => {
           const v = byClass.get(c) ?? 0;
           if (v <= 0) return null;
@@ -96,9 +100,9 @@ function CommodityBar({ commodity, rows }: { commodity: string; rows: ConditionR
           </span>
         ))}
       </div>
-      {total > 0 && Math.abs(total - 100) > 1.5 && (
+      {byClass.size === CLASSES.length && Math.abs(total - 100) > 1.5 && (
         <div className="vt-cropcond-note">
-          classes sum to {total.toFixed(0)}% (NASS rounds each class independently — not a data error)
+          The classes add up to {total.toFixed(0)}% because the USDA rounds each one separately.
         </div>
       )}
     </div>
@@ -106,29 +110,15 @@ function CommodityBar({ commodity, rows }: { commodity: string; rows: ConditionR
 }
 
 export default function CropConditionsView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<CropConditionsPayload | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/crop-conditions");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<CropConditionsPayload>("/api/data/crop-conditions");
+  const data = feed.data;
 
   // The archive's weekly history (2026-11-20, UI coverage batch C): the
   // panel showed the latest week only, which is an empty page out of season.
   const hist = useTrend<CropTrendWeek>("/api/data/crop-conditions/history?weeks=52");
-  const showHistory = !error && !!data && data.enabled !== false;
+  const showHistory = !!data && data.enabled !== false;
 
-  const commodities = Array.from(new Set((data?.rows ?? []).map((r) => r.commodity))).sort();
+  const commodities = Array.from(new Set((data?.rows ?? []).map((r) => r.commodity)));
 
   return (
     <div className="vt-filings-page" role="region" aria-label="USDA crop condition ratings">
@@ -136,49 +126,52 @@ export default function CropConditionsView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Sprout size={16} />
         <div>
-          <div className="vt-filings-title">Crop conditions — USDA NASS</div>
+          <h1 className="vt-filings-title">Crop conditions (USDA)</h1>
           <div className="vt-filings-sub">
-            national weekly condition ratings, corn &amp; soybeans — RAW, no predictive claim ·{" "}
-            {data?.latest_week ? `week of ${data.latest_week}` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
-            <a href="https://quickstats.nass.usda.gov" target="_blank" rel="noreferrer">USDA NASS QuickStats <ExternalLink size={11} /></a>
+            How US corn and soybean fields are rated each week during the growing season.
+            {data?.latest_week ? ` Newest rating is for the week ending ${data.latest_week}.` : ""}{" "}
+            <a href="https://quickstats.nass.usda.gov" target="_blank" rel="noreferrer">Source: USDA NASS QuickStats <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.enabled === false && (
-        <div className="vt-filings-state">{data.reason}</div>
-      )}
-      {!error && data?.enabled !== false && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — this can take a few minutes on a cold start.</div>
-      )}
-      {!error && data?.enabled !== false && !data?.warming_up && data && commodities.length === 0 && (
-        <div className="vt-filings-state">No rows for the current week yet.</div>
+      <FeedBody feed={feed}>
+      {data?.enabled === false && <div className="vt-filings-state">This feed isn't switched on yet.</div>}
+      {data && data.enabled !== false && commodities.length === 0 && (
+        <div className="vt-filings-state">There is no rating for this week. The USDA rates these crops only in the growing season, about April to November.</div>
       )}
 
-      {(showHistory || (!error && commodities.length > 0)) && (
+      {showHistory && (
         <div className="vt-shortvol-body">
-          {!error && commodities.length > 0 && (
+          {commodities.length > 0 && (
             <div className="vt-cropcond-body">
-              {commodities.map((c) => (
-                <CommodityBar key={c} commodity={c} rows={(data!.rows ?? []).filter((r) => r.commodity === c)} />
+              {cropsToShow(commodities).map(({ crop, hasRating }) => hasRating ? (
+                <CommodityBar key={crop} commodity={crop} rows={(data!.rows ?? []).filter((r) => r.commodity === crop)} />
+              ) : (
+                <div key={crop} className="vt-cropcond-commodity">
+                  <div className="vt-cropcond-commodity-head"><span className="vt-cropcond-commodity-name">{cropName(crop)}</span></div>
+                  <div className="vt-cropcond-note">{cropMissingLine(cropName(crop))}</div>
+                </div>
               ))}
             </div>
           )}
-          {showHistory && (
-            <HistorySection heading="Good + excellent share, week by week (our archive, up to 52 weeks)" state={hist.state} reason={hist.reason}>
+            <HistorySection heading="Share rated good or excellent, week by week (up to 52 weeks we have saved)" state={hist.state} retry={hist.retry} reason="This feed isn't switched on yet.">
               {(["corn", "soybeans"] as const).map((c) => (
                 <HistoryChart key={c} unit="week"
                   title={c === "corn" ? "Corn" : "Soybeans"}
                   points={goodExcellentSeries(hist.trend ?? [], c)}
                   format={(v) => `${v.toFixed(0)}%`}
-                  footnote="NASS publishes ratings in the growing season only; weeks it did not rate are gaps. RAW, no predictive claim." />
+                  footnote="The USDA rates crops only in the growing season. Weeks without a rating are left as gaps." />
               ))}
             </HistorySection>
-          )}
-          {data?.note && <div className="vt-filings-sub vt-streams-foot">{data.note}</div>}
+          <div className="vt-filings-sub vt-streams-foot">
+            These are the USDA's national ratings, usually published on Mondays. They are not a forecast of harvests or prices.
+            {data?.attribution ? ` Source: ${data.attribution}.` : ""}
+          </div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

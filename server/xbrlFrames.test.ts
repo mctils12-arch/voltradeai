@@ -8,13 +8,15 @@ import path from "path";
 import zlib from "zlib";
 import { fileURLToPath } from "url";
 import {
-  XBRL_MAX_ATTEMPTS_PER_DAY, XbrlRefusedError, fetchFrame, gzipOldDays, loadRunFile, loadSnapshot, resolveCompanyQuery,
+  TickerListUnavailableError, XBRL_MAX_ATTEMPTS_PER_DAY, XbrlRefusedError, fetchFrame, gzipOldDays, loadRunFile, loadSnapshot, registerXbrlFramesRoutes, _resetXbrlFramesForTests, resolveCompanyQuery,
   runXbrlNight, xbrlCompanyView, xbrlDir, xbrlFramesEnabled, xbrlFramesStatus, xbrlNightDue, xbrlPublicView, xbrlTick,
   type XbrlFetchFn, type XbrlFetchResponse, type XbrlNightDeps,
 } from "./xbrlFrames";
 import { XBRL_CONCEPTS, frameRoster, frameUrl, type FrameRef } from "./xbrlFramesCore";
 import { sanitizeDiag } from "./diag";
 import { JOB_REGISTRY } from "./jobHeartbeat";
+import { resetCikTickerCacheForTests } from "./sec8kEarnings";
+import type { Express } from "express";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NI = XBRL_CONCEPTS.find((c) => c.tag === "NetIncomeLoss")!;
@@ -176,6 +178,32 @@ test("the company question takes a ticker or a CIK and nothing else", async () =
   assert.deepEqual(await resolveCompanyQuery("12345", t), { cik: 12345, ticker: null });
   assert.deepEqual(await resolveCompanyQuery("BRK-B", t), { cik: 2, ticker: "BRK-B" });
   for (const bad of ["", "ZZZZ", "../etc", "0", "A B", "x".repeat(40)]) assert.equal(await resolveCompanyQuery(bad, t), null, bad);
+});
+
+test("a ticker list that did not load is not 'no such company', and a CIK still works", async () => {
+  const empty = async () => new Map<string, string>();
+  await assert.rejects(resolveCompanyQuery("AAPL", empty), TickerListUnavailableError);
+  assert.deepEqual(await resolveCompanyQuery("320193", empty), { cik: 320193, ticker: null });
+  assert.equal(await resolveCompanyQuery("../etc", empty), null);
+
+  // the route: SEC unreachable -> 503, never 404
+  type Answer = (req: { query: Record<string, string> }, res: { status(n: number): unknown; json(b: unknown): unknown }) => Promise<unknown>;
+  const handlers = new Map<string, Answer>();
+  const realFetch = globalThis.fetch;
+  resetCikTickerCacheForTests();
+  globalThis.fetch = async () => { throw new Error("offline"); };
+  try {
+    registerXbrlFramesRoutes({ get: (p: string, h: Answer) => { handlers.set(p, h); } } as unknown as Express);
+    let status = 200, body: unknown = null;
+    const res = { status(n: number) { status = n; return res; }, json(b: unknown) { body = b; return res; } };
+    await handlers.get("/api/data/xbrl-fundamentals/company")!({ query: { q: "AAPL" } }, res);
+    assert.equal(status, 503);
+    assert.equal((body as { reason?: string }).reason, "ticker_list");
+  } finally {
+    globalThis.fetch = realFetch;
+    resetCikTickerCacheForTests();
+    _resetXbrlFramesForTests();
+  }
 });
 
 test("schedule: one read per ET day inside 02:00-05:00, a second try after an interrupted one, never a third", () => {

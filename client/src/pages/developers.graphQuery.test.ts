@@ -57,8 +57,8 @@ test("RATCHET: the curl example for a queryable endpoint includes the live entit
   assert.match(block, /examplePath \+= `\?entity=\$\{encodeURIComponent\(q\.entity\.trim\(\) \|\| DEFAULT_ENTITY\)\}&hops=/);
 });
 
-test("freshness label falls back to built_at when generated_at is absent (the graph response's own field name)", () => {
-  assert.match(src, /freshnessLabel\(run\.data\?\.generated_at\s*\?\?\s*run\.data\?\.built_at\)/);
+test("freshness label falls back to built_at when generated_at is absent (the graph response's own field name), then to time (what most data routes send)", () => {
+  assert.match(src, /freshnessLabel\(run\.data\?\.generated_at\s*\?\?\s*run\.data\?\.built_at\s*\?\?\s*run\.data\?\.time\)/);
 });
 
 test("RATCHET: freshnessLabel accepts a numeric epoch-ms timestamp (built_at's real shape), not just an ISO string", () => {

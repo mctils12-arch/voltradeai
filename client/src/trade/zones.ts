@@ -24,8 +24,8 @@ export type TradePanelId =
 export const TRADE_PANEL_IDS: readonly TradePanelId[] = ["kpi", "options", "stock", "smart", "structure", "screener", "watchlist", "news", "plan", "etf"];
 
 export const TRADE_TITLES: Record<TradePanelId, string> = {
-  kpi: "Symbol", options: "Options & Volatility", stock: "Stock", smart: "Smart Money", structure: "Structure",
-  screener: "Screener", watchlist: "Watchlist", news: "News", plan: "Plan", etf: "ETF Builder",
+  kpi: "Symbol", options: "Options and volatility", stock: "Stock", smart: "Smart money", structure: "Structure",
+  screener: "Screener", watchlist: "Watchlist", news: "News", plan: "Plan", etf: "ETF builder",
 };
 
 /** grid-template-* per tier. Areas: kpi / left (screener, watchlist, news) /
@@ -42,7 +42,7 @@ export const TRADE_TEMPLATES: Record<Tier, Template> = {
  *  onto the cockpit: a tool tab zooms its panel, the analyze sections pick a
  *  panel without zooming (the whole page is the analyze view). */
 export type TradeTab = "analyze" | "research" | "scanner" | "news" | "watchlist" | "planner" | "taxes";
-export type AnalyzeSectionId = "options" | "smart-money" | "structure" | "etf-builder";
+export type AnalyzeSectionId = "options" | "fundamentals" | "earnings" | "smart-money" | "structure" | "etf-builder";
 
 export function panelForTab(tab: TradeTab, section: AnalyzeSectionId): { panel: TradePanelId | null; zoom: boolean } {
   switch (tab) {
@@ -53,6 +53,8 @@ export function panelForTab(tab: TradeTab, section: AnalyzeSectionId): { panel: 
     case "planner":   return { panel: "plan", zoom: true };
     case "taxes":     return { panel: "plan", zoom: true };
     case "analyze":
+      // both are tabs of the Stock panel (TradePage opens the right one)
+      if (section === "fundamentals" || section === "earnings") return { panel: "stock", zoom: false };
       if (section === "smart-money") return { panel: "smart", zoom: false };
       if (section === "structure") return { panel: "structure", zoom: false };
       if (section === "etf-builder") return { panel: "etf", zoom: true };

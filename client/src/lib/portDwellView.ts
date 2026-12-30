@@ -13,6 +13,9 @@
 // rule already computed server-side (server/portDwell.ts's ANOMALY_FACTOR),
 // not a new claim invented here.
 
+import { fmtDateTime } from "./timeDisplay";
+import { dayWords } from "./dayWords";
+
 export interface PortAnomalyExample {
   mmsi: string;
   name?: string;
@@ -28,6 +31,9 @@ export interface PortDwellPortRow {
   visits_completed: number;
   unique_vessels: number;
   in_port_now: number;
+  /** false: no ship position from this port lately, so in_port_now says nothing */
+  in_port_known?: boolean;
+  last_position_at?: string | null;
   dwell_median_h: number | null;
   dwell_p90_h: number | null;
   dwell_max_h: number | null;
@@ -61,6 +67,67 @@ export function filterPorts<T extends { in_port_now: number; anomaly_count: numb
 
 export function totalAnomalies<T extends { anomaly_count: number }>(ports: T[]): number {
   return ports.reduce((sum, p) => sum + p.anomaly_count, 0);
+}
+
+/** Finished visits a port needs before one of them can be called long
+ *  (server/portDwell.ts MIN_VISITS_FOR_ANOMALY). */
+export const LONG_STAY_MIN_VISITS = 10;
+type PortStays = Pick<PortDwellPortRow, "name" | "visits_completed" | "anomaly_count">;
+const canJudgeStays = (p: Pick<PortStays, "visits_completed">): boolean => p.visits_completed >= LONG_STAY_MIN_VISITS;
+
+/** The long-stay cell: a dash is "can't tell", 0 is "none". */
+export const longStayText = (p: Omit<PortStays, "name">): string =>
+  p.anomaly_count > 0 || canJudgeStays(p) ? String(p.anomaly_count) : "—";
+
+/** What the list below the table holds. Only finished visits are measured, so
+ *  a ship that is still in port is never on it. */
+export function longStaysLine(p: PortStays): string {
+  return `Long stays at ${p.name}: finished visits that lasted at least three times as long as is typical for this port. Ships still in port are not counted.`;
+}
+
+/** Why a port's list of long stays is empty. */
+export function noLongStaysLine(p: PortStays): string {
+  if (canJudgeStays(p)) return "None of the finished visits to this port was a long stay.";
+  const n = p.visits_completed;
+  return `${n === 0 ? "No visit has finished" : n === 1 ? "Only 1 visit has finished" : `Only ${n} visits have finished`} here, and we need ${LONG_STAY_MIN_VISITS} to tell which stays are long.`;
+}
+
+/** Why a filter leaves no port. `note` is portCountNote's line. */
+export function noPortsLine(filter: PortDwellFilter, ports: readonly PortStays[], note: string): string {
+  if (filter === "active") return note || "No ship is in any of these ports right now.";
+  return ports.some(canJudgeStays)
+    ? "No finished visit to these ports was a long stay."
+    : `No port has the ${LONG_STAY_MIN_VISITS} finished visits yet that we need to tell which stays are long.`;
+}
+
+/** The server names a few ships only: "These are the 3 longest of 8." */
+export const longestShownLine = (shown: number, total: number): string =>
+  shown > 0 && shown < total ? `${shown === 1 ? "This is the longest" : `These are the ${shown} longest`} of ${total}.` : "";
+
+/** When the figures were worked out; "" when the server did not say. */
+export function workedOutLine(iso: string | null | undefined): string {
+  const t = iso ? Date.parse(iso) : NaN;
+  return Number.isFinite(t) ? `Worked out ${dayWords(fmtDateTime(t))}.` : "";
+}
+
+type PortNow = Pick<PortDwellPortRow, "in_port_now" | "in_port_known" | "last_position_at">;
+
+/** Whether the count of ships in port means anything. An answer saved by an
+ *  older server does not say; there a 0 is taken as not known, never as empty. */
+export const inPortKnown = (p: PortNow): boolean => p.in_port_known ?? p.in_port_now > 0;
+export const inPortText = (p: PortNow): string => (inPortKnown(p) ? String(p.in_port_now) : "not available");
+
+/** Why ports show no count; "" when every port has one. */
+export function portCountNote(ports: readonly PortNow[]): string {
+  const silent = ports.filter((p) => !inPortKnown(p));
+  if (!silent.length) return "";
+  if (silent.length < ports.length) {
+    return `The count of ships in port now isn't available for ${silent.length} of the ${ports.length} ports, because no ship position has reached us from there in the last hours.`;
+  }
+  const newest = silent.reduce((mx, p) => ((p.last_position_at ?? "") > mx ? p.last_position_at ?? "" : mx), "");
+  return "The count of ships in port isn't available now, because no ship position is reaching us from these ports."
+    + (newest ? ` The newest one is from ${dayWords(fmtDateTime(Date.parse(newest)))}.` : "")
+    + " Visits and stays cover the positions we did receive.";
 }
 
 /** The server's own honesty note, said for a reader: the same facts (lower bounds, thin history, no forecast) without

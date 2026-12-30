@@ -3,6 +3,8 @@ import { Route, Switch, useLocation } from "wouter";
 import { queryClient } from "@/lib/queryClient";
 import { onSessionExpired } from "@/lib/authExpiry";
 import { Toaster } from "@/components/ui/toaster";
+import { toast } from "@/hooks/use-toast";
+import { usePageTitle } from "@/lib/pageTitle";
 import Home from "@/pages/home";
 import LoginPage from "@/pages/login";
 import LandingPage from "@/pages/landing";
@@ -12,17 +14,19 @@ import NewsletterPage from "@/pages/newsletter";
 import NewsletterIssuePage from "@/pages/newsletter-issue";
 import CareersPage from "@/pages/careers";
 import ContactPage from "@/pages/contact";
+import NotFoundPage from "@/pages/not-found";
 import CreditsPage from "@/pages/credits";
 import DevelopersPage from "@/pages/developers";
 import ApiKeysPage from "@/pages/apikeys";
 import AdminPage from "@/pages/admin";
 import CameraWallPage from "@/pages/cameraWall";
+import { openShortLink } from "../../shared/shortLinks";
 import ProfilePage from "@/pages/profile";
 import { RequireAccount, useMe, type Me } from "@/components/RequireAccount";
 import { isOwnPage, safeNext } from "@/lib/account";
 import "./account.css";
 import PlanesPage from "@/pages/planes";
-import { Component, ReactNode, useState, useEffect } from "react";
+import { Component, ReactNode, useState, useEffect, useLayoutEffect } from "react";
 
 class ErrorBoundary extends Component<{ children: ReactNode }, { error: string | null }> {
   constructor(props: any) {
@@ -95,13 +99,8 @@ function AppDashboard({ me }: { me: Me }) {
     if (params.get("checkout") === "success" || params.get("welcome") === "pro") {
       // Refresh auth so tier=pro is reflected immediately
       queryClient.invalidateQueries({ queryKey: ["/api/auth/me"] });
-      // Show a brief welcome (non-blocking)
-      setTimeout(() => {
-        try {
-          // toast() is the shadcn toast — wrapped in try in case it's not available yet
-          // Falling through silently is fine; the page itself reflects Pro state.
-        } catch {}
-      }, 100);
+      // The visitor just paid: say it worked, on the page they came back to.
+      toast({ title: "Thanks, your payment went through", description: "Your new plan can take a minute to show here." });
       // Strip the query params so the URL is clean on refresh
       window.history.replaceState({}, "", window.location.pathname + window.location.hash);
     }
@@ -147,6 +146,14 @@ function LoginRoute() {
   );
 }
 
+/** A short address (shared/shortLinks.ts) becomes the app's own before anything is drawn, and leaves no step for Back. */
+function ShortLinkRoute() {
+  const [path, navigate] = useLocation();
+  const to = openShortLink(path)?.to;
+  useLayoutEffect(() => { if (to) navigate(to, { replace: true }); }, [to, navigate]);
+  return to ? null : <NotFoundPage />;
+}
+
 /** The plane page has no sign-in view of its own, so an ended session goes to the sign-in page and back. */
 const PlanesRoute = () => <RequireAccount leave>{() => <PlanesPage />}</RequireAccount>;
 
@@ -165,28 +172,26 @@ function AppShell() {
       <Route path="/contact" component={ContactPage} />
       <Route path="/credits" component={CreditsPage} />
       <Route path="/developers" component={DevelopersPage} />
-      {/* Single-segment path deliberately: vite.config.ts's base:"./" bakes
-          relative asset URLs into index.html, so any route with 2+ path
-          segments (e.g. "/account/api-keys") resolves "./assets/x.js"
-          against the wrong directory and 404s in production — confirmed
-          against the built dist/public output, filed in open_questions.md.
-          Every other top-level marketing/account route here is flat for
-          the same reason; keep new ones flat too. */}
       <Route path="/apikeys" component={ApiKeysPage} />
       <Route path="/admin" component={AdminPage} />
       <Route path="/profile">{() => <RequireAccount>{(me) => <ProfilePage me={me} />}</RequireAccount>}</Route>
       <Route path="/cameras">{() => <RequireAccount leave>{() => <CameraWallPage />}</RequireAccount>}</Route>
+      <Route path="/map" component={ShortLinkRoute} />
+      <Route path="/data/:id" component={ShortLinkRoute} />
+      <Route path="/trade/:id" component={ShortLinkRoute} />
+      <Route path="/trade/:id/:sym" component={ShortLinkRoute} />
       <Route path="/app" component={AppRoute} />
       <Route path="/app/:rest*" component={AppRoute} />
       <Route path="/planeapp" component={PlanesRoute} />
       <Route path="/planeapp/:rest*" component={PlanesRoute} />
-      {/* Fallback — anything else returns to landing */}
-      <Route component={LandingPage} />
+      {/* Anything else says so; it used to show the front page with no word */}
+      <Route component={NotFoundPage} />
     </Switch>
   );
 }
 
 function App() {
+  usePageTitle();
   // Clear the chunk-error retry flag once the app loads successfully.
   // This lets future stale-chunk failures (after another deploy) trigger a
   // fresh reload instead of being suppressed.

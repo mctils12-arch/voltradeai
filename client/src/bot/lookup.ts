@@ -34,6 +34,9 @@ export function parseLookupInput(raw: string): { symbol: string; underlying: str
   return null;
 }
 
+/** What the box says to text that is neither a symbol nor an option code. */
+export const LOOKUP_HINT = "Type a stock symbol of up to 6 letters, like AAPL, or a full option code.";
+
 export const GATE_WORDS: Record<string, string> = { universe: "in the universe", regime: "regime", cooldown: "stop cooldown", admission: "admission", sector: "sector room", sizing: "sizing" };
 
 /** The gates as the card lists them: the scan's order, each with a status word. */

@@ -55,7 +55,16 @@ export interface PortDwellPortStats {
   visits_completed: number;
   unique_vessels: number;
   in_port_now: number;
+  /** false when no ship position has reached us from inside this port's fence
+   *  for PORT_NOW_MAX_AGE_HOURS: in_port_now is then 0 because nothing was
+   *  heard, not because the port is empty. */
+  in_port_known: boolean;
+  /** newest position inside the fence in the window, from any ship (ISO) */
+  last_position_at: string | null;
   dwell_median_h: number | null;
+  /** the upper of the middle two stays: what the weekly archive has saved as
+   *  its median since it began, kept so that its weeks compare */
+  dwell_upper_median_h?: number | null;
   dwell_p90_h: number | null;
   dwell_max_h: number | null;
   anomaly_count: number;
@@ -71,6 +80,10 @@ export interface PortDwellStats {
   ports: PortDwellPortStats[];
   caveat: string;
 }
+
+/** The age at which a visit stops being "in port now" (the default gap of
+ *  detectVisits), so also the age at which silence stops being an answer. */
+export const PORT_NOW_MAX_AGE_HOURS = 6;
 
 const DEFAULT_RADIUS_KM = 5;
 const MIN_VISITS_FOR_ANOMALY = 10; // thin-history honesty: no anomaly claims off a tiny median
@@ -114,7 +127,7 @@ interface Pt { t: number; la: number; lo: number; v?: number; c?: string }
  * is within maxGapHours of `now` is ongoing (right-censored).
  */
 export function detectVisits(mmsi: string, pts: Pt[], ports: PortDef[], nowSec: number,
-                             minDwellHours = 2, maxGapHours = 6,
+                             minDwellHours = 2, maxGapHours = PORT_NOW_MAX_AGE_HOURS,
                              minPoints = 3, maxMedianKts = 3): PortVisit[] {
   const out: PortVisit[] = [];
   let cur: { portId: string; pts: Pt[] } | null = null;
@@ -151,9 +164,16 @@ const quantile = (sorted: number[], q: number): number | null => {
   return sorted[idx];
 };
 
+/** The middle value; of an even count, the mean of the middle two. */
+export const medianOf = (sorted: number[]): number | null => {
+  if (!sorted.length) return null;
+  const m = sorted.length >> 1;
+  return sorted.length % 2 ? sorted[m] : (sorted[m - 1] + sorted[m]) / 2;
+};
+
 /** The visit filters detectVisits/VisitDetector share. */
 export interface VisitParams { minDwellHours: number; maxGapHours: number; minPoints: number; maxMedianKts: number }
-export const DEFAULT_VISIT_PARAMS: VisitParams = { minDwellHours: 2, maxGapHours: 6, minPoints: 3, maxMedianKts: 3 };
+export const DEFAULT_VISIT_PARAMS: VisitParams = { minDwellHours: 2, maxGapHours: PORT_NOW_MAX_AGE_HOURS, minPoints: 3, maxMedianKts: 3 };
 
 /** [A2 2026-11-03] One maximal run of same-port in-fence points — the
  *  detector's `cur` state — in a form that needs no per-point storage:
@@ -223,7 +243,16 @@ export interface PortDwellPartial extends CachedPartial {
   vesselIds: Int32Array;
   /** only vessels with at least one in-fence point this hour */
   inPort: Map<number, FileVesselState>;
+  /** newest in-fence point per port this hour, before any visit filter */
+  newestInFence: NewestInFence;
 }
+
+/** port id -> unix seconds of the newest point inside its fence */
+export type NewestInFence = Map<string, number>;
+const noteInFence = (m: NewestInFence, portId: string, t: number): void => {
+  const held = m.get(portId);
+  if (held === undefined || t > held) m.set(portId, t);
+};
 
 const PORT_PARTIAL_BYTES_FIXED = 128;
 const PORT_STATE_BYTES = 400;   // FileVesselState + head/tail Runs with small histograms
@@ -249,7 +278,8 @@ class VisitDetector {
   private middle: PreVisit[] = [];
   private runsStarted = 0;
   constructor(private mmsi: string, private ports: PortDef[], private nowSec: number,
-              private P: VisitParams = DEFAULT_VISIT_PARAMS, private trackHour = false) {}
+              private P: VisitParams = DEFAULT_VISIT_PARAMS, private trackHour = false,
+              private newest: NewestInFence = new Map()) {}
   private flush(): void {
     if (!this.cur) return;
     const run = this.cur;
@@ -264,6 +294,7 @@ class VisitDetector {
     const portId = assignPort(p.la, p.lo, this.ports);
     if (!this.sawFirst) { this.sawFirst = true; this.headAtStart = portId != null; }
     if (!portId) { this.flush(); return; }
+    noteInFence(this.newest, portId, p.t);
     if (this.cur && (this.cur.portId !== portId || (p.t - this.cur.lastT) / 3600 > this.P.maxGapHours)) this.flush();
     if (!this.cur) { this.cur = newRun(portId, p); this.runsStarted++; }
     else runAdd(this.cur, p);
@@ -308,18 +339,27 @@ class VisitDetector {
   }
 }
 
+export interface PortFoldResult {
+  visitsByPort: Map<string, PortVisit[]>;
+  vesselsSeen: number;
+  pointsScanned: number;
+  newestInFence: NewestInFence;
+}
+
 /** [A2 2026-11-03] The whole fold's state (one VisitDetector per vessel, in
  *  first-appearance order — aggregateVisits' tie-breaks depend on that
  *  order, so the incremental fold keeps it) — fed either by points (push)
  *  or by cached hour partials (absorbPartial). */
 class PortFoldState {
   readonly detectors = new Map<string, VisitDetector>();
+  /** shared by every detector of this fold */
+  readonly newestInFence: NewestInFence = new Map();
   points = 0;
   constructor(private ports: PortDef[], private nowSec: number, private P: VisitParams = DEFAULT_VISIT_PARAMS,
               private trackHour = false) {}
   private detector(mmsi: string): VisitDetector {
     let d = this.detectors.get(mmsi);
-    if (!d) { d = new VisitDetector(mmsi, this.ports, this.nowSec, this.P, this.trackHour); this.detectors.set(mmsi, d); }
+    if (!d) { d = new VisitDetector(mmsi, this.ports, this.nowSec, this.P, this.trackHour, this.newestInFence); this.detectors.set(mmsi, d); }
     return d;
   }
   push(mmsi: string, p: Pt): void {
@@ -334,6 +374,7 @@ class PortFoldState {
       this.detector(interner.str(id)).absorbHour(partial.inPort.get(id) ?? null);
     }
     this.points += partial.points;
+    partial.newestInFence.forEach((t, portId) => noteInFence(this.newestInFence, portId, t));
     return true;
   }
   /** Builder mode: the partial for the hour this state was fed. */
@@ -348,7 +389,7 @@ class PortFoldState {
       if (fs) { inPort.set(id, fs); preVisits += fs.middle.length; }
     });
     return {
-      stampSec, points: this.points, vesselIds, inPort,
+      stampSec, points: this.points, vesselIds, inPort, newestInFence: this.newestInFence,
       bytes: PORT_PARTIAL_BYTES_FIXED + vesselIds.byteLength + inPort.size * PORT_STATE_BYTES + preVisits * PORT_PREVISIT_BYTES,
       remapIds(map) {
         for (let k = 0; k < this.vesselIds.length; k++) this.vesselIds[k] = map(this.vesselIds[k]);
@@ -358,13 +399,13 @@ class PortFoldState {
       },
     };
   }
-  finish(): { visitsByPort: Map<string, PortVisit[]>; vesselsSeen: number; pointsScanned: number } {
+  finish(): PortFoldResult {
     const visitsByPort = new Map<string, PortVisit[]>();
     for (const p of this.ports) visitsByPort.set(p.id, []);
     this.detectors.forEach((d) => {
       for (const v of d.finish()) visitsByPort.get(v.portId)?.push(v);
     });
-    return { visitsByPort, vesselsSeen: this.detectors.size, pointsScanned: this.points };
+    return { visitsByPort, vesselsSeen: this.detectors.size, pointsScanned: this.points, newestInFence: this.newestInFence };
   }
 }
 
@@ -434,8 +475,7 @@ export function _portDwellFoldCacheForTests(baseDir: string | undefined, ports: 
 }
 
 export async function foldPortVisitsAsync(ports: PortDef[], windowHours = 168,
-                                          baseDir?: string, nowMs?: number):
-    Promise<{ visitsByPort: Map<string, PortVisit[]>; vesselsSeen: number; pointsScanned: number }> {
+                                          baseDir?: string, nowMs?: number): Promise<PortFoldResult> {
   const now = nowMs ?? Date.now();
   const nowSec = Math.floor(now / 1000);
   const mode = portDwellFoldMode();
@@ -466,8 +506,9 @@ export async function foldPortVisitsAsync(ports: PortDef[], windowHours = 168,
  *  memory; the sync path stays for tests, pinned by the ratchet. */
 export async function computePortDwellAsync(ports: PortDef[], windowHours = 168,
                                             baseDir?: string, nowMs?: number): Promise<PortDwellStats> {
-  const { visitsByPort, vesselsSeen } = await foldPortVisitsAsync(ports, windowHours, baseDir, nowMs);
-  return aggregateVisits(visitsByPort, ports, vesselsSeen, windowHours);
+  const now = nowMs ?? Date.now();
+  const { visitsByPort, vesselsSeen, newestInFence } = await foldPortVisitsAsync(ports, windowHours, baseDir, now);
+  return aggregateVisits(visitsByPort, ports, vesselsSeen, windowHours, newestInFence, Math.floor(now / 1000));
 }
 
 /** [ADDED 2026-09-06] Same computation as computePortDwellAsync, wrapped
@@ -495,8 +536,9 @@ export async function computePortDwellAsyncTimed(ports: PortDef[], windowHours =
                                                   baseDir?: string, nowMs?: number):
     Promise<PortDwellStats & { pointsScanned: number; elapsedMs: number }> {
   const start = Date.now();
-  const { visitsByPort, vesselsSeen, pointsScanned } = await foldPortVisitsAsync(ports, windowHours, baseDir, nowMs);
-  const stats = aggregateVisits(visitsByPort, ports, vesselsSeen, windowHours);
+  const now = nowMs ?? Date.now();
+  const { visitsByPort, vesselsSeen, pointsScanned, newestInFence } = await foldPortVisitsAsync(ports, windowHours, baseDir, now);
+  const stats = aggregateVisits(visitsByPort, ports, vesselsSeen, windowHours, newestInFence, Math.floor(now / 1000));
   return { ...stats, pointsScanned, elapsedMs: Date.now() - start };
 }
 
@@ -511,20 +553,26 @@ function dwellFromTracks(tracks: Map<string, Pt[]>, ports: PortDef[], now: numbe
   const nowSec = Math.floor(now / 1000);
   const visitsByPort = new Map<string, PortVisit[]>();
   for (const p of ports) visitsByPort.set(p.id, []);
+  const newestInFence: NewestInFence = new Map();
   for (const [mmsi, pts] of tracks) {
+    for (const p of pts) {
+      const portId = assignPort(p.la, p.lo, ports);
+      if (portId) noteInFence(newestInFence, portId, p.t);
+    }
     for (const v of detectVisits(mmsi, pts, ports, nowSec)) {
       visitsByPort.get(v.portId)?.push(v);
     }
   }
   let vesselsSeen = 0;
   for (const _ of tracks) vesselsSeen++;
-  return aggregateVisits(visitsByPort, ports, vesselsSeen, windowHours);
+  return aggregateVisits(visitsByPort, ports, vesselsSeen, windowHours, newestInFence, nowSec);
 }
 
 /** Shared aggregation tail — one engine for the sync (test) and online
  *  (prod) paths so the stats math cannot diverge. */
 function aggregateVisits(visitsByPort: Map<string, PortVisit[]>, ports: PortDef[],
-                         vesselsSeen: number, windowHours: number): PortDwellStats {
+                         vesselsSeen: number, windowHours: number,
+                         newestInFence: NewestInFence, nowSec: number): PortDwellStats {
   const portStats: PortDwellPortStats[] = [];
   let totCompleted = 0, totOngoing = 0, totAnomalies = 0;
   for (const p of ports) {
@@ -532,23 +580,28 @@ function aggregateVisits(visitsByPort: Map<string, PortVisit[]>, ports: PortDef[
     const completed = visits.filter((v) => !v.ongoing);
     const ongoing = visits.filter((v) => v.ongoing);
     const dwells = completed.map((v) => v.dwellHours).sort((a, b) => a - b);
-    const median = quantile(dwells, 0.5);
+    const median = medianOf(dwells);
+    const shownMedian = median == null ? null : Math.round(median * 10) / 10;
     let anomalies: PortDwellPortStats["anomaly_examples"] = [];
     if (median != null && completed.length >= MIN_VISITS_FOR_ANOMALY) {
       anomalies = completed
         .filter((v) => v.dwellHours >= ANOMALY_FACTOR * median)
         .sort((a, b) => b.dwellHours - a.dwellHours)
-        .map((v) => ({ mmsi: v.mmsi, name: v.name, dwell_h: v.dwellHours, median_h: median }));
+        .map((v) => ({ mmsi: v.mmsi, name: v.name, dwell_h: v.dwellHours, median_h: shownMedian! }));
     }
     totCompleted += completed.length;
     totOngoing += ongoing.length;
     totAnomalies += anomalies.length;
+    const newest = newestInFence.get(p.id);
     portStats.push({
       id: p.id, name: p.name, lat: p.lat, lon: p.lon,
       visits_completed: completed.length,
       unique_vessels: new Set(visits.map((v) => v.mmsi)).size,
       in_port_now: ongoing.length,
-      dwell_median_h: median,
+      in_port_known: newest !== undefined && (nowSec - newest) / 3600 <= PORT_NOW_MAX_AGE_HOURS,
+      last_position_at: newest === undefined ? null : new Date(newest * 1000).toISOString(),
+      dwell_median_h: shownMedian,
+      dwell_upper_median_h: quantile(dwells, 0.5),
       dwell_p90_h: quantile(dwells, 0.9),
       dwell_max_h: dwells.length ? dwells[dwells.length - 1] : null,
       anomaly_count: anomalies.length,
@@ -564,6 +617,8 @@ function aggregateVisits(visitsByPort: Map<string, PortVisit[]>, ports: PortDef[
     anomaly_count: totAnomalies,
     ports: portStats,
     caveat: "RAW statistics from our own terrestrial-AIS archive (began 2026-07-03). " +
+            "in_port_now counts only where in_port_known is true: elsewhere no ship position " +
+            `has reached us from the port for ${PORT_NOW_MAX_AGE_HOURS} hours and a 0 means nothing was heard. ` +
             "Dwell figures are lower bounds (coverage gaps split visits); medians are " +
             "thin until weeks of history accumulate, so anomaly flags are suppressed " +
             `below ${MIN_VISITS_FOR_ANOMALY} completed calls per port. The dwell-anomaly ` +

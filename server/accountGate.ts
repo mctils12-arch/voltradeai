@@ -43,6 +43,7 @@ export const OPEN_FILES: ReadonlySet<string> = new Set([
   "assets", "landing", "facility", "newsletter", "draco", "vendor", "manifest.webmanifest",
   "favicon.ico", "favicon-32.png", "favicon-256.png", "icon-192.png", "icon-512.png", "icon-maskable-512.png",
   "newsletter-hero.png", "newsletter-logo.png", "newsletter-mockup.png",
+  "share.jpg", // the picture a shared link shows
 ]);
 
 /** The plane page and its lists (/planeapp/) ask for an account. Its icons and manifest stay open:

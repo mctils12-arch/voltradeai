@@ -14,9 +14,12 @@
 // The two AQI columns run in OPPOSITE directions and are never combined or
 // ramped by us; see client/src/lib/aqIndex.ts for the evidence and the
 // provider-color decode that keeps that honest.
-import { useEffect, useState } from "react";
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Wind } from "lucide-react";
 import { indexColorCss, indexTextColor, unitSymbol, readingAge, type AqIndexColor } from "@/lib/aqIndex";
+import { siteInfo } from "@/lib/cameoEvents";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { airReadingLines } from "@/lib/dataPageWords";
 
 interface AqIndexRec {
   code?: string;
@@ -68,6 +71,9 @@ interface AqPayload {
   issues?: Record<string, string>;
 }
 
+/** The site's name from our own site list; its id when the list has none. */
+const siteName = (id: string) => siteInfo(id)?.name ?? id;
+
 const conc = (v: number | null, units: string | null) =>
   v == null ? "—" : `${v.toFixed(2)} ${unitSymbol(units)}`.trim();
 
@@ -97,26 +103,12 @@ function AqiChip({ value, color }: { value: number | null; color: AqIndexColor |
 }
 
 export default function AirQualityView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<AqPayload | null>(null);
-  const [error, setError] = useState(false);
-  const [now, setNow] = useState(() => Date.now());
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/air-quality");
-        const d = await r.json();
-        if (!stop) { setData(d); setNow(Date.now()); }
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<AqPayload>("/api/data/air-quality");
+  const data = feed.data;
 
   const sites = data?.sites ?? [];
-  const issues = Object.entries(data?.issues ?? {});
+  const said = airReadingLines(data?.issues, sites.length, data?.awaiting_enable === true, siteName);
+  const now = Date.now();
   const budget = data?.budget;
   const inactive = data ? data.enabled === false || data.awaiting_key === true : false;
 
@@ -126,54 +118,43 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Wind size={16} />
         <div>
-          <div className="vt-filings-title">Air quality at strategic sites</div>
+          <h1 className="vt-filings-title">Air quality at strategic sites</h1>
           <div className="vt-filings-sub">
-            current conditions at our tracked ports, hubs and mills — RAW readings, no predictive claim ·{" "}
-            {data?.attribution ?? ""} ·{" "}
+            Recent air readings at the ports, hubs and mills we track.
+            {data?.attribution ? ` ${data.attribution}.` : ""}{" "}
             <a href="https://developers.google.com/maps/documentation/air-quality" target="_blank" rel="noreferrer">
               Google Maps Air Quality API <ExternalLink size={11} />
             </a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — try again in a minute.</div>}
-      {!error && !data && <div className="vt-filings-state">Loading…</div>}
-      {!error && inactive && (
-        <div className="vt-filings-state">GOOGLE_MAPS_API_KEY not set — air-quality feed inactive.</div>
-      )}
-      {!error && data && !inactive && data.awaiting_enable && (
+      <FeedBody feed={feed}>
+      {inactive && <div className="vt-filings-state">This feed isn't switched on yet.</div>}
+      {data && !inactive && data.awaiting_enable && (
         <div className="vt-filings-state">
-          The Air Quality API is not enabled on the Google Cloud project — readings return within ten minutes once it is.
+          Readings aren't available right now. The provider isn't sending them to us yet, and they will appear here once it does.
         </div>
       )}
-      {!error && data && !inactive && !data.awaiting_enable && data.warming_up && (
-        <div className="vt-filings-state">Warming up — the first readings are on their way.</div>
+      {data && !inactive && !data.awaiting_enable && data.warming_up && (
+        <div className="vt-filings-state">The first readings are on their way. Open this page again in a minute.</div>
       )}
 
-      {!error && data && !inactive && !data.warming_up && (
+      {data && !inactive && !data.warming_up && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            The two indexes below run in <strong>opposite directions</strong> and are never combined here:
-            Universal AQI is 0–100 where <strong>higher is cleaner</strong>; US EPA AQI is 0–500 where{" "}
-            <strong>higher is dirtier</strong>. Each chip is painted with the colour the provider sent for
-            that reading, not a scale of ours.
+            The two air quality indexes run in <strong>opposite directions</strong>, so we never combine them.
+            On the Universal AQI (0 to 100), <strong>higher is cleaner</strong>. On the US EPA AQI (0 to 500),{" "}
+            <strong>higher is dirtier</strong>. Each color is the one the provider sent with that reading.
           </div>
-          {data.note && <div className="vt-filings-sub">{data.note}</div>}
-          {budget && (
-            <div className="vt-filings-sub">
-              Free-tier budget: {budget.site_count} sites, asked again after {budget.refresh_minutes} minutes when the page is open
-              {budget.rotating_subset ? " (rotating subset — not every site is read every time)" : ""}
-              {budget.calls_today != null && budget.daily_call_budget != null
-                ? ` · ${budget.calls_today} of ${budget.daily_call_budget} calls today`
-                : ""}
-            </div>
-          )}
-          {issues.length > 0 && (
-            <div className="vt-filings-sub">
-              Sites with a read issue: {issues.map(([id, msg]) => `${id} (${msg})`).join(" · ")}
-            </div>
-          )}
+          <div className="vt-filings-sub">
+            This shows the reported readings. It is not a forecast.
+            {budget?.refresh_minutes != null && (
+              <> We ask for new readings when this page is open, {budget.refresh_minutes} minutes apart at the soonest{budget.rotating_subset ? ", a few sites at a time" : ""}.</>
+            )}
+          </div>
+          {said.missing && <div className="vt-filings-sub">{said.missing}</div>}
 
           {sites.length > 0 ? (
             <div className="vt-filings-tablewrap">
@@ -184,7 +165,7 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
                     <th>Observed</th>
                     <th className="num">Universal AQI</th>
                     <th className="num">US EPA AQI</th>
-                    <th>Dominant</th>
+                    <th>Main pollutant</th>
                     <th className="num">PM2.5</th>
                     <th className="num">NO2</th>
                   </tr>
@@ -195,11 +176,11 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
                     const dom = s.epa_dominant ?? s.uaqi_dominant;
                     const domAlt =
                       s.uaqi_dominant && s.epa_dominant && s.uaqi_dominant !== s.epa_dominant
-                        ? ` / ${s.uaqi_dominant} (UAQI)`
+                        ? ` / ${s.uaqi_dominant} (Universal)`
                         : "";
                     return (
                       <tr key={s.siteId}>
-                        <td data-l="Site">{s.siteId}</td>
+                        <td data-l="Site">{siteName(s.siteId)}</td>
                         <td data-l="Observed" title={s.dateTime}>{age ?? "—"}</td>
                         <td data-l="Universal AQI" className="num">
                           <AqiChip value={s.uaqi} color={colorFor(s, "uaqi")} />
@@ -209,7 +190,7 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
                           <AqiChip value={s.epa_aqi} color={colorFor(s, "usa_epa")} />
                           <div className="vt-filings-sub">{s.epa_category ?? ""}</div>
                         </td>
-                        <td data-l="Dominant">{dom ? dom + domAlt : "—"}</td>
+                        <td data-l="Main pollutant">{dom ? dom + domAlt : "—"}</td>
                         <td data-l="PM2.5" className="num">{conc(s.pm25, s.pm25_units)}</td>
                         <td data-l="NO2" className="num">{conc(s.no2, s.no2_units)}</td>
                       </tr>
@@ -218,11 +199,12 @@ export default function AirQualityView({ onBack }: { onBack: () => void }) {
                 </tbody>
               </table>
             </div>
-          ) : (
-            <div className="vt-filings-state">No current readings.</div>
-          )}
+          ) : said.empty ? (
+            <div className="vt-filings-state">{said.empty}</div>
+          ) : null}
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

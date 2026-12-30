@@ -1,7 +1,7 @@
 // Hermetic tests for the Signals product hub helpers.
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { relativeAge, licensePosture, curlFor } from "./signalProducts.ts";
+import { relativeAge, licensePosture, curlFor } from "./signalProducts";
 
 const NOW = Date.parse("2026-11-11T00:00:00Z");
 
@@ -25,6 +25,6 @@ test("licensePosture maps the three LICENSE_MARKS values and falls back honestly
   assert.match(licensePosture("whatever").blurb, /do not redistribute/);
 });
 
-test("curlFor builds one pasteable line and tolerates a trailing slash on the base", () => {
-  assert.equal(curlFor("https://voltradeai.com/", "/api/v1/data/x"), 'curl -H "x-api-key: $KEY" https://voltradeai.com/api/v1/data/x');
+test("curlFor builds one pasteable command and tolerates a trailing slash on the base", () => {
+  assert.equal(curlFor("https://voltradeai.com/", "/api/v1/data/x"), 'curl -H "x-api-key: YOUR_KEY" \\\n  "https://voltradeai.com/api/v1/data/x"');
 });

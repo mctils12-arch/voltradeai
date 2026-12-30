@@ -181,6 +181,38 @@ NOT CHECKED: time on the owner's laptop.
 COST: 8.4 MB of model files change once; 236 KB more in all.
 TESTS: models.test.ts +1 (every aircraft: a far shape, the same size to a pixel, under 45% of the light one's triangles) and planCraft extended.
 
+## 2026-12-29 (page check, 19:20 ET) [REPAIR] — The page release on phones: nothing past the edge, no figure broken in two (house.css, house.{account,market,site,trade}.css, index.css, scanner, ETFBuilderView, apikeys, admin, developers, qualityDashboard, vehicleComplaints, lib/phoneTables.test.ts new) (v1.0.2012)
+TERRITORY: T-CLIENT. Part of the page release (#2253).
+ASK (owner, 18:03 ET): phones right on the S24 Ultra and "just any phone in general", for new updates too.
+HOW: every page of #2253 with the repo's sample answers, laid out at 360x780, 384x824 and 412x915, upright and sideways, and looked at; also behind the buttons (research, smart money, structure, ETF, a built plan, taxes, a filled watchlist, a key's usage).
+FOUND AND FIXED, upright: the screener's last columns, the API keys' Usage and Revoke, the accounts table, the ETF tables and the licence table lay past the right edge (now tighter cells, or rows of label and figure); every card on Forecast, Brain and the dossier was 16 px wider than a 360 px phone; Data quality printed a problem's note over its label; feed names on Service status were cut; the four-way filter was wider than the screen; day labels under the usage bars ran together.
+FOUND AND FIXED, sideways: data tables broke words and amounts in two ("$18,42 / 0M", "Faile / d"); the API keys table was cut at Revoke.
+KEPT: the owner's Forecast and Brain tables with 7 and 8 columns still slide inside their own box on an upright phone; the row of 11 section tabs slides, as tabs do.
+LIMIT: the pictures come from a page renderer, not a phone or a browser; touch and the phone's own bars are not in them.
+TESTS: phoneTables.test.ts, 6.
+ROLLBACK: revert.
+STARVED: yes.
+
+## 2026-12-29 (page check, 12:20 ET) [REPAIR] — The page release fits the accounts release, and the bot's scan is proved unchanged (App.tsx, login.tsx, developers.tsx, apikeys.tsx, pageHead.ts, shared/pages.ts, analyze.py, scripts/fixtures/analyze_scan_unchanged.json) (v1.0.2012)
+TERRITORY: T-CLIENT pages, page heads, analyze.py's output for the scan. Part of the page release (#2253), levelled with v1.0.1974.
+FITTED: short addresses and unknown addresses keep working beside the pages that need an account; the sign-in screen is v1.0.1973's; the site map lists only pages a visitor without an account can open, and the pages behind the sign-in are marked for search engines to leave out; /profile has a title of its own.
+FOUND AND FIXED: the saved copy that test_analyze_scan_unchanged.py compares with had been made with this branch's own extra "sources" field, so the scan was not quite what main prints. The field (and the empty short_date) is now the page's alone, and the saved copy is main's output.
+BOT CHECK, private copy, no network, no orders: v1.0.1974 and this branch ran `analyze.py <symbol> --mode=scan`, the daemon (regime, flows, two full scans, manage_positions, analyze_ticker, look-up, dossier) and deep_score on the same made-up market of 100 symbols, at two dates with different data. 200 of 200 command line answers byte for byte the same; 97,672 values from the daemon, 21,188 from deep_score, 10,917 requests, the 4 orders it would have sent and 251 saved files the same, apart from random ids and memory and time readings, which also differ between two runs of v1.0.1974.
+PAGE SERVER (v1.0.1976): each address keeps its own title and link preview on a page taken without a restart; index.html is read once per page release (server/static.ts, pageRelease.test.ts).
+LIMIT: made-up data shaped like the real feeds, because Yahoo cannot be reached from here. SEEN, not touched: deep_score stops on a symbol with no valuation figures (`detail.get("valuation", {})` is None) and the scan keeps its quick score; the same on both.
+ROLLBACK: revert.
+STARVED: yes.
+
+## 2026-12-28 (page check, 21:40 ET) [REPAIR] — Pages looked at one by one: distances in the reader's units, a stock's plain address, the plane page's own title (firesNearFacilities.tsx, methaneHotspots.tsx, tradeSections.ts, shared/pages.ts, server/pageHead.ts) (v1.0.1985)
+TERRITORY: T-CLIENT pages and the page heads. Part of the page release (#2253).
+CHECKED on the owner's PC, not signed in: 86 pages in a 1280 x 544 window, 75 at 390 wide, words, overlaps, cut text, failed loads and waits read by script. None broken.
+FOUND and fixed: 1 "Facilities near active fires" and "Methane hotspots" wrote km whatever the unit setting, and a site's kind as "steel_mill". 2 #/analyze/AAPL said it needs a symbol. 3 /planeapp had no title of its own and would have answered "not found" to a link preview. 4 the link preview's picture moved out of the front page's picture folder, whose size is limited for phones.
+ALREADY FIXED in this release: the screener's trading day was the UTC date, so it read Dec 29 on the evening of the 28th.
+NOT CHECKED: the last 11 data pages at phone width, pages that need the owner's sign-in, buttons by hand.
+TESTS: tradeSections, pageHead; all client tests pass.
+ROLLBACK: revert.
+STARVED: yes.
+
 ## 2026-12-28 (owner-asked, 18:14 ET) [PRODUCT] — THE PLANE PAGE IS THE SITE'S OWN MAP, PLANES ONLY, SET UP FOR A PHONE (client/src/pages/planes.tsx, lib/planesPage.ts, planeapp/airportNames.ts, planeapp/planes.css, script/planePage.ts new; datamap.tsx, App.tsx, script/build.ts) (v1.0.1946)
 TERRITORY: T-CLIENT, /planeapp/ and one prop on the map page. No server file, no data source, no sign-in change.
 ASK (the owner, verbatim): "It should look like my website but for mobile and show the renders of the planes it shouldn't be something new"; "But it should be up different on mobile".
@@ -743,6 +775,27 @@ PRIOR: 80% that the loaded map with every layer on stays above 15 frames a secon
 ADDED 2026-12-27 21:58 ET: the hurried label placement at rest (manyLayers.ts, installPlacementPace) stops after two rounds. Satellites and planes draw a still map all the time, and every such frame would have been up to twice as long. Tested with a clock, not measured on the live page.
 - ADDED 2026-12-27 22:10 ET: with the new 3D terrain (#2184) merged in: its memory of tile matches (terrainCoordCache) and ours stand in front of the same MapLibre function; a test shows the answers stay MapLibre's in either order. Its sharper photo, finer mesh and relief light go through the paths we handle (read, not measured live: the test computer was offline).
 ROLLBACK: remove installLoadedMap(map) from datamap.tsx; revert for the rest.
+
+## 2026-12-27 (follow-up under the owner's standing ask to keep finding work on the site) [PRODUCT] — Data pages show the last saved answer, with its age, while the server reads its data again after a restart (server/keptAnswers.ts and its test, new; one call in server/routes.ts; client/src/lib/feed.tsx, pages/fleetUtilization.tsx, house.site.css) (v1.0.1831)
+TERRITORY: server/keptAnswers.ts (new) + shared last-and-minimal (server/routes.ts one import and one call, package.json, research/*). Built on #2220 (its shared feed loader). No bot, strategy, order, scoring or measurement code; no feed module changed; no new service, nothing paid.
+WHY: seen live on 2026-12-27: /api/data/fleet-utilization answered 503 "warming up" at 00:07:53Z and its table at 00:10:41Z, because the archive pass starts 7 min after a boot. 36 data pages (38 addresses) answer from memory only and say "warming up" after each restart until their first read. portdwell and shadowstats already kept a copy (derivedSnapshot.ts, 2026-10-11).
+CHANGED: installKeptAnswers(app) wraps the 38 listed handlers. A good answer is saved to the data volume at most once an hour a page (a visitor's request, or an hourly round that asks each handler in the process, 2 s apart, first 15 min after boot). While the handler says warming_up, the copy goes out with `kept_at`, no-store, up to 7 days old. The page says "Saved 3 hours ago. The site restarted and is reading the newest data now." and asks again every 30 s, for about 10 min.
+HONESTY: kept_at is never re-stamped and a kept answer is never saved again. LEFT OUT: warnings and what is true right now (alerts, plants under alerts, fires near facilities, airport status, border waits), pages about the server itself, the graph (its search needs the live graph), and air quality (the provider does not allow keeping readings). /api/v1 is unchanged: 503 until fresh.
+SIDE EFFECT: map rows that read the same addresses also get the saved copy after a restart, dated by the payload's own time, without the new line.
+CHECKED: the built server was started here with a 3-hour-old copy in its data folder: the page's address answered 200 with that copy and its time, alerts and a query string kept their warm-up answers. The page was looked at in a real Chrome with the live site's own answer.
+TESTS: keptAnswers.test.ts (10), feed.test.ts +2. LIMITS: the first restart after the deploy still shows the old wait, because nothing has been saved yet. npm run visual NOT RUN (no Chromium here).
+ROLLBACK: revert; the saved files are ignored and small.
+STARVED: no.
+
+## 2026-12-27 (session asked for by the owner) [PRODUCT] — Trade page: one restrained house style, no emoji, no hype wording (client/src/components/house.tsx, house*.css, lib/tradeWords.ts, lib/insightWords.ts, lib/houseStyle.test.ts, new; the Trade page and its panel bodies; DESIGN.md "House style") (v1.0.1825; the numbers before it are taken by open drafts)
+TERRITORY: client only, plus shared last-and-minimal (package.json, research/*, ci/counter_baseline.txt, DESIGN.md). Built on #2196 (Trade page figures). No bot, strategy, order, server or measurement code.
+WHY: the owner, 2026-12-27, on the Trade page's verdict card: "One thing I dont like is the skull and cross it seem out of place cheap get rid of stuff like that everything need to feel premium on the site".
+CHANGED: (1) every emoji, dingbat and typed arrow is out of the Trade panels. (2) A verdict is an arrow, a word and a colour. (3) Parts of a panel are told apart by a hairline, not by boxes in boxes; one typeface with tabular figures, sentence case. (4) Paragraphs of definitions sit one tap away. (5) DESIGN.md gains a "House style" section, proposed: it is in force only when the owner approves this PR.
+KEPT ON PURPOSE: analyze.py's emoji and wording. server/bot.ts reads the pictograph in `rec.signal` for its confidence figure, and bot_engine.py matches "Squeeze Watch", so changing the text there would change the bot. The page translates instead (lib/tradeWords.ts); its test reads analyze.py and fails when a sentence there has no page wording.
+CORRECTED WORDING (figures unchanged): earnings "options edge" is past move minus implied move, so above zero options are CHEAPER than past moves (the page said the opposite); options flow colours matched two names the server never sends; the money flow line no longer claims insiders are selling; a call spread's gain is stated as capped.
+SEEN, NOT CHANGED: see the PR text.
+TESTS: houseStyle.test.ts (no pictograph, no shouting, verdict said three ways, no raw server text), tradeWords and insightWords tests. hardcoded_palette_hex 352 -> 237, pin lowered.
+ROLLBACK: revert.
 STARVED: no.
 
 ## 2026-12-27 (session asked for by the owner) [PIPELINE] — Kystverket's open live AIS stream added as the third ship source, because aisstream.io closes on 31 December 2026 (server/aisNorway.ts and its test, new; server/routes.ts, server/vesselStream.ts, server/layerRuntimeStatus.ts, one line of client/src/pages/datamap.tsx; credits and licence rows) (v1.0.1803; the numbers before it are taken by open drafts)
@@ -128308,6 +128361,25 @@ CHECKS: server tests 5,209 (two failures on the first run, an unclassified temp-
 NOT CHECKED: `npm run visual` could not run (no browser on the build machine). The owner was asked on 2026-12-27 whether to ship these layers without new test pictures and said "Put them live". The builders' own screenshots at 390, 768 and 1440 are from Dec 16, before this merge.
 ROLLBACK: revert the release; no archive or table changes shape.
 STARVED: no (next: wells and pipeline incidents, once their files are published).
+## 2026-12-27 (owner-asked site review, 17:10 ET) [PRODUCT] — Data pages: an outage no longer reads as "nothing found", and 55 pages say what they show in plain words (client/src/lib/feed.tsx + 55 pages, server/warmupNoStore.ts) (v1.0.1821)
+TERRITORY: T-CLIENT data overlays (`#/data/*`), plus small server fields. Map layers, feeds and trading code untouched.
+ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site".
+FOUND: about 35 pages read a feed's body without its status, so a 500 looked like an empty result; a "warming up" reply could sit in a browser for 24 h; several figures were mislabelled; most pages carried our own notes (gates, version numbers, file paths, environment names).
+CHANGED: 1 one loader (`useFeed`/`FeedBody`): loading, error with Try again, warm-up that refreshes itself, data. 2 any `warming_up` reply is sent no-store. 3 figures: EU day-ahead shows the price in force now; FDA lists upcoming meetings first; OCC says why groups add up to twice the total; contracts are the 500 largest; grid demand withholds strain by the grid stress page's own rule; plant output is MWh; battery fuel codes have names; fleet owner counts exclude single-aircraft owners. 4 plain wording; every source, licence line, date, lag and failed test kept. 5 menu names: Data sources, Service status. 6 seen wrong live the same day: ports said 0 ships in port when no position had been heard (now "not available"), app store charts that were never read showed as "outside top 100", grid generation called the poll time the data time, a 2009 oil stock figure ranked with this year's, inflation-protected notes looked like ordinary ones.
+TESTS: client suite passes; new tests for each logic change; pinned wording updated, no check removed. tsc ratchet 5 <= 5.
+NOT CHECKED: `npm run visual` (no browser in this container); phones.
+ROLLBACK: revert.
+STARVED: yes — developer wording inside server `note` fields; `/api/v1` contracts route still sends the first 500.
+
+## 2026-12-27 (owner-asked site review, 17:10 ET) [REPAIR] — Trade page: figures that were wrong or mislabelled, buttons that did nothing, and a title for every page (analyze.tsx, InsightsView, ETFBuilderView, news, watchlist, planner, taxes, scanner; analyze.py page read, insights.py, alphadesk) (v1.0.1820)
+TERRITORY: T-CLIENT Trade panels and the display-only Python behind them. `analyze.py --mode=scan`, which the bot reads, returns what it did before (pinned by test_sentiment_sources.py).
+ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site".
+FIXED: 1 sentiment said "Bullish" (60) when no source answered; now it counts only sources that answered. 2 insider activity was shares shown as dollars. 3 "IV rank" is the stock's own price-swing rank and says so. 4 AVOID and BUY PUTS were green. 5 tax: 2026 brackets and deduction (Rev. Proc. 2025-32), losses in one term come off gains in the other, net-loss note. 6 a plan's target on the losing side is refused; the live price is read again each time. 7 screener names the real trading day. 8 institutional panel showed fixed holder names and text-search counts as holdings. 9 missing float and short figures are n/a, not 0. 10 ETF alternative button works; signs. 11 news tone matches whole words; outages say so. 12 watchlist: BRK-B, failed saves, missing prices. 13 plain errors. 14 a thank-you after paying. 15 each page has its own browser title. 16 contact, developers, API key and newsletter wording matches what happens.
+TESTS: client suite, 5 new test files there, 2 server, 3 Python; ratchets lowered (empty_ts_catch 469, hardcoded_palette_hex 352). tsc ratchet 5 <= 5.
+NOT CHECKED: `npm run visual` (no browser in this container); live Alpaca refusal text for an unknown symbol.
+ROLLBACK: revert.
+STARVED: yes — Analyze and Insights still refuse a dash in a symbol (BRK-B).
+
 ## 2026-12-27 (interactive session, thread "Make VolTradeAI faster and cheaper to run") [PRODUCT] — map files that have not changed are no longer asked for or downloaded again; an optional store on the visitor's device keeps terrain, Moon and layer tiles too (v1.0.1808)
 TERRITORY: tile and data DELIVERY only: server/static.ts, server/tilesR2Proxy.ts, new server/fileVersions.ts; script/build.ts, script/fileVersions.ts, script/precompress.ts, vite.config.ts; client/src/lib/deviceStore/*, client/src/lib/fileVersions.ts, client/src/sw.ts, tilePath.ts; one row in Map settings (components/DeviceStoreRow.tsx). Address-only edits (`versioned(...)`) at 9 fetches in datamap.tsx, 3 in celestial/spaceAssets.ts, 3 in seafloorV2.ts. No trading code, no frozen path.
 WHY: the owner asked for faster tiles on phone and computer and a lower Railway bill, with the visitor's own storage as one idea to weigh. Full measurements, options and limits: research/device_tile_store_2026-12-27.md.
@@ -128394,6 +128466,31 @@ CHECKS: client 2,734 passed; server 5,157 passed, 1 failed in this container (wa
 LIMITS: "after" was the bundled module installed into the production page, not a deploy. No phone. The visual harness was not run (no browser in the container). The before/after table has fixes 1-5; fix 6 acts on a still map only and was measured on its own.
 ROLLBACK: revert; or drop single install lines in datamap.tsx, each fix stands alone.
 NEXT: 1,014 of 1,317 style layers are the 168 power-grid region files; large GeoJSON files parse on the page's thread.
+
+
+
+## 2026-12-27 (owner's thread, 18:20 ET) [PRODUCT] — the Trade page as one page in the landing page's style: one stock on top, one section at a time (client/src/trade/TradeSheet.tsx, VolYear.tsx, tradeSections.ts, client/src/house.trade.css new; TradePage.tsx) (v1.0.1827)
+TERRITORY: T-SITE client only. analyze.py here is #2196's own later version (commit 9231cbfe), which keeps the bot's sentiment score as it was; nothing in this change touches how a read or a score is worked out.
+ASK (Mike, verbatim, on the pictures of the redrawn panels): "Can we make this look more modern this page this is some old stuff to match the site".
+CHANGED: #/analyze and the other Trade addresses open a page instead of ten panels: the look-up box, the price and the read in large type over the moving map, four figures, then one row of sections (Options, Fundamentals, Earnings, Research, Smart money, Structure, ETF, News, Plan, Taxes, Screener, Watchlist). Each section shows the same body its panel shows (no second copy), and every old address opens its section. A phone mounts one section where it used to mount ten panels one under another.
+NEW ON THE PAGE: a year of 20-day realized volatility with today's implied volatility across it. The numbers already came with the look-up (vol_metrics.hv_series) and were never drawn.
+KEPT: the ten panels with hold, pin, float and zoom, one press away on a wide screen ("All panels" and "Page view"; the choice is remembered in this browser). Research, insights and ETF data still load only when pressed.
+FOUND (coordinator's question): the read and the ranked spreads can point opposite ways, because composite_score has no direction in it: BUY PUTS above a Bull Call Spread. Scores are unchanged; the page now says so beside the spread (spreadAgainstRead), and the title reads "Top scored spread", not "Best spread".
+TESTS: tradeSections.test.ts 4 new, 1 new in tradeWords.test.ts; the harness runs the panel view on analyzeloaded, analyzeowner and research as before, plus a new page, tradepage, with its own checks. No assertion weakened.
+LIMITS: looked at in a real Chrome at phone and computer widths with sample data; the visual harness was not run (CI does not run it, and this machine has no browser), so its new checks are untried. The year-of-volatility line in those pictures is a scaled sample.
+ROLLBACK: revert.
+NEXT: the rest of the site in the same style.
+
+## 2026-12-27 (owner's thread, 18:50 ET) [PRODUCT] — the rest of the site in the Trade page's style: 54 data pages, reading pages, developer and account pages, forecast, brain, dossier and the bot page (client/src/house.site.css, house.reading.css, house.account.css new) (v1.0.1828)
+TERRITORY: T-SITE client looks only. No route, fetch, number, threshold or control changes. Bot page: styles and two icons; its settings, orders and wording are untouched.
+ASK (Mike, verbatim): "everything need to feel premium on the site"; then "Finish it this way" on the new Trade page.
+CHANGED: one 1240 px column, large titles, one typeface, sentence case, hairlines instead of boxes in boxes, badges as words, on every page that uses the shared data-page shell. About, careers, contact, credits, newsletter, developers, API keys and the signup report are redrawn with the house pieces. The dossier says "Risk on", not RISK_ON.
+ALSO: the phone menu's padlock, the camera viewer and the 3D view use icons; pricing drops its capitals; a table on a data page keeps a readable height on a short window instead of being squeezed between the notes.
+LEFT ALONE: the sign-in page (the owner wants it as it is), the landing page, the map and its panels (typed symbols there follow after #2203).
+TESTS: houseStyle.test.ts now covers the 11 redrawn pages and both new Trade files; one new test for the regime words, and the dossier tile's expected text follows it ("Risk on"). No assertion weakened.
+LIMITS: every data page looked at in a real Chrome with sample data at 360 and 1440 px (the company aircraft page with the live site's own answer); the visual harness was not run (CI does not run it, and this machine has no browser).
+SCROLLBARS: the blue 6 px thumb from the 2026 map design doc becomes the neutral one Trade uses, on every page.
+ROLLBACK: revert.
 
 
 ## 2026-12-27 (owner-asked, 17:30 ET) [PRODUCT] — The map page is kept clear: a banner that hides, boxes that resize and pin, clicks that center without locking, and no more "Render resolution lowered" box (client/src/lib/{topBanner,panelFrames,centreHold,cardSheet,deviceTier,panelLayout,panelArbiter}.ts, client/src/components/{MapBanner,PanelGrip,DeviceMark,MapNavCluster}.tsx, client/src/mapClear.css, client/src/pages/datamap.tsx) (v1.0.1824)
@@ -128739,6 +128836,122 @@ SPEED, live site in the owner's Chrome (Intel Iris Xe, 2560x1305), 17 layers on,
 TESTS: standingSymbols.test.ts new (11).
 CHECKED by eye on the live site: Tri-Cities and uptown Charlotte, 2560 px wide and at 412x800.
 NOT DONE: buildings do not hide a symbol behind them (maplibre draws symbols over 3D buildings). NOT CHECKED: a real phone's frame rate, `npm run visual` (no browser in this container).
+
+## 2026-12-27 (owner-asked site review, 20:00 ET) [REPAIR] — Research report: market prices in one request, no "0% of the 11 funds" from one fund, split-adjusted history, sector P/E from the sector's fund (alphadesk/ market.py, providers.py, yahoo.py, analysis.py, models.py, edgar.py, options.py wording; server/routes.ts log lines; test_research_real_figures.py +8; ships together with the Trade page entry below) (v1.0.1842)
+TERRITORY: the alphadesk/ package and the research route's logging. No bot file.
+FOUND on the live site after #2214 (AAPL read 00:50Z, RIVN 00:53Z, SPY 00:55Z): AAPL had no implied volatility and "0% of the 11 sector funds above 50dma"; RIVN three minutes later had 61% implied and 45%. Cause: the 00:49Z restart. The bot's warm-up spends the shared Alpaca limit (429s in the log at 00:50:50 to :53), so most of the report's 13 price requests and its option quotes were refused, and the funds that did answer were counted as if they were all 11. The gap was then kept for 5 minutes. At 00:57Z AAPL read again: 23% implied, 4-point skew, 45%. SPY correctly gets no verdict; a loss-maker (RIVN) correctly says it has no P/E.
+CHANGED: 1 SPY and the 11 sector funds come in one request instead of 12, which also leaves the bot more of the shared limit. 2 The sector-fund count is shown only when all 11 were read. 3 Daily closes are split-adjusted: a raw split read as a crash in realized volatility and the averages. 4 P/E against the sector is the State Street sector fund's own trailing P/E from Yahoo. 5 Insider lines no longer claim more than the count says (it includes grants and conversions). 6 A source that fails is named in the server log with its HTTP code. 7 The options note no longer says "fairly-priced" above an idea that calls the same options expensive. 8 Filings are read where the figures are: a 10-K, 10-Q or 20-F from management's discussion on, and an 8-K with the press release its own exhibit list links to (sec.gov only). Until now the reader got the first 18,000 characters, which are the cover, the contents and the hidden XBRL header; on the live AAPL report it said so ("no revenue figures in the text") and listed an XBRL tag name as a red flag. 9 If the reader fails, the note says the filings could not be read in full and gives the word count as that.
+EFFECT ON VERDICTS: one more valuation line, no false low market reading after a restart, and a Filings score that rests on results.
+NOT CHECKED: the one-request read, the fund P/E on the live services (none reachable from here). The filing part was run on nine real filings from sec.gov (10-Q: Apple, Rivian, JPMorgan; 10-K: PTC, Palo Alto Networks; 8-K: Apple, NVIDIA, Tesla, CoreWeave): each report starts at management's discussion and each 8-K finds its release, NVIDIA's under a name without "99". Rivian and Palo Alto open with 25,000 characters on products and risks, so the text keeps the first 5,000 and then goes to the results.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-27 (owner-asked site review, 18:35 ET) [REPAIR] — Trade page: no stand-in figure on its panels, the next report's date and priced-in move back, class shares, and five small wrong figures (page_figures.py + test new; analyze.py, symbol_forms.py, insights.py, routes.ts, etf_analyzer.py, etf_data_sources.py, alphadesk/tax_engine.py; scanner.tsx, taxes.tsx, research.tsx, analyze.tsx) (v1.0.1842)
+TERRITORY: the website's reads. analyze.py is shared with the bot (server/bot.ts --mode=scan, the daemon): every change in analyze_ticker sits behind PAGE_READ or an argument only the page passes. test_page_figures.py runs the same symbol both ways and pins the bot's old values.
+FOUND (live AAPL answer, 2026-12-27): insider net 0 because yfinance renamed the columns; days to the next report null because its calendar now holds plain dates; dealer gamma null but labelled "explosive", because one missing open interest makes the sum NaN; sector P/E 28 from a fixed undated table and a fixed 5% rate, both in the valuation score; "largest past drop" was the smallest move; no puts traded read as 1.00x "Balanced"; no short interest read as "No Squeeze Risk"; under 20 SPY sessions the stock's own return was shown as its return against SPY.
+CHANGED, page only: 1 sector P/E is the sector fund's own trailing P/E (Yahoo), the rate is the 10-year Treasury and option pricing uses the 3-month bill (FRED), kept six hours. A benchmark that can't be read is listed as "not available" and left out of the score. 2 insider net reads today's columns; unread is absent, not 0. 3 report date and time come from Yahoo; an estimated date has no time and no trade that needs one. 4 the move priced in for a report is taken from the expiries on each side of it, not from implied volatility over every day until it, and no trade is named over 21 days ahead. 5 gamma uses each contract's own days and treats a gap as zero.
+CHANGED, small: class shares such as BRK-B can be looked up; long-term means more than a year, so a leap day no longer turns a one-year sale long-term; an ordinary REIT is no longer called a mortgage REIT (SIC 6798 covers both); fund rebalance dates follow the index, not the fund company, and Russell is June and December since 2026; the screener says when prices come from one exchange (IEX).
+HIDDEN: sign-ups, API metering and this server's own health samples no longer appear on the public Data sources list; they are records of ours, not sources (streamsInventory.ts publicInventory, streamsPublic.test.ts).
+REMOVED: win rates ("~65-75%", "~45%" and six more) in the volatility banner. No study or data of ours stands behind them.
+JOINED with claude/trade-modern, so this ships after the new Trade page. The commit before the join (610168c) is the same fix without it.
+SEEN, NOT CHANGED (the bot's own reads, the owner's call): the bot's copy of this analysis still has the null report date, insider net 0, the fixed P/E table and "explosive" on NaN gamma. Its order paths check earnings through their own look-up.
+TESTS: test_page_figures.py 24, test_small_number_fixes.py 26, test_symbol_forms.py and symbolRoutes.test.ts. No assertion weakened.
+NOT CHECKED: Yahoo and FRED answers from here (blocked); visual harness. Check AAPL, a REIT and BRK-B on the live site after release.
+ROLLBACK: revert.
+LATER ENTRY for v1.0.1816 (promised there): password-reset links always carry the site's own address; sign-in, sign-up and reset requests are limited per address and per account; nine older bot and order routes now need the owner's sign-in; answers of account routes are not written to the log.
+STARVED: yes — the Trade page's new look and this branch still have to be joined.
+
+## 2026-12-27 (owner-asked site review, 23:20 ET) [REPAIR] — pages that hid an error, showed an empty box, or read like a working note (about 45 faults on 35 pages; client/src pages and lib, the pages' own route answers in server/routes.ts, xbrlFrames.ts, entityGraph.ts, a "from our saved rows" mark in five source modules) (v1.0.1843)
+TERRITORY: every page but the map, the landing, sign-in and pricing pages. No bot file, no order path, no poll timing. Built on the waiting site-look releases (#2220, #2225) and the number fixes (#2218), so it ships after them.
+ASK (Mike, verbatim): "Keep working on things not to runn out see what need work could be a lot of things on the site".
+FALSE STATEMENTS FIXED: 1 a watchlist that did not load, or was still loading, said "Your watchlist is empty". 2 the scanner showed 20 fixed large stocks as "the day's most traded" when Alpaca refused its lists, and an unknown change as 0.00%. 3 the tax page answered $0 for a trade with no sell date and taxed a trade with no buy date as short-term without a word; its state rates were from 2025 while the page said 2026 (now the Tax Foundation's January 1, 2026 table, with a note where a state treats gains differently). 4 a Yahoo outage read as "No options data for this stock". 5 a failed SEC ticker list read as "No company matches", even for AAPL (now a 503). 6 a failed account check showed "Log in" to a signed-in visitor. 7 a data page stopped asking after 10 minutes and still said it updates by itself. 8 the fund calculator said 0 shares when the fund's price was missing, and counted holdings it left out. 9 five lists loaded from our saved rows after a restart showed that moment as the time they were read. 10 attention: a half-counted day shown as the latest complete one. 11 ports: a long stay is judged on finished visits only, and said otherwise. 12 Bornholm named inside an area that starts east of it.
+EMPTY BOXES: missing states, crops, power operators and sectors are named; a fund with no holdings list no longer shows three empty blocks; sections that need a symbol say so when the screener opens in their place.
+DEAD CONTROLS: the "About the Bot" links pointed at a part of the front page that does not exist (now the About page); Options in the Trade menu did nothing while Fundamentals or Earnings was open; "0 hops" returned 1; a failed sign-out said nothing.
+WORDING: the 62 API addresses each have a plain line, with the server's full notes one press away; data sources have names instead of ids; unit headers no longer contradict their cells; coverage, ranking and restart notes are in plain words.
+TESTS: 9 new test files and additions to 14; exact-wording pins moved with their sentences, none removed. Ratchets lowered: empty_ts_catch 464, ts_any 1170.
+FOUND, FOR THE FEEDS WORK (poller side, not changed here): fdaEvents.ts replaces the whole list when one of its two sources fails, so the page can say "No approvals in the last 30 days"; gdeltEvents.ts keeps articles older than its 48 hours; finraQuery.ts looks only at the newest week for the private-venue table after a restart; nhtsaComplaints.ts restores only 30 days under "all complaints ever filed"; githubOrgActivity.ts lets a failed company replace last week's real figures and sums a failed read as 0; treasuryAuctions.ts reads rows it cannot parse as no auctions.
+NOT CHECKED: `npm run visual` (runs in CI only); live refusals from Alpaca and Yahoo.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-27 (owner-asked site review, 22:10 ET) [REPAIR] — dates the way people write them on 45 pages, a page for a wrong address, tables and the sign-in form that work without a mouse, and eight map lists that could stay empty for a day (client/src pages and lib/dayWords.ts, pressRow.ts, not-found.tsx; server/routes.ts cache headers, apiProduct.ts and signalProducts.ts wording) (v1.0.1844)
+TERRITORY: every page but the map, the landing and pricing pages. Sign-in page: two attributes per box, no look change. No bot file. Built on #2233.
+FOUND: 1 about 45 pages printed stored dates ("2026-12-24"); a local-time date shift was looked for on every page and not found. 2 any unknown address showed the front page with no word, so an old or mistyped link looked fine. 3 rows in the reactor, port and scanner tables opened only by mouse or finger. 4 no box on the sign-in page had a name or an autocomplete hint. 5 eight layer routes (methane plumes, coal mine features, coal terminals, iron ore mines, steel plants, chemicals, steel raw materials, LNG shipyards) set a one-day browser cache before they knew whether the answer was "still loading": whoever opened one in the first minutes after a restart could keep an empty layer for a day. 6 the Baltic GPS wording still named Bornholm, which is outside the measured box.
+7 nine "Source" links on eight data pages opened an error page or a bare file (FINRA twice as an API root and once as a closed folder, UN Comtrade and Wikimedia API roots, SEC MIDAS, EPA, Census, OCC); each now opens the publisher's own page, opened in a browser before use. NAVCEN refuses automated readers, so its link is unchecked.
+CHANGED: dayWords() writes the day as it stands in the data, with the year only when it is another one; the cache header is long only on a real answer, "no-cache" while loading.
+TESTS: dayWords.test.ts (also scans the pages for a raw date), pressRow.test.ts, pageBasics.test.ts, server/warmingCache.test.ts (scans every route); date pins in 8 tests and the visual harness moved with their sentences and are safe across a year end.
+NOT CHECKED: `npm run visual` (runs in CI only).
+
+
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 08:00 ET) [REPAIR] — about 90 more page faults: figures measured the wrong way, API answers that did not match their reference, and controls that lost the visitor's place (alphadesk/, analyze.py page read only, insights.py, page_figures.py, etf_*.py; 17 server modules behind data pages; server/apiNotFound.ts, apiTrack.ts, v1Params.ts, v1Answers.ts, engineSentence.ts new; client pages, trade/, lib/) (v1.0.1852)
+TERRITORY: pages, their own answers, and the public API. No bot file. analyze.py is shared with the bot's scan: every change sits behind the page switch, and test_analyze_scan_unchanged.py compares the scan with output recorded from the untouched code, byte for byte.
+ASK: the owner's standing "keep working on things". Built on #2240, which goes first; holds the Taxes fix (#2244) in the new look.
+WORST FOUND: 1 "Average past move" after a report was measured on quarter-end days, not report days, and could turn a call-spread verdict on. 2 a spread's win chance was the chance the long strike ends in the money (49.8% shown, 41.0% past break-even). 3 Research read "$2.31 per share" in an earnings release, or a $0.01 par value, as a buyout. 4 fund contribution used today's weight on five years of returns. 5 methane "repeat rate" of 444,473 a year from two sightings minutes apart. 6 power plant output doubled after a restart when EPA had revised a day. 7 flights joined across a stop on the ground. 8 the API reference's `hours` did nothing, and a mistyped API address answered the website with a success code. 9 signing in from the Trade page landed on the owner-only bot page. 10 Back did nothing on the sign-in view, and the chosen stock was in no address.
+CHANGED: those and the rest of the five lists. A failed refresh keeps the last good figures with their time. Data pages have real headings. Reduced motion is respected.
+SEMANTICS CHANGED in served fields (named so nobody compares across them): GitHub and App Store totals and the Wikipedia total are null when any member is missing; port "typical stay" is the true median (the weekly file keeps its old figure in dwell_upper_median_h); v1 contracts are the largest 500, not the first; v1 answers 400 to unreadable values it used to replace with a default; short interest "Biggest change" ranks by size either way.
+NOT ARCHIVED DIFFERENTLY: no archive line changes shape or value. The company aircraft weekly file still splits flights by gaps alone, so a week's count can drop when it leaves the live window.
+TESTS: about 300 new. Expectations altered because they pinned the fault: 4 in the data modules, 7 in apiProduct/apiKeyAccounts/signalProducts, 3 in client navigation, 1 in the plant and methane sums each. conflicting_const kept at 3 by naming three new constants apart. ts_any 1170 to 1168.
+NOT CHECKED: `npm run visual`; live answers from Yahoo and Finnhub for the new fields (report dates, forward P/E); one live FINRA block row, to name its category.
+ROLLBACK: revert. The api_keys table gains a nullable column, which the old code ignores.
+STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 09:00 ET) [PRODUCT] — Every page has its own title, description and picture when its link is shared; a site map; a real 404; four small leftovers (server/pageHead.ts, shared/pages.ts new; server/static.ts, robots.ts, newsletter.ts; analyze.py page read, etf_analyzer.py, alphadesk/__main__.py, client bot/lookup.ts, panels.tsx, planner.tsx) (v1.0.1853)
+TERRITORY: page delivery and pages. No bot logic, setting or order. Built on #2245, which goes first.
+FOUND: every address sent the front page's title and description, no address had a preview picture, and an address that is no page answered 200 with the app in it, so a search engine would list it. robots.txt named no site map because there was none.
+CHANGED: the server puts each page's own title, description, canonical address and preview picture into the HTML. Names live once in shared/pages.ts; the browser title reads the same table. Account pages say noindex and stay out of the site map. An unknown address is a 404 and still loads the app, which says so. The picture is a real screen of the satellite layer, with the imagery credit on it.
+LIMIT, said plainly: the Trade, data and map pages live behind the # of /app, which no server or search engine sees. They all share the /app entry. Giving them addresses of their own is a separate, larger change.
+LEFTOVERS: a four-leg condor's win chance runs between its break-evens (page only; the scan's value is unchanged and tested); a fund we hold no index for says "Not stated", where it said it tracks its category's benchmark; the planner's price is called the last trade and carries its day in New York; the bot page's look-up box says what it needs when the text is no symbol, where it did nothing.
+TESTS: pageHead.test.ts walks App.tsx's routes, so a new page without a head fails. staticMissingFile.test.ts altered on purpose: an address that is no page is 404, each page carries its own title.
+NOT CHECKED: `npm run visual`; how each app draws the preview (they cache it); the built server was run here and answered each address as above.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 10:00 ET) [PRODUCT] — Every Data page and Trade section has an address of its own to send (v1.0.1860)
+TERRITORY: T-CLIENT + the page head (server/pageHead.ts), shared/shortLinks.ts. No bot, strategy or measurement code, no map layer.
+WHY: the app's pages live behind "/app#…". A server never sees what follows the "#", so 54 data pages and 12 Trade sections shared one title and one preview, and search engines could not list any of them.
+CHANGED: /map, /data/<page>, /trade/<section> and /trade/<section>/<SYMBOL> answer with the page's own title and description, are in the site map (sections that need a symbol are not), and open the same page of the app with no extra step for Back. Each data page's heading, and a stock's page, has a button that copies that address. A symbol's page names its section as canonical, so search engines keep one entry. The browser tab now shows the page's own heading; the old hand-kept list of tab names is gone.
+TESTS: shortLinks.test.ts reads the map's own list of pages, so a new data page without an address, or a heading that differs from its title, fails.
+NOT CHANGED: every old "/app#…" link works as before; the address bar still shows it.
+NOT CHECKED: `npm run visual`.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 11:00 ET) [REPAIR] — Live figures held against their publishers: nine were wrong (v1.0.1861)
+TERRITORY: data pages + their server modules (shared, minimal). No bot, strategy or measurement code, no map layer, no poller schedule.
+HOW: 22 pages of the live site read on Dec 28, about 9 AM ET, 3 to 5 figures each, against the publisher's own page or file. Matching: FRED, ECB, Treasury daily statement, CFTC (both reports), FINRA short volume and short interest, OCC, VIX, NRC, FDIC, drought, crops.
+WRONG, AND FIXED:
+1. European day-ahead prices mixed other auctions for the same hours (Germany's highest 136.21 where the auction's was 88.25; Spain showed negative prices it never had). Now asked for day-ahead contracts only, and only the main exchange is read. New points are marked; older saved ones are shown only where they agree.
+2. JODI writes a total of 0 when a country's parts are blank. "Mexico 0, -100%" is now Mexico's last real month; a real 0 (Iceland) stays.
+3. "Within 1.2% of the EIA's" is an average over the record; September 2026 differed by 8.0%. Said so.
+4. Days to cover: FINRA's ceiling is 999.99, not 1,000, so the "or more" never showed.
+5. Floating rate notes had no rate: their discount margin is read now.
+6. US grid demand: the EIA fills a missing demand with the forecast, so an equal pair is a forecast. The page hid the forecast and kept the "demand"; it is now the other way round.
+7. Off-exchange large trades: each row's size of trade was dropped, so one venue stood there up to six times with different totals. It has a column now.
+8. Rail: the file's dates are the Wednesdays reports are due; the carloads end the Saturday before. The page names the week.
+9. Vogtle has four reactors, not two: 4,530 MW (EIA).
+ALSO: short volume is of trades reported to FINRA, not of the whole market; CFTC counts are usually, not always, on Tuesday.
+NOT CHECKED: which auction each saved point of the past came from (the archive keeps them as they are, unmarked); the live answers after the change, to be read after release.
+PRIOR: 90% that Germany's highest price matches the auction's after release.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-28 (owner-asked site review, 12:00 ET) [REPAIR] — Second round of live figures held against their publishers: seven more fixed (v1.0.1862)
+TERRITORY: data pages + their server modules (shared, minimal). No bot, strategy or measurement code, no map layer, no poller schedule.
+HOW: 18 more pages of the live site, read Dec 28 about 9:20 AM ET. Matching: federal contracts, FDA approvals, grid generation, insider trades, clinical trials, port imports, truck orders.
+WRONG, AND FIXED:
+1. SEC fundamentals never asked for the year under way, so a company whose year ends before December lacked its newest full year (Apple's to 2026-09-26). One more frame per flow concept a night.
+2. Vehicle complaints: NHTSA answers the RAM 1500 Quad Cab and Crew Cab with the same complaints, so each counted twice. Asked for once, shown as "1500".
+3. Wikipedia attention: OKLO followed the article on a region of Gabon, HOOD a redirect (159 views against 264). Both corrected; their records start again, so the attention signal for them has no baseline for about 20 days, on purpose: a joined series would have read as a jump.
+4. European power by source: an average over fewer hours than the zone's other sources says so (Belgium's pumped storage, 14 of 48 hours).
+5. Texas plants: the fuel shown is the one that made most of the output, with its share (W A Parish is a coal plant with gas units, not a gas plant).
+6. 13F amendments say whether they add to an earlier filing or replace it.
+7. The 13F page's quarter is written as a date.
+NOT FIXED HERE: UN Comtrade's file is built by hand (2026-08 is its newest month; September and October are out). It needs a place in the nightly refresh, which another session owns.
+NOT CHECKED: off-exchange, fails-to-deliver and MIDAS rows (the publishers' files are large zips); the live answers after the change.
+SECOND READING of the whole joined release (three read-only reviews, 10:05 ET), all small, each with a test: (a) the look-up box in All panels takes BRK.B and RDS.A again (it had the bot page's stricter reader); (b) the year-of-volatility chart no longer breaks when the next stock has a shorter history than the point the mouse rests on, and says how many days it covers; (c) Research knows a company by its legal name cut short in the middle ("ZIM Integrated Shipping"); (d) a fuel that stopped reporting over a day before no longer holds a grid operator's figures at its last hour; (e) the company aircraft page keeps asking after one failed check while a saved answer shows; (f) /newsletter answers without a redirect; (g) the nuclear plant card on the map names the report's date and not "today".
 ROLLBACK: revert.
 STARVED: no.
 
@@ -129408,3 +129621,19 @@ STARVED: yes. Queued: a count by function of placing labels and of each source's
 
 **Rollback:** revert. The older trading panels are unchanged.
 STARVED: no.
+
+## 2026-12-28 (asked for by the owner: "Test everything in Chrome ... the cards should work ui should look correct as a user should", ~20:00 ET) [REPAIR] — 104 of 141 map layers switched on, tapped and read at the owner's window; the small faults it found (v1.0.1922)
+HOW: this branch's build on the live data in Chrome, 1280x551; each layer on, something of it tapped, its card and the list of near things read, off again. Every layer came on and left cleanly, no page error, longest stop 0.6 s.
+FOUND AND FIXED: six camera rows named the missing key to every visitor (now only "waiting for access to the source"); counts named a layer by its code ("5,381 offshore_platforms"; lib/layerUnit.ts gives each its word, tested over the whole registry); a count of nothing had a green dot (now grey, "none right now"); the "sign in to see the tracked planes" sentence was cut into three columns; a card's name was cut after one line (now two); the list of near things and the name under the mouse showed codes or only the layer's name for substations, buoys, trains, shipyards, coal mines, quakes, meteors and river gauges (lib/pickLabels.ts); "date n/a" is "photo date unknown"; a quake's place follows the units setting.
+FOUND, SHIPS: the worldwide ship source is up (99,414 frames since the restart) but sends only ships off northern Europe: 0 between 60 S and 58 N in the Americas and the Atlantic, 29 from 9 W to 100 E, all in the North Sea. Kystverket's own feed is silent. An empty view now says "Live ships reach us only from northern Europe right now." (server/vesselStream.ts vesselReachNote; gone by itself once ships are heard elsewhere).
+FOUND BY READING: a tap on the edge of a storm outlook area opened nothing (the tap was handed over, then the card looked again at the exact spot and found no area there) and the area was named "TSTM"; it now uses what the tap found, and its name in words.
+STILL OPEN: cameras, base maps and grid regions not run yet.
+FALSIFIED BY: a layer row that shows a code or a key's name. ROLLBACK: revert.
+
+## 2026-12-28 (same request, 20:14 to 20:19 ET, second round in Chrome) [REPAIR] — Every camera and base layer tested; what the site says when the browser has switched 3D off (v1.0.1922)
+WHAT HAPPENED: with one full map open and a second window running our pages beside it, the graphics of the owner's Chrome failed. Chrome then reported "GL_VENDOR = Disabled" on every site, also on example.com; a reload, a new tab and four minutes did not bring 3D back. The map had reloaded itself into that state and told the reader to reload the page.
+NOW (lib/graphicsState.ts, components/GraphicsLost.tsx): the browser is asked why. 3D off for the whole browser: "Close and reopen your browser", no reload button. Held back for the site only: the card asks again every 10 s and draws the map when it may. The one automatic reload after a loss only runs when the browser can draw.
+ALSO FIXED: 2D/3D and Reset view had lost their dark panel and could not be read over light ground; train and meteor cards' titles; the camera viewer's wording; countries, states and zones counted in words.
+SEEN GOOD: 13 camera and base rows and the fixes of the first round; two cameras open at once with live video.
+NOT KNOWN: whether the two windows alone caused the failure or the evening's tests added up. The card itself has not been seen in a browser with 3D off, only its parts tested.
+RULE for tests from now on: one map at a time, never a second window beside it. ROLLBACK: revert.

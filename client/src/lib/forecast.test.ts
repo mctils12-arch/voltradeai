@@ -2,8 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   pct, usd, bandPct, ageText, callState, skillText, calChart, dotRadius, forecastKpis, shortDate, type ForecastCall, type CalBin,
-  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, type DailyCall, type DailyAccuracy,
+  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, staleForecastLine, withoutFileNames, type DailyCall, type DailyAccuracy,
 } from "./forecast";
+import { dayWords } from "./dayWords";
 
 const call = (over: Partial<ForecastCall> = {}): ForecastCall => ({
   id: "2026-W44:SPY", week_key: "2026-W44", symbol: "SPY", group: "index", made_at: "2026-10-23T21:00:00Z",
@@ -86,7 +87,7 @@ test("forecastKpis: five tiles from the report; dashes with no batch; tones only
   assert.equal(k[0].line, "1 index · 1 positions · 1 candidates");
   assert.equal(k[1].tone, "g"); // 57.1% hits above the 54.8% base rate
   assert.equal(k[2].tone, "g");
-  assert.match(k[4].line, /after the 2026-10-30 close · 3 open/);
+  assert.match(k[4].line, new RegExp(`after the ${dayWords("2026-10-30")} close · 3 open`));
   // thin samples carry no tone; no batch -> dashes everywhere
   const thin = forecastKpis({ ...rep, accuracy: { ...rep.accuracy, thin: true } });
   assert.equal(thin[1].tone, undefined); assert.match(thin[1].line, /thin$/);
@@ -162,8 +163,25 @@ test("liveText / notes: the live band says what it is and how old it is", () => 
   const lv = { price: 757.1, price_day: "2026-11-04", at: "2026-11-04T16:05:00Z", remaining_fraction: 0.42, q: 0.0052, lo: 753.17, hi: 761.05, vs_spot_pct: 0.366 };
   assert.equal(liveText(dcall(), lv, t), "live $757.10 (+0.37%) · band for the Nov 4 close $753.17–$761.05 · 42% of the day's variance left · 5m ago");
   assert.match(dailyRangeNote({ range_sources: { "har+vix": 1, "har+chain_iv30": 2, har: 5 }, vix: { value: 20.83, day: "2026-11-03" }, vix_used: true, iv_day: "2026-11-03", base_date: "2026-11-03" }),
-    /SPY blends HAR-RV with VIX \(20\.83 at the 2026-11-03 close\); 2 names blend with chain IV30 \(2026-11-03\); 5 use HAR-RV alone\.$/);
+    new RegExp(`SPY blends HAR-RV with VIX \\(20\\.83 at the ${dayWords("2026-11-03")} close\\); 2 names blend with chain IV30 \\(${dayWords("2026-11-03")}\\); 5 use HAR-RV alone\\.$`));
   assert.match(dailyRangeNote({ range_sources: { har: 3 }, vix: null, vix_used: false, iv_day: null, base_date: "2026-11-03" }), /SPY has no VIX for its base close \(HAR only\)/);
   assert.match(dailyLiveNote({ live: { session: "2026-11-04", made_at: "2026-11-04T16:05:00Z", et_minutes: 665 }, latest: null }, t), /display only, never scored.*5m ago/);
   assert.match(timingNote({ pre_open: dacc({ n: 3, in_range: 2, in_range_rate: 0.6667, brier: 0.24 }), intraday: dacc() }), /^Pre-open calls: 3 resolved, 67% inside, Brier 0\.24 · intraday calls .*: none resolved\.$/);
+});
+
+test("a failed refresh over figures on screen is said, with their age; a working page says nothing", () => {
+  const now = Date.parse("2026-11-04T16:10:00Z"), at = "2026-11-04T16:05:00Z";
+  assert.equal(staleForecastLine(false, null, at, now), null);
+  assert.equal(staleForecastLine(true, null, undefined, now), null, "nothing on screen: the page shows its error state instead");
+  assert.equal(staleForecastLine(true, null, at, now), "The last refresh didn't work. These figures are 5m old. The page tries again every 5 minutes.");
+  // a signed-out page stops asking, so it must not promise another try
+  const out = staleForecastLine(true, "unauthorized", at, now)!;
+  assert.match(out, /signed out.*5m old\. Sign in again/);
+  assert.doesNotMatch(out + staleForecastLine(true, "forbidden", at, now), /tries again/);
+});
+
+test("file names kept with the code never reach the reader, and nothing else is lost", () => {
+  assert.equal(withoutFileNames("walk-forward holdout (research/forecast_direction_study_2026-11-04.md). Range: the 68% band (VIX for SPY)."),
+    "walk-forward holdout. Range: the 68% band (VIX for SPY).");
+  assert.equal(withoutFileNames("(the repo's VIX and chain-IV feeds are end-of-day)"), "(our VIX and chain-IV feeds are end-of-day)");
 });

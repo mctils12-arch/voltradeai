@@ -29,7 +29,7 @@ test("no card or layer row shows the working notes behind the data", () => {
   assert.ok(page.length > 200, `${page.length} found: the scan has drifted`);
   for (const p of page) assert.doesNotMatch(p.replace(/(^|\s)\/\/.*$/gm, ""), NOTES);
   for (const f of files) {
-    if (f.endsWith("layerText.ts")) continue; // the words it removes
+    if (f.endsWith("layerText.ts") || f.endsWith("streamWords.ts")) continue; // the words they remove
     const code = readFileSync(f, "utf8").replace(/\/\*[\s\S]*?\*\//g, "").split("\n").map((l) => l.replace(/(^|\s)\/\/.*$/, "")).join("\n");
     for (const m of Array.from(code.matchAll(/"([^"\n]{12,})"|`([^`]{12,}?)`/g))) assert.doesNotMatch(m[1] ?? m[2], NOTES, f);
   }

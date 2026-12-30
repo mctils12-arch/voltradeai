@@ -52,7 +52,7 @@ export const SIGNAL_PRODUCTS: readonly SignalProductSpec[] = [
     root_id: "gnss_integrity_adsb",
     product: "GNSS interference — Baltic corridor",
     measures:
-      "Per-altitude-band GPS position-integrity degradation over the Gdańsk–Bornholm–Gotland corridor, from our own " +
+      "Per-altitude-band GPS position-integrity degradation over the Gdańsk to Gotland corridor, from our own " +
       "broadcast-origin ADS-B archive: a one-tailed exact binomial test per band, the candidate region's nic==0 " +
       "(zero containment) rate against a NY+Paris control region's own observed rate as the null, at p<0.01.",
     validated_channel:

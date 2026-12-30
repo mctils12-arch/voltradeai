@@ -38,9 +38,13 @@ export interface WatchVehicle {
   make: string;
   model: string;
   modelYear: number;
+  /** what the complaints are filed under, where that is wider than the name we have to ask for */
+  name?: string;
 }
 
 export const VEHICLES: WatchVehicle[] = (watchlist as any).vehicles;
+const shownModel = (e: { make: string; model: string; model_year: number }): string =>
+  VEHICLES.find((v) => v.make === e.make && v.model === e.model && v.modelYear === e.model_year)?.name ?? e.model;
 
 export interface ComplaintEvent {
   odi: number;               // ODI number — the event-identity key
@@ -230,7 +234,7 @@ export function computeVehicleStats(events: ComplaintEvent[]): VehicleStat[] {
   byVehicle.forEach((rows) => {
     const v0 = rows[0];
     stats.push({
-      ticker: v0.ticker, make: v0.make, model: v0.model, model_year: v0.model_year,
+      ticker: v0.ticker, make: v0.make, model: shownModel(v0), model_year: v0.model_year,
       total_complaints: rows.length,
       crash_count: rows.filter((e) => e.crash).length,
       fire_count: rows.filter((e) => e.fire).length,

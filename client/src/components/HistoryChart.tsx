@@ -8,16 +8,19 @@
 // window holds and how many are missing (drawn as gaps). No colour carries a
 // "good" or "bad" reading: these are RAW archives with no validated
 // directional meaning.
-import { useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { shapeSeries, type SeriesPoint } from "@/lib/historySeries";
+import { dayWords } from "@/lib/dayWords";
 
 /** Reads a history route's `trend` array. `state` is what the panel says
  *  while there is no chart: a failed read says so, it is never an empty
  *  chart. */
-export function useTrend<T>(url: string): { trend: T[] | null; state: "loading" | "ok" | "error" | "off"; reason?: string } {
+export function useTrend<T>(url: string): { trend: T[] | null; state: "loading" | "ok" | "error" | "off"; reason?: string; retry: () => void } {
+  const [tick, setTick] = useState(0);
   const [out, setOut] = useState<{ trend: T[] | null; state: "loading" | "ok" | "error" | "off"; reason?: string }>({ trend: null, state: "loading" });
   useEffect(() => {
     let stop = false;
+    setOut({ trend: null, state: "loading" });
     (async () => {
       try {
         const r = await fetch(url);
@@ -32,20 +35,21 @@ export function useTrend<T>(url: string): { trend: T[] | null; state: "loading" 
       }
     })();
     return () => { stop = true; };
-  }, [url]);
-  return out;
+  }, [url, tick]);
+  const retry = useCallback(() => setTick((t) => t + 1), []);
+  return { ...out, retry };
 }
 
 /** The section that holds a panel's history charts, with its own loading,
  *  failed and switched-off sentences. */
-export function HistorySection({ heading, state, reason, children }: {
-  heading: string; state: "loading" | "ok" | "error" | "off"; reason?: string; children: ReactNode;
+export function HistorySection({ heading, state, reason, retry, children }: {
+  heading: string; state: "loading" | "ok" | "error" | "off"; reason?: string; retry?: () => void; children: ReactNode;
 }) {
   return (
     <div className="vt-hist-section" data-vt-hist-section data-state={state}>
-      <div className="vt-hist-heading">{heading}</div>
+      <h2 className="vt-hist-heading">{heading}</h2>
       {state === "loading" && <div className="vt-hist-skel" aria-busy="true" aria-label="Loading history" />}
-      {state === "error" && <div className="vt-shortvol-spark-empty">The history did not load. The latest reading above is unaffected; a refresh asks again.</div>}
+      {state === "error" && <div className="vt-shortvol-spark-empty">The history didn't load.{retry && <>{" "}<button type="button" className="vt-feed-retry" onClick={retry}>Try again</button></>}</div>}
       {state === "off" && <div className="vt-shortvol-spark-empty">{reason ?? "This archive is switched off."}</div>}
       {state === "ok" && <div className="vt-hist-grid">{children}</div>}
     </div>
@@ -71,7 +75,7 @@ export default function HistoryChart({
     <div className="vt-hist" data-vt-hist>
       <div className="vt-hist-head">
         <span className="vt-hist-title">{title}</span>
-        {s && <span className="vt-hist-last" data-vt-hist-last>{format(s.last.value)} · {s.last.label}</span>}
+        {s && <span className="vt-hist-last" data-vt-hist-last>{format(s.last.value)} · {dayWords(s.last.label)}</span>}
       </div>
       {!s ? (
         <div className="vt-shortvol-spark-empty" data-vt-hist-empty>
@@ -80,7 +84,7 @@ export default function HistoryChart({
       ) : (
         <>
           <svg className="vt-hist-svg" viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img"
-               aria-label={`${title}: ${format(s.first.value)} on ${s.first.label} to ${format(s.last.value)} on ${s.last.label}; low ${format(s.lo)}, high ${format(s.hi)}`}>
+               aria-label={`${title}: ${format(s.first.value)} on ${dayWords(s.first.label)} to ${format(s.last.value)} on ${dayWords(s.last.label)}; low ${format(s.lo)}, high ${format(s.hi)}`}>
             {s.segments.map((d, i) => (
               <path key={i} d={d} fill="none" stroke="var(--accent-bright)" strokeWidth={1.6} vectorEffect="non-scaling-stroke" />
             ))}
@@ -89,7 +93,7 @@ export default function HistoryChart({
             ))}
           </svg>
           <div className="vt-hist-foot">
-            <span>{s.first.label}: {format(s.first.value)}</span>
+            <span>{dayWords(s.first.label)}: {format(s.first.value)}</span>
             <span>low {format(s.lo)} · high {format(s.hi)}</span>
             <span data-vt-hist-count>
               {s.present} {unit}{s.present === 1 ? "" : "s"}

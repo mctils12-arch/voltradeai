@@ -244,11 +244,18 @@ export interface RegistryNuclearPlant {
   lon: number;
 }
 
+/** Reactors that started after the registry's capacity figures were taken. The
+ *  row for Vogtle still counts two of its four units (2,430 MW); the EIA gives
+ *  4,530 MW for the four (net summer capacity, "U.S. nuclear industry", 2024). */
+const GROWN: Readonly<Record<string, { listed: number; mw: number }>> = { Vogtle: { listed: 2430, mw: 4530 } };
+const capacityNow = (name: string, listed: number): number =>
+  Object.hasOwn(GROWN, name) && GROWN[name].listed === listed ? GROWN[name].mw : listed;
+
 export function loadRegistryNuclearPlants(rows: RawPlantRow[]): RegistryNuclearPlant[] {
   const out: RegistryNuclearPlant[] = [];
   rows.forEach((row, idx) => {
     if (row[2] !== "nuclear") return;
-    out.push({ idx, name: row[0], mw: row[1], owner: row[3], lat: row[4], lon: row[5] });
+    out.push({ idx, name: row[0], mw: capacityNow(row[0], row[1]), owner: row[3], lat: row[4], lon: row[5] });
   });
   return out;
 }

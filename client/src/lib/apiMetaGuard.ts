@@ -11,7 +11,11 @@
 //
 // Pure TS, zero React/DOM deps — unit-testable under `tsx --test`.
 
-export interface MetaEndpoint { path: string; params: string; desc: string; preview?: string }
+export interface MetaEndpoint {
+  path: string; params: string; desc: string; preview?: string;
+  /** the address with working example values, on the ones that need some */
+  example?: string;
+}
 export interface ApiMetaDoc {
   version: string;
   auth: string;
@@ -20,6 +24,9 @@ export interface ApiMetaDoc {
   limits: Record<string, { perMinute: number; perDay: number }>;
   license_marks: Record<string, { license: string; attribution: string; resell: string }>;
   disclaimer: string;
+  /** absent from a document older than 2026-12-28 */
+  status_codes?: { code: number; meaning: string }[];
+  notes?: { limits: string; browsers: string };
 }
 
 /** True when `lim` is a usable per-tier limit entry. */
@@ -48,7 +55,11 @@ export function parseApiMetaDoc(ok: boolean, body: unknown): ApiMetaDoc | null {
   if (o.limits == null || typeof o.limits !== "object" || Array.isArray(o.limits)) return null;
   if (!Object.values(o.limits as object).some(isLimit)) return null;
   if (o.license_marks == null || typeof o.license_marks !== "object" || Array.isArray(o.license_marks)) return null;
-  return body as ApiMetaDoc;
+  // optional parts: a wrong shape is dropped, the rest of the page still shows
+  const doc = { ...body } as ApiMetaDoc;
+  if (!Array.isArray(o.status_codes)) delete doc.status_codes;
+  if (o.notes == null || typeof o.notes !== "object") delete doc.notes;
+  return doc;
 }
 
 /** Per-tier limit lookup that tolerates a missing tier (renders a fallback

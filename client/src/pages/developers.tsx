@@ -1,5 +1,9 @@
 import { useEffect, useState } from "react";
 import { Link } from "wouter";
+import { comingLine, endpointLine, hasFullNotes } from "@/lib/endpointWords";
+import { Button, Explain, Group, Notice, Row } from "@/components/house";
+import { stripPictographs } from "@/lib/tradeWords";
+import "../house.account.css";
 
 /**
  * /developers — the API-product developer page (throughput/API directive
@@ -13,7 +17,9 @@ import { Link } from "wouter";
  *
  * MONETIZATION TRIPWIRE: nothing here bills, prices, or gates payment —
  * tiers render as a live preview of /api/v1/meta's own limits for human
- * review. DESIGN.md applies: theme tokens, three
+ * review; an account makes free "dev" keys on /profile or /apikeys
+ * (server/apiKeyAccounts.ts), the higher tiers are set by hand
+ * (API_PRODUCT_KEYS). DESIGN.md applies: theme tokens, three
  * widths, designed empty/error states, no bare spinners.
  */
 
@@ -21,6 +27,7 @@ import { Link } from "wouter";
 // renders straight off the live meta document, so everything it trusts about
 // that document's shape is enforced in ONE validated gate instead of scattered
 // optional-chaining.
+import { ERROR_SAMPLE, WRAPPER_SAMPLE, curlLine, isNotReady, previewUrl, sampleText } from "@/lib/apiSamples";
 import { markOf, mayPassOn } from "@/lib/apiFamilies";
 import { parseApiMetaDoc, tierLimit, type ApiMetaDoc, type MetaEndpoint } from "@/lib/apiMetaGuard";
 
@@ -29,8 +36,6 @@ type RunState =
   | { status: "loading" }
   | { status: "done"; data: any }
   | { status: "error"; err: string };
-
-const SPEC_LINK_STYLE: React.CSSProperties = { color: "var(--accent)", textDecoration: "underline" };
 
 const TIER_LABEL: Record<string, string> = { dev: "Developer", pro: "Pro", enterprise: "Enterprise" };
 const TIER_PRICE: Record<string, string> = { dev: "Free", pro: "TBA", enterprise: "Contact" };
@@ -73,14 +78,12 @@ function graphPreviewUrl(preview: string, q: GraphQuery): string {
 }
 
 function curlFor(e: MetaEndpoint, query?: GraphQuery): string {
-  let examplePath = e.path;
-  if (e.path.includes(":kind")) examplePath = examplePath.replace(":kind", "aircraft").replace(":id", "a1b2c3") + "?hours=24";
+  let examplePath = hasEntityParam(e) ? e.path : e.example ?? e.path;
   if (hasEntityParam(e)) {
     const q = query ?? { entity: DEFAULT_ENTITY, hops: DEFAULT_HOPS };
     examplePath += `?entity=${encodeURIComponent(q.entity.trim() || DEFAULT_ENTITY)}&hops=${encodeURIComponent(q.hops || DEFAULT_HOPS)}`;
   }
-  if (e.path === "/api/v1/meta") return `curl https://voltradeai.com${examplePath}`;
-  return `curl -H "x-api-key: YOUR_KEY" \\\n  https://voltradeai.com${examplePath}`;
+  return curlLine(`https://voltradeai.com${examplePath}`, e.path !== "/api/v1/meta");
 }
 
 export default function DevelopersPage() {
@@ -99,16 +102,16 @@ export default function DevelopersPage() {
       .then(async (r) => parseApiMetaDoc(r.ok, await r.json()))
       .then((doc) => {
         if (doc) setMeta(doc);
-        else setMetaErr("API reference unavailable — retrying on next visit");
+        else setMetaErr("The API reference is unavailable right now. It is tried again on your next visit.");
       })
-      .catch(() => setMetaErr("API reference unavailable — retrying on next visit"));
+      .catch(() => setMetaErr("The API reference is unavailable right now. It is tried again on your next visit."));
   }, []);
 
   const runEndpoint = async (e: MetaEndpoint) => {
     if (!e.preview) return;
     const url = hasEntityParam(e)
       ? graphPreviewUrl(e.preview, graphQueries[e.path] ?? { entity: DEFAULT_ENTITY, hops: DEFAULT_HOPS })
-      : e.preview;
+      : previewUrl(e);
     setRuns((r) => ({ ...r, [e.path]: { status: "loading" } }));
     try {
       const res = await fetch(url, { credentials: "include" });
@@ -116,11 +119,11 @@ export default function DevelopersPage() {
         setRuns((r) => ({ ...r, [e.path]: { status: "error", err: "Sign in to run a live example." } }));
         return;
       }
-      if (!res.ok) throw new Error(String(res.status)); // an error body is not a sample
       const data = await res.json();
+      if (!res.ok && !isNotReady(data)) throw new Error(String(res.status)); // an error body is not a sample
       setRuns((r) => ({ ...r, [e.path]: { status: "done", data } }));
     } catch {
-      setRuns((r) => ({ ...r, [e.path]: { status: "error", err: "request failed — the preview route may be warming up, or that entity isn't in the graph yet" } }));
+      setRuns((r) => ({ ...r, [e.path]: { status: "error", err: "The request failed. The preview may still be warming up, or that entity isn't in the graph yet." } }));
     }
   };
 
@@ -132,185 +135,213 @@ export default function DevelopersPage() {
   };
 
   return (
-    <div className="vt-dev-page">
-      <header className="vt-dev-hero">
+    <div className="vt-dev-page vt-h-acct">
+      <header className="vt-h-acct-head">
         <h1>The physical-economy archive, as an API</h1>
         <p>
           VolTradeAI records aircraft, vessel, and train positions, port dwell,
-          SEC filings, fire detections, and satellite readings — continuously,
+          SEC filings, fire detections, and satellite readings, continuously,
           from day one. The archive nobody can back-buy is opening as a data
           API. <strong>Your account makes its own keys.</strong>
         </p>
-        <p className="vt-dev-positioning">
+        <p>
           We are not a basemap competitor: the atlas layers rest on the same
           open geospatial foundation as any Earth viewer, and we name every
           source. What a static atlas can&apos;t offer is what this API is
-          for — live movement, entity fusion, market-validated signals, and
+          for: live movement, entity fusion, tested signals, and
           programmatic access to all of it. Live vs. coming is stated per
           endpoint below; no claim is made to proprietary imagery.
         </p>
       </header>
 
-      <section className="vt-dev-section">
-        <h2>Endpoint explorer <span className="vt-dev-badge">v1 · preview</span></h2>
-        {metaErr && <p className="vt-dev-caption">{metaErr}</p>}
-        {!meta && !metaErr && <p className="vt-dev-caption">loading the live reference from /api/v1/meta…</p>}
+      <section className="vt-h-acct-sec">
+        <header><h2>Endpoint explorer</h2><span>Version 1, preview</span></header>
+        {metaErr && <Notice tone="bad">{metaErr}</Notice>}
+        {!meta && !metaErr && <Notice>Loading the live reference from /api/v1/meta…</Notice>}
         {meta && (
           <>
-            <p className="vt-dev-caption">{meta.auth}</p>
-            <p className="vt-dev-caption">
-              Machine-readable specs — both render straight off this same live
-              reference, never a hand-maintained copy:{" "}
-              <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer" style={SPEC_LINK_STYLE}>OpenAPI 3.0</a>{" "}
-              (Postman/Insomnia import, client codegen, Swagger UI) ·{" "}
-              <a href="/api/v1/agent-tools" target="_blank" rel="noreferrer" style={SPEC_LINK_STYLE}>Agent tool spec</a>{" "}
-              (Anthropic tool use / OpenAI functions / MCP).
-            </p>
-            <div className="vt-dev-endpoints">
+            <div className="vt-h-acct-text">
+              <p>
+                Send your key in the x-api-key header. This reference is open to
+                everyone, and the data calls need a key.{meta.notes ? ` ${meta.notes.browsers}` : null}
+              </p>
+              <p>
+                Two machine-readable specs are generated from this same live
+                reference, never from a hand-maintained copy:{" "}
+                <a href="/api/v1/openapi.json" target="_blank" rel="noreferrer">OpenAPI 3.0</a>{" "}
+                (Postman/Insomnia import, client codegen, Swagger UI) and the{" "}
+                <a href="/api/v1/agent-tools" target="_blank" rel="noreferrer">agent tool spec</a>{" "}
+                in Anthropic&apos;s format (also{" "}
+                <a href="/api/v1/agent-tools?format=openai" target="_blank" rel="noreferrer">for OpenAI</a> and{" "}
+                <a href="/api/v1/agent-tools?format=mcp" target="_blank" rel="noreferrer">for MCP</a>).
+              </p>
+            </div>
+            <Group title="What an answer looks like">
+              <p className="vt-h-body">
+                Every keyed address answers in the same wrapper, and what you asked for is inside data.
+                The live examples below show that inside part, from the copies this site uses.
+                Those can carry a few extra fields, such as kind and source.
+              </p>
+              <pre className="vt-dev-code" style={{ margin: "10px 0" }}>{sampleText(WRAPPER_SAMPLE)}</pre>
+            </Group>
+            <div className="vt-h-acct-endpoints">
               {[...meta.endpoints].sort((a, b) => Number(mayPassOn(b.path, meta.license_marks)) - Number(mayPassOn(a.path, meta.license_marks))).map((e) => {
                 const run = runs[e.path] || { status: "idle" as const };
                 const queryable = hasEntityParam(e);
                 const query = graphQueries[e.path] ?? { entity: "", hops: DEFAULT_HOPS };
                 const curl = curlFor(e, queryable ? { entity: query.entity || DEFAULT_ENTITY, hops: query.hops } : undefined);
                 return (
-                  <div className="vt-dev-endpoint" key={e.path}>
-                    <div className="vt-dev-endpoint-head">
-                      <span className="vt-dev-method">GET</span>
-                      <code>{e.path}</code>
-                      {markOf(e.path, meta.license_marks) && (
-                        <span className={`vt-dev-badge${mayPassOn(e.path, meta.license_marks) ? "" : " vt-dev-badge-soon"}`}>
-                          {mayPassOn(e.path, meta.license_marks) ? "you may pass it on" : "for your own use"}
-                        </span>
-                      )}
-                    </div>
-                    <p className="vt-dev-caption">{e.desc}</p>
-                    {e.params !== "-" && <p className="vt-dev-caption">params: <code>{e.params}</code></p>}
-                    <div className="vt-dev-code-row">
-                      <pre className="vt-dev-code vt-dev-code-inline">{curl}</pre>
-                      <button type="button" className="vt-dev-copy-btn" onClick={() => copy(curl, e.path)}>
-                        {copied === e.path ? "Copied" : "Copy"}
-                      </button>
+                  <article className="vt-h-acct-endpoint" key={e.path}>
+                    <h3><span>GET</span><code>{e.path}</code></h3>
+                    {markOf(e.path, meta.license_marks) && (
+                      <p className="vt-h-note">{mayPassOn(e.path, meta.license_marks) ? "You may pass this data on, with its credit line." : "For your own use, not to pass on."}</p>
+                    )}
+                    <p>{endpointLine(e.path, e.desc)}</p>
+                    {hasFullNotes(e.path, e.desc) && <Explain label="Full technical notes"><p>{stripPictographs(e.desc)}</p></Explain>}
+                    {e.params !== "-" && <p className="vt-h-note">Parameters: <code>{e.params}</code></p>}
+                    <div className="vt-h-acct-code">
+                      <pre className="vt-dev-code">{curl}</pre>
+                      <Button onClick={() => copy(curl, e.path)}>{copied === e.path ? "Copied" : "Copy"}</Button>
                     </div>
                     {e.preview ? (
-                      <div className="vt-dev-try">
+                      <div className="vt-h-acct-run">
                         {queryable && (
                           <div className="vt-dev-query-row">
-                            <input
-                              type="text"
-                              className="vt-dev-query-input"
-                              placeholder={`entity — ticker, MMSI, CIK, or facility id (try ${DEFAULT_ENTITY})`}
-                              aria-label="Entity to query"
-                              value={query.entity}
-                              onChange={(ev) => setGraphQueries((qs) => ({ ...qs, [e.path]: { entity: ev.target.value, hops: query.hops } }))}
-                            />
-                            <select
-                              className="vt-dev-query-hops"
-                              aria-label="Hops"
-                              value={query.hops}
-                              onChange={(ev) => setGraphQueries((qs) => ({ ...qs, [e.path]: { entity: query.entity, hops: ev.target.value } }))}
-                            >
-                              {["0", "1", "2", "3"].map((h) => <option key={h} value={h}>{h} hop{h === "1" ? "" : "s"}</option>)}
-                            </select>
+                            <label className="vt-h-field">
+                              Entity: ticker, MMSI, CIK, or facility id
+                              <input
+                                type="text"
+                                className="vt-h-input"
+                                placeholder={`Try ${DEFAULT_ENTITY}`}
+                                aria-label="Entity to query"
+                                value={query.entity}
+                                onChange={(ev) => setGraphQueries((qs) => ({ ...qs, [e.path]: { entity: ev.target.value, hops: query.hops } }))}
+                              />
+                            </label>
+                            <label className="vt-h-field">
+                              Hops
+                              <select
+                                className="vt-h-input"
+                                aria-label="Hops"
+                                value={query.hops}
+                                onChange={(ev) => setGraphQueries((qs) => ({ ...qs, [e.path]: { entity: query.entity, hops: ev.target.value } }))}
+                              >
+                                {["0", "1", "2", "3"].map((h) => <option key={h} value={h}>{h} hop{h === "1" ? "" : "s"}</option>)}
+                              </select>
+                            </label>
                           </div>
                         )}
-                        <button
-                          type="button"
-                          className="vt-dev-try-btn"
-                          disabled={run.status === "loading"}
-                          onClick={() => runEndpoint(e)}
-                        >
-                          {run.status === "loading" ? "Running…" : run.status === "idle" ? "Run live example" : "Run again"}
-                        </button>
-                        {run.status === "done" && (
-                          <>
-                            <span className="vt-dev-freshness">{freshnessLabel(run.data?.generated_at ?? run.data?.built_at)}</span>
-                            <pre className="vt-dev-code vt-dev-sample">{JSON.stringify(run.data, null, 2).slice(0, 900)}</pre>
-                          </>
-                        )}
-                        {run.status === "error" && <p className="vt-dev-wl-err">{run.err}</p>}
+                        <div>
+                          <Button disabled={run.status === "loading"} onClick={() => runEndpoint(e)}>
+                            {run.status === "loading" ? "Running…" : run.status === "idle" ? "Run live example" : "Run again"}
+                          </Button>
+                          {run.status === "done" && !isNotReady(run.data) && <span>The part inside data, {freshnessLabel(run.data?.generated_at ?? run.data?.built_at ?? run.data?.time)}</span>}
+                        </div>
+                        {run.status === "done" && (isNotReady(run.data)
+                          ? <Notice>Not ready yet. The server is still collecting this one. Try again in a minute.</Notice>
+                          : <pre className="vt-dev-code vt-h-acct-sample">{sampleText(run.data)}</pre>)}
+                        {run.status === "error" && <Notice tone="bad">{run.err}</Notice>}
                       </div>
                     ) : (
-                      <p className="vt-dev-caption">
-                        No static preview — this endpoint needs a real id from a live feed (e.g. an ICAO24 hex from
+                      <p className="vt-h-note">
+                        No static preview: this endpoint needs a real id from a live feed (e.g. an ICAO24 hex from
                         the Live Map&apos;s aircraft layer). The curl above shows the exact shape to call.
                       </p>
                     )}
-                  </div>
+                  </article>
                 );
               })}
             </div>
-            <h3>Coming (honestly gated)</h3>
-            <ul className="vt-dev-list">
-              {meta.coming_gated.map((g) => <li key={g}>{g}</li>)}
-            </ul>
-            <h3>License marks travel with every response</h3>
-            <div className="vt-dev-table-wrap">
-              <table className="vt-dev-table">
-                <thead><tr><th>Data family</th><th>License</th><th>Redistribution</th></tr></thead>
-                <tbody>
-                  {Object.entries(meta.license_marks).map(([k, v]) => (
-                    <tr key={k}>
-                      <td><code>{k}</code></td>
-                      <td>{v.license}</td>
-                      <td>{v.resell === "ok" ? "permitted with attribution" : v.resell === "share-alike" ? "ODbL share-alike terms" : "conditional — ask us"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p className="vt-dev-caption">{meta.disclaimer}</p>
+            {meta.status_codes && (
+              <Group title="When a call fails">
+                <p className="vt-h-body">The answer carries one of these codes and a short reason:</p>
+                <pre className="vt-dev-code" style={{ margin: "10px 0" }}>{sampleText(ERROR_SAMPLE)}</pre>
+                <div className="vt-h-scroll">
+                  <table className="vt-h-table vt-h-acct-table vt-h-acct-licenses" style={{ minWidth: 0 }}>
+                    <thead><tr><th>Code</th><th>What it means</th></tr></thead>
+                    <tbody>
+                      {meta.status_codes.map((s) => <tr key={s.code}><td><code>{s.code}</code></td><td>{s.meaning}</td></tr>)}
+                    </tbody>
+                  </table>
+                </div>
+                {meta.notes && <p className="vt-h-note">{meta.notes.limits}</p>}
+              </Group>
+            )}
+            <Group title="Coming, not live yet">
+              <ul className="vt-h-list">
+                {meta.coming_gated.map((g) => <li key={g}>{comingLine(g)}</li>)}
+              </ul>
+            </Group>
+            <Group title="License marks travel with every response">
+              <div className="vt-h-scroll">
+                <table className="vt-h-table vt-h-acct-table vt-h-acct-licenses vt-h-stack">
+                  <thead><tr><th>Data family</th><th>License</th><th>Redistribution</th></tr></thead>
+                  <tbody>
+                    {Object.entries(meta.license_marks).map(([k, v]) => (
+                      <tr key={k}>
+                        <td><code>{k}</code></td>
+                        <td data-l="License" data-wide="">{v.license}</td>
+                        <td data-l="Redistribution" data-wide="">{v.resell === "ok" ? "Permitted with attribution" : v.resell === "share-alike" ? "ODbL share-alike terms" : "Conditional, ask us"}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+              <p className="vt-h-legal">{meta.disclaimer}</p>
+            </Group>
           </>
         )}
       </section>
 
-      <section className="vt-dev-section">
-        <h2>Pricing <span className="vt-dev-badge vt-dev-badge-soon">preview — not for sale yet</span></h2>
-        <p className="vt-dev-caption">
-          Drafted for review. Nothing is purchasable today; no billing exists on
-          this site for API access. Limits below are read live from the API's
-          own configuration — not hardcoded copy — so this table can&apos;t drift
-          from what the API actually enforces.
-        </p>
-        <div className="vt-dev-tiers">
+      <section className="vt-h-acct-sec">
+        <header><h2>Pricing</h2><span data-tone="warn">Preview, not for sale yet</span></header>
+        <div className="vt-h-acct-text">
+          <p>
+            Only the free Developer level can be used today, and API access is not
+            sold on this site. The limits below are read live from the API&apos;s
+            own settings.
+          </p>
+        </div>
+        <div className="vt-h-acct-levels">
           {(["dev", "pro", "enterprise"] as const).map((tier) => {
             const lim = meta ? tierLimit(meta, tier) : null;
             return (
-              <div className={`vt-dev-tier${tier === "pro" ? " vt-dev-tier-hi" : ""}`} key={tier}>
-                <h3>{TIER_LABEL[tier]}</h3>
-                <p className="vt-dev-price">{TIER_PRICE[tier]}</p>
+              <Group title={TIER_LABEL[tier]} key={tier}>
+                <Row label="Price" value={TIER_PRICE[tier]} />
                 {lim ? (
-                  <ul>
-                    <li>{lim.perMinute.toLocaleString()} requests/min</li>
-                    <li>{lim.perDay.toLocaleString()} requests/day</li>
-                    <li>{tier === "enterprise" ? "Bulk archive access + custom analytics" : tier === "pro" ? "All stats endpoints + email support" : "Position tracks + archive stats"}</li>
-                    {tier === "dev" && <li>Attribution required</li>}
-                  </ul>
+                  <>
+                    <Row label="Requests a minute" value={lim.perMinute.toLocaleString()} />
+                    <Row label="Requests in a rolling 24 hours" value={lim.perDay.toLocaleString()} />
+                    <p className="vt-h-body">{tier === "enterprise" ? "Bulk archive access and custom analytics." : tier === "pro" ? "Every address on this page, higher limits and email support." : "Every address on this page. Attribution required."}</p>
+                  </>
                 ) : (
-                  // meta absent OR this tier missing from the live document —
+                  // meta absent OR this tier missing from the live document:
                   // honest gap, never invented numbers (the copy above promises
                   // these are read live from the API's own configuration).
-                  <p className="vt-dev-caption">{meta ? "limits unavailable for this tier" : "loading live limits…"}</p>
+                  <Notice>{meta ? "Limits unavailable for this tier." : metaErr ? "Limits unavailable right now." : "Loading live limits…"}</Notice>
                 )}
-              </div>
+              </Group>
             );
           })}
         </div>
       </section>
 
-      <section className="vt-dev-section" id="keys">
-        <h2>Get a key</h2>
-        <ol className="vt-dev-list">
-          <li><Link href="/login?new=1&next=/profile">Create an account</Link>, or <Link href="/login?next=/profile">log in</Link>.</li>
-          <li>On <Link href="/profile">your profile</Link>, make a key and copy it. It&rsquo;s shown once.</li>
-          <li>Send it with each request as the <code>x-api-key</code> header.</li>
-        </ol>
-        <p className="vt-dev-caption">
-          Questions, or need more than these limits? Write to <a href="mailto:hello@voltradeai.com" style={SPEC_LINK_STYLE}>hello@voltradeai.com</a>.
-        </p>
+      <section className="vt-h-acct-sec" id="keys">
+        <header><h2>Get a key</h2></header>
+        <div className="vt-h-acct-text">
+          <ol>
+            <li><Link href="/login?new=1&next=/profile">Create an account</Link>, or <Link href="/login?next=/profile">log in</Link>.</li>
+            <li>On <Link href="/profile">your profile</Link>, make a key and copy it. It&rsquo;s shown once.</li>
+            <li>Send it with each request as the <code>x-api-key</code> header.</li>
+          </ol>
+          <p>
+            Questions, or need more than these limits? Write to <a href="mailto:hello@voltradeai.com">hello@voltradeai.com</a>.
+          </p>
+        </div>
       </section>
 
-      <footer className="vt-dev-footer">
-        <Link href="/app#/data">Explore the live map →</Link>
+      <footer className="vt-h-acct-foot">
+        <Link href="/app#/data">Explore the live map</Link>
       </footer>
     </div>
   );

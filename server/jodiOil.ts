@@ -31,7 +31,7 @@ export const JODI_PRODUCT = "TOTCRUDE" as const;
 
 export const JODI_GATE_NOTE =
   "GATE 1 (data) PASSED — JODI's closing-stock levels reconcile against EIA " +
-  "within 1.2% (scripts/jodi_eia_reconcile.py). GATE 2 (signal) KILLED " +
+  "within 1.2% on average over the whole record, though a single month can differ by 8% (scripts/jodi_eia_reconcile.py). GATE 2 (signal) KILLED " +
   "2026-08-06 — a pre-registered non-OECD stock-build composite found no " +
   "significant forward-return signal in BNO/USO. Shown here as RAW, " +
   "self-reported closing-stock levels only — no predictive claim.";
@@ -104,6 +104,13 @@ interface JodiPrimaryStocksFile {
   series: Record<string, JodiSeries>;
 }
 
+/** JODI writes a total of 0 when the parts it adds up are blank: Mexico and
+ *  Greece in their newest month, and every month of countries that never give
+ *  a total (India, Kuwait, Brazil). Such a 0 means "not in", so it is no
+ *  reading. A 0 that carries JODI's best mark (1, comparable) is real: Iceland,
+ *  Luxembourg and Slovenia hold no crude. (Live on 2026-12-28: "Mexico 0, -100%".) */
+const isReported = ([, level, code]: JodiPoint): boolean => level !== 0 || code === "1";
+
 /** Builds the TOTCRUDE closing-stock-level view: latest reported point per
  *  country, sorted by level descending. Never zero-fills a gap — a country
  *  with no TOTCRUDE series at all is simply absent from `rows`, matching
@@ -115,8 +122,8 @@ export function jodiOilStocksView(
   for (const [key, s] of Object.entries(doc.series)) {
     const [area, product] = key.split("|");
     if (product !== JODI_PRODUCT) continue;
-    const pts = s.points;
-    if (!pts || !pts.length) continue;
+    const pts = (s.points ?? []).filter(isReported);
+    if (!pts.length) continue;
     const last = pts[pts.length - 1];
     const prior = pts.length > 1 ? pts[pts.length - 2] : null;
     const level = last[1];

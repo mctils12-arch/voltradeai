@@ -26,5 +26,7 @@ test("the old Trade tabs land on one panel each; the analyze view never zooms th
   assert.deepEqual(panelForTab("analyze", "options"), { panel: null, zoom: false });
   assert.deepEqual(panelForTab("analyze", "smart-money"), { panel: "smart", zoom: false });
   assert.deepEqual(panelForTab("analyze", "structure"), { panel: "structure", zoom: false });
+  assert.deepEqual(panelForTab("analyze", "fundamentals"), { panel: "stock", zoom: false });
+  assert.deepEqual(panelForTab("analyze", "earnings"), { panel: "stock", zoom: false });
   assert.deepEqual(panelForTab("analyze", "etf-builder"), { panel: "etf", zoom: true });
 });

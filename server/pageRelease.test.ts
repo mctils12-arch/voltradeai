@@ -56,12 +56,14 @@ async function site(own: ReturnType<typeof dist>, gate?: express.RequestHandler)
 test("a new page is shown without a restart: changed files new, the others as they were, old scripts still there for open tabs", async () => {
   const own = dist("1.0.1", { "assets/app-aaa.js": "one", "tiles/roads.pmtiles": "ROADS-0123456789", "tiles/places.pmtiles": "PLACES", "models/a.glb": "A", "old.png": "old" });
   const s = await site(own);
-  assert.equal(await s.text("/data"), "200 <!doctype html><title>1.0.1</title>");
+  assert.equal(await s.text("/app"), "200 <!doctype html><title>1.0.1</title>");
   const next = dist("1.0.2", { "assets/app-bbb.js": "two", "tiles/roads.pmtiles": "ROADS-0123456789", "tiles/places.pmtiles": "PLACES, NEW", "models/a.glb": "A" });
   s.build(next);
   assert.equal(await s.follower.check(), "switched");
   assert.equal(await s.text("/"), "200 <!doctype html><title>1.0.2</title>");
-  assert.equal(await s.text("/data/deep/link"), "200 <!doctype html><title>1.0.2</title>");
+  assert.equal(await s.text("/app/deep/link"), "200 <!doctype html><title>1.0.2</title>");
+  assert.match(await s.text("/pricing"), /^200 .*<title>Pricing \| /, "each address keeps its own title on the new page");
+  assert.match(await s.text("/data/deep/link"), /^404 .*<title>Page not found/, "an address that does not exist still says so");
   assert.equal(await s.text("/assets/app-bbb.js"), "200 two");
   assert.equal(await s.text("/assets/app-aaa.js"), "200 one", "a tab still open on the old page finds its script");
   assert.equal(await s.text("/tiles/places.pmtiles"), "200 PLACES, NEW");

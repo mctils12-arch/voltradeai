@@ -47,22 +47,56 @@ export function parseApiKeys(env: NodeJS.ProcessEnv = process.env): Map<string, 
   return out;
 }
 
-/** Sliding-window limiter (minute + day windows per key). Pure/testable:
- *  caller supplies now. */
+const MINUTE_MS = 60_000;
+const DAY_MS = 86_400_000;
+
+export interface RateGate {
+  ok: boolean;
+  /** what the two rolling windows still allow after this request */
+  remainingMinute: number;
+  remainingDay: number;
+  /** when refused: the window that refused, and the wait until a request fits again */
+  limitedBy?: "minute" | "day";
+  retryAfterSec?: number;
+}
+
+/** Sliding-window limiter (rolling minute + rolling 24 hours per key).
+ *  Pure/testable: caller supplies now. */
 export function makeRateLimiter() {
   const hits = new Map<string, number[]>();
   return {
-    allow(key: string, tier: ApiTier, now = Date.now()): { ok: boolean; retryAfterSec?: number } {
+    allow(key: string, tier: ApiTier, now = Date.now()): RateGate {
       const lim = TIER_LIMITS[tier];
-      const arr = (hits.get(key) || []).filter((t) => now - t < 86_400_000);
-      const lastMin = arr.filter((t) => now - t < 60_000);
-      if (lastMin.length >= lim.perMinute) return { ok: false, retryAfterSec: 60 };
-      if (arr.length >= lim.perDay) return { ok: false, retryAfterSec: 3600 };
+      const arr = (hits.get(key) || []).filter((t) => now - t < DAY_MS);
+      const lastMin = arr.filter((t) => now - t < MINUTE_MS);
+      const remainingMinute = Math.max(0, lim.perMinute - lastMin.length);
+      const remainingDay = Math.max(0, lim.perDay - arr.length);
+      if (!remainingMinute || !remainingDay) {
+        // the oldest request in a full window is the one that makes room when it leaves
+        const waitMin = remainingMinute ? 0 : lastMin[0] + MINUTE_MS - now;
+        const waitDay = remainingDay ? 0 : arr[0] + DAY_MS - now;
+        return {
+          ok: false, remainingMinute, remainingDay, limitedBy: waitDay > waitMin ? "day" : "minute",
+          retryAfterSec: Math.max(1, Math.ceil(Math.max(waitMin, waitDay) / 1000)),
+        };
+      }
       arr.push(now);
       hits.set(key, arr);
-      return { ok: true };
+      return { ok: true, remainingMinute: remainingMinute - 1, remainingDay: remainingDay - 1 };
     },
     size() { return hits.size; },
+  };
+}
+
+/** What every keyed answer says about the key's limits. */
+export function rateLimitHeaders(gate: RateGate, tier: ApiTier): Record<string, string> {
+  const lim = TIER_LIMITS[tier];
+  return {
+    "X-RateLimit-Limit": String(lim.perMinute),
+    "X-RateLimit-Remaining": String(gate.remainingMinute),
+    "X-RateLimit-Limit-Day": String(lim.perDay),
+    "X-RateLimit-Remaining-Day": String(gate.remainingDay),
+    ...(gate.retryAfterSec === undefined ? {} : { "Retry-After": String(gate.retryAfterSec) }),
   };
 }
 
@@ -341,7 +375,7 @@ export const LICENSE_MARKS: Record<string, { license: string; attribution: strin
   },
   "data/un-comtrade": {
     license: "UN Comtrade (UN Statistics Division) bilateral goods-trade database, keyless preview tier — the archive's own recorded terms (scripts/un_comtrade_ingest.py, datacore/un_comtrade/bilateral_trade.json) are 'free with citation; bulk redistribution of the raw database needs UN Comtrade permission' — CONDITIONAL like the issuer-authored Form 4/13F/earnings-language/DTCC streams and the informational-use-terms OCC/Cboe/FINRA streams above, NOT freely resellable like the government-work-product or CC0/CC-BY streams (eu-macro/attention/CFTC-COT/USAspending/FRED/crop-conditions/bank-failures/NRC/jodi/methane-plumes).",
-    attribution: "UN Comtrade Database, https://comtradeapi.un.org",
+    attribution: "UN Comtrade Database, https://comtrade.un.org",
     resell: "conditional",
   },
   "data/short-interest": {
@@ -361,6 +395,23 @@ export const LICENSE_MARKS: Record<string, { license: string; attribution: strin
   },
 };
 
+/** What each status means, for the developers page and the OpenAPI file. Every one of them carries `{ error }`. */
+export const STATUS_CODES: ReadonlyArray<{ code: number; meaning: string }> = [
+  { code: 400, meaning: "A value in the address can't be read, such as a date that does not exist or a word where a number belongs. The error names it." },
+  { code: 401, meaning: "The key is missing, wrong or revoked." },
+  { code: 403, meaning: "Your internet address (IP) is paused for 15 minutes. This happens by itself after many requests within a few seconds. Space your requests out." },
+  { code: 404, meaning: "There is no such address, or nothing on file under the name you asked for." },
+  { code: 405, meaning: "The address exists but only answers GET." },
+  { code: 429, meaning: "The key's limit is used up. The Retry-After header says how many seconds to wait." },
+  { code: 503, meaning: "This source is not ready yet, usually in the first minutes after a restart. Try again after the Retry-After time." },
+];
+
+/** What a caller needs to know that no single address says. */
+export const API_NOTES = {
+  limits: "Limits are per key, over a rolling minute and a rolling 24 hours. Every answer to a valid key carries X-RateLimit-Limit and X-RateLimit-Remaining for the minute, and X-RateLimit-Limit-Day and X-RateLimit-Remaining-Day for the 24 hours.",
+  browsers: "Call it from a server or a script. A web page on another site can't read the answers, because they carry no cross-site (CORS) permission.",
+} as const;
+
 /** Self-documenting endpoint reference — /developers renders this; gated
  *  items are listed as coming so the docs stay honest about what exists. */
 export function apiMeta() {
@@ -368,14 +419,14 @@ export function apiMeta() {
     version: "v1",
     auth: "x-api-key header (or ?api_key=). An account makes its own keys on its profile page.",
     endpoints: [
-      { path: "/api/v1/tracks/:kind/:id", params: "kind=aircraft|vessels|trains; id=icao24|MMSI|train id; ?hours<=168", desc: "Recent position track from our own archive (recording since 2026-07-03)." },
+      { path: "/api/v1/tracks/:kind/:id", params: "kind=aircraft|vessels|trains; id=icao24|MMSI|train id; ?hours<=48 (default 24)", example: "/api/v1/tracks/aircraft/a1b2c3?hours=24", desc: "Recent position track from our own archive (recording since 2026-07-03). Each point is t (unix seconds, UTC), la and lo (latitude and longitude in degrees) and, for aircraft, al (altitude in metres; left out on the ground or when it was not sent). Positions are read from midnight UTC of the day before, so between 24 and 48 hours can be reached: `window` gives the stretch this answer covers. At most the newest 500 positions; `truncated` is true when older ones may be missing. For a vessel, positions from another transmitter using the same MMSI are listed apart in `other_transmitters`, and `sanity` says what was left out." },
       { path: "/api/v1/stats/portdwell", params: "-", desc: "Per-port dwell statistics (completed calls, in-port-now, medians, 3x-median anomaly flags) over the 9 imagery-verified port geofences.", preview: "/api/data/portdwell" },
       { path: "/api/v1/stats/shadow", params: "-", desc: "Dark-ship RAW statistics: AIS gap events, identity candidates, STS-zone loitering — counts with honest coverage caveats.", preview: "/api/data/shadowstats" },
       { path: "/api/v1/stats/archive", params: "-", desc: "Archive growth metadata (streams, samples, days recorded).", preview: "/api/data/archive/stats" },
-      { path: "/api/v1/replay/window", params: "?layers=aircraft,vessels,trains,fires,alerts,gauges,gnss,tfr,grid,chokepoints (required) · ?bbox=w,s,e,n (required) · ?from=&to= (unix seconds, at most 30 days; omit both for the last 24 h) · ?zoom=0..22 · ?step=60|300|900|3600", desc: "Replay window manifest: for one time window and one view, each layer's existing read (a URL already set to the window and view), the time range our archive actually holds inside the window, and its gaps ('missing' = nothing recorded, 'expired' = past the layer's replay retention), with how many hours/days sit on the server and how many only in cold storage. From archive file listings and the offload ledger only, no file read: a held hour means a file exists for that hour anywhere in the world, not that something passed through the view. Metadata, not data: RAW, no predictive claim.", preview: "/api/data/replay/window?layers=aircraft,vessels&bbox=-180,-90,180,90" },
+      { path: "/api/v1/replay/window", params: "?layers=aircraft,vessels,trains,fires,alerts,gauges,gnss,tfr,grid,chokepoints (required) · ?bbox=w,s,e,n (required) · ?from=&to= (unix seconds, at most 30 days; omit both for the last 24 h) · ?zoom=0..22 · ?step=60|300|900|3600", desc: "Replay window manifest: for one time window and one view, each layer's existing read (a URL already set to the window and view), the time range our archive actually holds inside the window, and its gaps ('missing' = nothing recorded, 'expired' = past the layer's replay retention), with how many hours/days sit on the server and how many only in cold storage. From archive file listings and the offload ledger only, no file read: a held hour means a file exists for that hour anywhere in the world, not that something passed through the view. Metadata, not data: RAW, no predictive claim.", example: "/api/v1/replay/window?layers=aircraft,vessels&bbox=-180,-90,180,90", preview: "/api/data/replay/window?layers=aircraft,vessels&bbox=-180,-90,180,90" },
       { path: "/api/v1/disruptions", params: "?from=&to= (unix seconds or ISO, together, at most 31 days; omit both for the last 7 days)", desc: "RAW disruption detections over our own archives, each with the observed values, its baseline, the thresholds and the exclusions it passed: gnss_onset (a 2-degree cell whose share of aircraft broadcasting NIC 0 rose past 10% where the same hour was under 2% all week; stale feed hours excluded), strait_drop (a strait day at or under half its 28-day median crossings while receivers still see the strait; until 28 complete days exist the answer says how many are recorded), faa_program (a ground stop or ground delay program the FAA declared; start = our first capture, end only as published). Not a signal, not a verdict on cause.", preview: "/api/data/disruptions" },
       { path: "/api/v1/graph", params: "?entity=<ticker|MMSI|CIK|facility id>&hops<=3 (omit entity for counts-only)", desc: "Everything Graph v1 — Form 4 insiders, entity_map operator->ticker, and AIS port-call edges, joined into one node/edge graph. RAW (asserts filed relationships with provenance; no predictive claim).", preview: "/api/data/graph" },
-      { path: "/api/v1/stats/plant-operations", params: "-", desc: "Per-facility power-plant utilization ground truth (sum grossLoad MW-days, sum operating hours) from EPA's own unit-level CEMS reporting, TX pilot scope, quarterly cadence. RAW, no predictive claim — public-domain US federal data, resell ok.", preview: "/api/data/plant-operations" },
+      { path: "/api/v1/stats/plant-operations", params: "-", desc: "Per-facility power-plant utilization ground truth (sum grossLoad MWh, sum operating hours) from EPA's own unit-level CEMS reporting, TX pilot scope, quarterly cadence. RAW, no predictive claim — public-domain US federal data, resell ok.", preview: "/api/data/plant-operations" },
       { path: "/api/v1/stats/secftd", params: "-", desc: "SEC CNS fails-to-deliver leaderboard: newest settlement date's top fail balances (>=100k share floor, stated). A level, not a daily flow, published on a 2.5-4.5 week SEC lag. RAW, no predictive claim — public-domain US federal data, resell ok.", preview: "/api/data/ftd" },
       { path: "/api/v1/stats/midas", params: "-", desc: "SEC MIDAS individual-security market-structure metrics: cross-sectional lit/hidden/odd-lot/cancel data per (date, ticker), quarterly files with a multi-quarter publish lag. Rank scale differs by kind (Stock deciles 1-10, ETF quartiles 1-4, never comparable). RAW, no predictive claim — public-domain US federal data, resell ok. A candidate HFT-colonization filter; gate-2 signal testing not yet attempted (see research/open_questions.md).", preview: "/api/data/microstructure" },
       { path: "/api/v1/stats/occ-volume", params: "-", desc: "OCC daily cleared options volume, top underlyings by customer/market-maker put-call split (qty counts each clearing side; totals halved). GATE 1 (DATA) PASSED 2026-08-03 (0 diff vs. OCC's own published June-2026 monthly total across 21 trading days). GATE 2 (SIGNAL) on the customer call/put-skew hypothesis was KILLED 2026-08-03/08-05 (the pre-registered direction reversed and a reversed-direction offshoot also failed disjoint out-of-sample replication) — not a validated trading signal. RAW display + archive only, no predictive claim. OCC informational-use terms, not government work product — conditional resell, see license_marks.", preview: "/api/data/occ-volume" },
@@ -384,7 +435,7 @@ export function apiMeta() {
       { path: "/api/v1/data/appstore-rankings", params: "-", desc: "Daily App Store chart rank + rating counts for a 16-app hand-verified consumer watchlist (US/GB/CA storefronts, top-free/top-grossing). RAW display, no predictive claim — GATE 2 (vs company-reported metrics) needs ~90 days of history, not attempted before ~2026-10-30 (research/open_questions.md NEW DATA ROOTS #3). Android excluded (ToS-blocked); rank:null means outside the top 100 that day, never fabricated. Conditional resell, see license_marks.", preview: "/api/data/appstore-rankings" },
       { path: "/api/v1/data/appstore-rankings-history", params: "?days<=90 (default 30), ?ticker=TICKER (optional)", desc: "Accumulated App Store rank/rating archive — the multi-day companion to /api/v1/data/appstore-rankings above, which mirrors only the latest poll cache. No ticker: the watchlist-wide daily trend (ranked_slots/total_slots is the day's own fetched-row ratio, never a hardcoded denominator). ?ticker=TICKER: that app's own rank+rating series read directly from the day-archive. Same GATE 1 PASS / GATE 2 NOT-ATTEMPTED status and the same conditional-resell posture as data/appstore-rankings (not a separate root, not a separate license).", preview: "/api/data/appstore-rankings/history" },
       { path: "/api/v1/data/github-activity", params: "-", desc: "Weekly merged-PR + commit + unique-actor counts for a 15-org hand-verified develop-in-public engineering watchlist (small-cap devtools through large-cap controls). RAW display, no predictive claim — GATE 2 (does public commit/PR velocity lead or confirm market-priced trends) has NOT been attempted; the module's own sober prior expects real structure for at most a third of the panel. mergedPRs excludes bot-app PRs; commits is unfiltered; uniqueActorsSample is bot-filtered but capped at a 100-item page (actorSampleCapped:true undercounts). Conditional resell, see license_marks.", preview: "/api/data/github-activity" },
-      { path: "/api/v1/data/github-activity-history", params: "?weeks<=90 (default 26), ?ticker=TICKER (optional)", desc: "Accumulated GitHub org activity archive — the multi-week companion to /api/v1/data/github-activity above, which mirrors only the latest poll cache. No ticker: the watchlist-wide per-week trend (orgs_reporting + summed merged-PR/commit totals, nulls excluded from sums not coerced to zero). ?ticker=TICKER: that org's own weekly series, read from a full archive scan (records for a given week can land in any day's file under this root's poll design, unlike the daily-file archivers). Same GATE 1 PASS / GATE 2 NOT-ATTEMPTED status and the same conditional-resell posture as data/github-activity (not a separate root, not a separate license).", preview: "/api/data/github-activity/history" },
+      { path: "/api/v1/data/github-activity-history", params: "?weeks<=90 (default 26), ?ticker=TICKER (optional)", desc: "Accumulated GitHub org activity archive — the multi-week companion to /api/v1/data/github-activity above, which mirrors only the latest poll cache. No ticker: the watchlist-wide per-week trend (orgs_reporting + summed merged-PR/commit totals, a total is null when an org has no figure for that week). ?ticker=TICKER: that org's own weekly series, read from a full archive scan (records for a given week can land in any day's file under this root's poll design, unlike the daily-file archivers). Same GATE 1 PASS / GATE 2 NOT-ATTEMPTED status and the same conditional-resell posture as data/github-activity (not a separate root, not a separate license).", preview: "/api/data/github-activity/history" },
       { path: "/api/v1/data/crop-conditions", params: "-", desc: "Most-recent week's USDA NASS national weekly condition ratings (5 classes via short_desc) for corn + soybeans, Monday releases in season. GATE 1 (DATA) PASSED 2026-08-04 (0pp difference vs. USDA's own published Crop Progress bulletin) — condition-DELTA signals stay gate-2-locked (research/open_questions.md), this endpoint mirrors the validated raw levels only. Requires the server's NASS_API_KEY to be configured; returns 503 if not. Public-domain US federal data, freely resellable.", preview: "/api/data/crop-conditions" },
       { path: "/api/v1/data/crop-conditions-history", params: "?weeks<=104 (default 52), ?commodity=CORN|SOYBEANS (optional)", desc: "Accumulated USDA NASS crop-condition archive — the multi-week companion to /api/v1/data/crop-conditions above, which mirrors only the latest poll cache. No commodity: both CORN and SOYBEANS pivoted to {class: pct} per week, the shape a condition-DELTA gate-2 test (week-over-week change vs forward grain futures returns) needs directly. ?commodity=CORN|SOYBEANS: that commodity's own raw weekly rows (all 5 classes), read from a full archive scan (a given week's row can land in any day's file, since the underlying QuickStats call requests the whole season on every poll). Same GATE 1 PASS / GATE 2 NOT-ATTEMPTED status and the same public-domain-resell posture as data/crop-conditions (not a separate root, not a separate license); also requires NASS_API_KEY, returns 503 if not configured.", preview: "/api/data/crop-conditions/history" },
       { path: "/api/v1/stats/vix-term-structure", params: "-", desc: "Cboe VIX1D/VIX9D/VIX/VIX3M/VIX6M/VVIX daily close term structure plus two derived ratios (vix/vix3m contango-vs-backwardation, vix9d/vix front-end stress), latest day + a 30-day recent window. GATE 1 (DATA) PASSED 2026-08-07 (exact match vs. FRED's independent VIXCLS series for 3/3 spot-checked dates) — RAW/regime-feature framing only, no predictive claim; gate-2 signal testing not attempted. Cboe informational-use terms, not government work product — conditional resell, see license_marks.", preview: "/api/data/vix-term-structure" },
@@ -397,7 +448,7 @@ export function apiMeta() {
       { path: "/api/v1/data/clinical-trials", params: "-", desc: "ClinicalTrials.gov industry-sponsored Phase 2/3 CHANGE events from the last 14 days, recorded by diffing our own daily registry snapshots (the registry itself serves only the current value): primary-completion-date shifts (shiftDays, + = delayed), status changes, new registrations, and window entries/exits, with NCT id, sponsor, phase, conditions and enrollment. ticker/cik are set only where the sponsor's exact normalized name matches an SEC filer in a pharma/biotech SIC sector (current-day snapshot join, identity only; ~22% of events) and are null otherwise. coarse=true marks month-only dates. RAW display — the date-delay-predicts-underperformance SIGNAL hypothesis is pre-registered and gate-2-locked (needs >= 52 weeks of accumulation; archive started 2026-10-19). US-government public domain, freely resellable with attribution.", preview: "/api/data/clinical-trials" },
       { path: "/api/v1/data/fda-events", params: "-", desc: "FDA binary-event calendar, two kinds in one list: t=approval (openFDA drugsfda approvals as published — backward-looking confirmation: application number, sponsor, brand, approval status date) and t=adcom (Federal Register FDA advisory-committee meeting NOTICES — forward-looking catalysts: committee, notice title carrying sponsor/BLA/drug, meeting date, publication date, evidence url). adcom dateConf is parsed or unparsed — an unparsed meeting date is null-safe text extraction that failed, never a guess. NO PDUFA target dates: FDA is legally barred from confirming pending applications (21 CFR 314.430), so absence of a date is not absence of a catalyst. RAW display — the biotech-options-IV-ramps-into-catalysts SIGNAL hypothesis has NOT been gate-2 tested. No ticker join (sponsor names are as filed). US-government public domain, freely resellable with attribution.", preview: "/api/data/fda-events" },
       { path: "/api/v1/data/treasury-auctions", params: "-", desc: "US Treasury auction RESULTS from the last 30 days (bills, notes, bonds, TIPS, FRNs, CMBs) from TreasuryDirect's own auction web service: CUSIP, auction/issue/maturity dates, type and term, reopening flag, bid-to-cover, high yield or discount rate, average/median rate, total and competitive accepted, and the primary-dealer / direct / indirect tendered-vs-accepted split. dealer_take (primary-dealer accepted / competitive accepted) is DERIVED from those published columns. Results only: no tail metric (needs when-issued quotes, which are paid data) and no forward auction calendar. RAW display — the dealer-take / bid-to-cover-predicts-rates SIGNAL hypothesis has NOT been gate-2 tested. US-government public domain, freely resellable with attribution.", preview: "/api/data/treasury-auctions" },
-      { path: "/api/v1/data/gnss-integrity-signal", params: "-", desc: "Per-altitude-band GNSS position-integrity degradation over the Baltic Bornholm corridor, from our own broadcast-origin ADS-B archive: one-tailed exact binomial test per band, candidate region's nic==0 (zero containment) rate vs. a control region's own observed rate as the null, at p<0.01. THE FIRST GATE 2 (SIGNAL)-PASSED root exposed on this API (datacore/signal_ladder.json, gnss_integrity_adsb, gate2_pass, re-confirmed and strengthened across two re-runs). GATE 1 is PARTIAL — DTU Space's Bornholm RF station independently corroborates the phenomenon/region, not this exact sample's specific dates. Not tradeable: this is gate 2 (statistical discrimination), not gate 3 (backtested entry/exit) — no position sizing or trading decision is made from it. Aircraft-archive-derived, ODbL share-alike lineage — see license_marks.", preview: "/api/data/gnss-integrity-signal" },
+      { path: "/api/v1/data/gnss-integrity-signal", params: "-", desc: "Per-altitude-band GNSS position-integrity degradation over the Baltic corridor (Gdańsk to Gotland), from our own broadcast-origin ADS-B archive: one-tailed exact binomial test per band, candidate region's nic==0 (zero containment) rate vs. a control region's own observed rate as the null, at p<0.01. THE FIRST GATE 2 (SIGNAL)-PASSED root exposed on this API (datacore/signal_ladder.json, gnss_integrity_adsb, gate2_pass, found in two runs in August 2026). GATE 1 is PARTIAL — DTU Space's Bornholm RF station independently corroborates the phenomenon/region, not this exact sample's specific dates. Not tradeable: this is gate 2 (statistical discrimination), not gate 3 (backtested entry/exit) — no position sizing or trading decision is made from it. Aircraft-archive-derived, ODbL share-alike lineage — see license_marks.", preview: "/api/data/gnss-integrity-signal" },
       { path: "/api/v1/data/dtcc-swaps", params: "-", desc: "DTCC SBSDR equity total-return-swap dissemination events on US-CUSIP/ISIN underliers only (volume-budget scope decision, 2026-08-22): file/source date, today's US-underlier row count, new rows archived, total archived, and the largest-notional events from the source file's most recent published day (dissemination id, action type, event/effective timestamps, notional amount + currency, underlier id/source/name; a notional at or above the source's dissemination cap is its floor with notional_capped true; the list ranks US-dollar notionals only and notional_mix counts what it leaves out; events archived before 2026-11-27 hold null for a capped notional, and cap_marks counts the vendor days whose capped events are on record by dissemination id, the days still to be read again, and the days that left the vendor before the mark was read). GATE 1 (DATA) PASSED 2026-08-22 (two independent checksum standards, ISO 6166 ISIN and CUSIP Global Services mod-10, both >=99.998% on the live file — scripts/dtcc_swaps_gate1.ts). RAW display only — the fresh-large-notional-clustering SIGNAL hypothesis stays gate-2-locked: its test is pre-registered (2026-11-25) and has not been run. top_rows is the current poll cycle's ranking, not a running archive-wide one. Not US-government work product — conditional resell, see license_marks.", preview: "/api/data/dtcc-swaps" },
       { path: "/api/v1/data/fleet-utilization", params: "?top<=200 (default 50)", desc: "Corporate/LLC fleet utilization: per-owner weekly flight counts and airborne hours, sessionized from our own aircraft position archive and joined against the FAA registry entity spine (owners with <2 airframes excluded). GATE 1 (join accuracy) PASSED 2026-07-05 (20/20 stratified hexes matched an independent adsbdb registration exactly) — GATE 2 (utilization x earnings surprise) NOT attempted, this is descriptive, not a trading signal. Owners are FAA REGISTRANTS, not necessarily beneficial owners (trustee/leasing shells hide the real operator); airborne hours are LOWER BOUNDS under adaptive archive sampling; weeks without archive coverage are absent, not zero. `coverage` carries the archive-wide coverage index per week and its breaks (one at 2026-11-16, a feed-chain change) — weeks either side of a break do not compare. Aircraft-archive-derived, ODbL share-alike lineage — see license_marks.", preview: "/api/data/fleet-utilization" },
       { path: "/api/v1/data/insider", params: "-", desc: "Most-recent SEC EDGAR Form 4 (insider transaction) filings: issuer, reporting owner (director/officer/10%-owner flags), and the full derivative/non-derivative transaction table (transaction code, shares, price, shares owned after) — RAW as-filed display, no predictive claim. GATE 1 (DATA) PASSED (server/edgarForm4.test.ts). The buy-clustering SIGNAL hypothesis this parser feeds was GATE 2 KILLED in both directions (research/open_questions.md; datacore/signal_ladder.json sec_form4_insider_clustering) — filings are submitted by the reporting insider/issuer, not government-authored, conditional resell, see license_marks.", preview: "/api/data/insider" },
@@ -411,10 +462,10 @@ export function apiMeta() {
       { path: "/api/v1/data/dts", params: "-", desc: "US Treasury Daily Statement, deposits and withdrawals of operating cash (Table II), newest business day: per transaction category (withheld income/employment taxes, corporate taxes, FUTA, Medicare, SNAP, etc.) the today / month-to-date / fiscal-year-to-date amount in $ millions as published, ~1-2 business-day lag. RAW display + archive only: the withheld-tax payroll-nowcast hypothesis is gate-locked and has NOT been gate-2 tested, so no predictive claim. US government work product, public domain, freely resellable.", preview: "/api/data/dts" },
       { path: "/api/v1/data/tff", params: "-", desc: "CFTC Traders in Financial Futures, futures-only: weekly positioning by trader category (dealer/intermediary, asset manager, leveraged money, other reportable — long/short/spread, plus non-reportable) for every reported financial-futures market (equity index, rates, FX class), Tuesday as-of/Friday-publish, newest week only. GATE 1 (DATA) PASSED (each row reconciles to CFTC's own accounting identities: trader categories + spreads sum to total reportable, reportable + non-reportable to open interest). GATE 2 KILLED 2026-08-03: the pre-registered 'leveraged-money extremes mean-revert' hypothesis was REJECTED across 7 ETF/futures pairs (the Bonferroni survivors, e.g. TLT, are the wrong sign for mean-reversion). RAW display + archive only, no predictive claim. US government work product, public domain, freely resellable.", preview: "/api/data/tff" },
       { path: "/api/v1/data/cot", params: "-", desc: "CFTC Commitments of Traders, disaggregated futures-only: weekly positioning by trader category (producer/merchant, swap, managed-money, other-reportable — long/short/spread) for every reported contract market, Tuesday as-of/Friday-publish. GATE 1 (DATA) PASSED 2026-07-05 (0 rejections across a 156-week backfill, 7 symbols). GATE 2 (managed-money positioning-extreme mean-reversion) has already run a first-pass screen: GLD/CORN/SPY/QQQ/TLT/SLV were KILLED; only USO shows a marginal effect (p=0.0355) that fails the multi-comparison Bonferroni bar and was explicitly NOT promoted to logic gate 3. RAW display + archive only, no predictive claim. US government work product, public domain, freely resellable.", preview: "/api/data/cot" },
-      { path: "/api/v1/data/cot-history", params: "?weeks<=90 (default 26); or ?code=<contract code> for one market's series; or ?q=<name/code substring> to search markets", desc: "Accumulated CFTC Commitments of Traders weekly archive — the multi-week companion to /api/v1/data/cot above, which mirrors only the newest poll. Default mode returns seed-wide total open interest + market count per archived week; ?code= returns one market's managed-money net-positioning series; ?q= searches markets by name/code against the newest archived week. Same filing shape, same GATE 1 PASS / GATE 2 first-pass-screen KILL status, and the same freely-resellable posture as data/cot (not a separate root, not a separate license).", preview: "/api/data/cot/history" },
-      { path: "/api/v1/data/contracts", params: "-", desc: "Most-recent USAspending.gov federal contract-award transactions (award types A-D, |Transaction Amount| >= $25,000; each row carries a precision-first ticker match — persistent UEI cache -> exact SEC company-name match -> award-detail FPDS parent, never fuzzy; unmatched rows return tkr:null and must be skipped, never guessed). GATE 1 (recipient->ticker matcher) PASSED 2026-07-24. GATE 2 (large award/market-cap ratio predicts better forward returns for small caps) was REJECTED 2026-08-15 (adequately powered at 5d, n=50 high_ratio/n=43 low_ratio, no positive separation at any horizon; the one nominally-interesting result was WRONG-SIGNED and fails the multi-comparison Bonferroni bar) — RAW as-seen display only, no predictive claim. action_date is the contract's signature date, not an event date; rt (as-seen date) is the only honest event date, and DoD/USACE awards publish roughly 90 days late. Public-domain US federal data, freely resellable.", preview: "/api/data/contracts" },
+      { path: "/api/v1/data/cot-history", params: "?weeks<=90 (default 26); ?code=<contract code> for one market's series over those weeks; or ?q=<name/code substring> to search markets", desc: "Accumulated CFTC Commitments of Traders weekly archive — the multi-week companion to /api/v1/data/cot above, which mirrors only the newest poll. Default mode returns seed-wide total open interest + market count per archived week; ?code= returns one market's managed-money net-positioning series; ?q= searches markets by name/code against the newest archived week. Same filing shape, same GATE 1 PASS / GATE 2 first-pass-screen KILL status, and the same freely-resellable posture as data/cot (not a separate root, not a separate license).", preview: "/api/data/cot/history" },
+      { path: "/api/v1/data/contracts", params: "-", desc: "Most-recent USAspending.gov federal contract-award transactions (award types A-D, |Transaction Amount| >= $25,000), the 500 largest by size: `total` is how many are held, `returned` how many are listed. Each row carries a precision-first ticker match — persistent UEI cache -> exact SEC company-name match -> award-detail FPDS parent, never fuzzy; unmatched rows return tkr:null and must be skipped, never guessed. GATE 1 (recipient->ticker matcher) PASSED 2026-07-24. GATE 2 (large award/market-cap ratio predicts better forward returns for small caps) was REJECTED 2026-08-15 (adequately powered at 5d, n=50 high_ratio/n=43 low_ratio, no positive separation at any horizon; the one nominally-interesting result was WRONG-SIGNED and fails the multi-comparison Bonferroni bar) — RAW as-seen display only, no predictive claim. action_date is the contract's signature date, not an event date; rt (as-seen date) is the only honest event date, and DoD/USACE awards publish roughly 90 days late. Public-domain US federal data, freely resellable.", preview: "/api/data/contracts" },
       { path: "/api/v1/data/short-volume", params: "-", desc: "FINRA Reg SHO daily consolidated (CNMS) short-sale volume: market-wide aggregate short ratio plus a top-ratio list of symbols clearing a stated total-volume floor. This is short-marked EXECUTION volume (a flow proxy), NOT short interest — the distinction matters and is stated on every response. GATE 1 (DATA) PASSED 2026-07-05. GATE 2 (short-ratio extremes predict reversals) FIRST-PASS RUN 2026-08-06 FAILED the pre-registered composite bar (ordering); a PRE-REGISTERED FOLLOW-UP RETEST 2026-08-15 against an unbiased population baseline also failed to clear significance (t=1.303 vs crit=2.131) — two consecutive fails on the same window, VERDICT FAIL/INCONCLUSIVE, not killed (same window twice, not a disjoint out-of-sample replication or sign reversal). RAW display only, no predictive claim. FINRA informational-use terms, not government work product — conditional resell, see license_marks.", preview: "/api/data/short-volume" },
-      { path: "/api/v1/data/short-volume-history", params: "?days<=90 (default 30), ?symbol=TICKER (optional)", desc: "Accumulated FINRA Reg SHO short-volume history — the multi-day companion to /api/v1/data/short-volume above, which mirrors only the latest poll cache. No symbol: the small market-wide agg_short_ratio trend log (accumulating since 2026-07-06). ?symbol=TICKER: that ticker's multi-year short/total-volume ratio series read directly from the deep day-archive. Same GATE 1 PASS / GATE 2 FAIL-INCONCLUSIVE status and the same conditional-resell posture as data/short-volume (not a separate root, not a separate license).", preview: "/api/data/short-volume/history" },
+      { path: "/api/v1/data/short-volume-history", params: "?days<=90 (default 30), ?symbol=TICKER (optional)", desc: "Accumulated FINRA Reg SHO short-volume history — the multi-day companion to /api/v1/data/short-volume above, which mirrors only the latest poll cache. No symbol: the small market-wide agg_short_ratio trend log (accumulating since 2026-07-06). ?symbol=TICKER: that ticker's daily short/total-volume ratio series, read directly from the day-archive, for at most the 90 newest trading days. Same GATE 1 PASS / GATE 2 FAIL-INCONCLUSIVE status and the same conditional-resell posture as data/short-volume (not a separate root, not a separate license).", preview: "/api/data/short-volume/history" },
       { path: "/api/v1/data/short-interest", params: "-", desc: "FINRA Query API consolidated short interest (semi-monthly per-symbol SETTLEMENT POSITIONS, days-to-cover precomputed by FINRA) + Reg SHO threshold list (daily, OTC side). Distinct from /api/v1/data/short-volume, which is daily short-marked EXECUTION flow — the two are never conflated in the response. RAW display only, no predictive claim, no GATE 2 test attempted yet. Leaderboards floor ADV/position/previous-position to keep near-zero-base percent-change artifacts out (stated in payload). FINRA informational-use terms, not government work product — conditional resell, see license_marks.", preview: "/api/data/short-interest" },
       { path: "/api/v1/data/ats-summary", params: "-", desc: "FINRA Query API ATS venue summaries: weekly + monthly per-symbol cross-firm ATS/OTC volume leaderboards (*_SMBL rows only — mixing in the *_SMBL_FIRM/*_FIRM rows in the same partition would double- or under-count volume, so those are excluded; tiers_covered states exactly which tiers fed each reading) plus monthly per-venue ATS block-trading ranks (FINRA-precomputed). A different FINRA Query API dataset from /api/v1/data/short-interest above (venue/execution composition, not settlement positions) — never conflated in the response. RAW display only, no predictive claim, no GATE 2 test attempted yet (settlement-stress composite hypothesis stays gate-locked, research/open_questions.md). FINRA informational-use terms, not government work product — conditional resell, see license_marks.", preview: "/api/data/ats-summary" },
       { path: "/api/v1/data/methane-plumes", params: "-", desc: "Global Energy Monitor Methane Emitters Tracker (GMET): dated satellite methane-plume detections (CarbonMapper/GHGSat-class providers, as catalogued by GEM), each joined to its nearest catalogued GEM oil/gas-extraction or coal-mine asset within a stated match radius (or null when nothing catalogued is that close). GATE 1 (plume detection itself) is calibrated upstream by GEM/CarbonMapper/GHGSat and effectively trivial to inherit. GATE 2(a) (the proximity join) and 2(b) (per-asset repeat-detection rate) are SHIPPED. GATE 2(c) (same-universe base rate) was RUN against real data: FAIL at all 3 horizons (5/20/60d) — but on only N=32 events across 8 resolvable tickers, one of which (an unrelated bankruptcy-recovery story) dominates 74-83% of the result, so this is a DATA-AVAILABILITY-LIMITED fail, not a clean kill. GATE 2(d) (matching operators' own disclosed emissions) is CURRENTLY UNSOURCED, not attempted. nearestAsset is a GEOMETRIC PROXIMITY FACT, not a confirmed or claimed emissions attribution — RAW display only, no predictive claim. GEM publishes both source datasets under CC BY 4.0, freely resellable with attribution.", preview: "/api/data/methane-plumes" },
@@ -434,6 +485,8 @@ export function apiMeta() {
     coming_gated: [
       "tank-fill readings (Sentinel-2 — ladder gate 2 not yet passed; experimental readings stay internal)",
     ],
+    status_codes: STATUS_CODES,
+    notes: API_NOTES,
     agent_tools: "/api/v1/agent-tools",
     openapi_spec: "/api/v1/openapi.json",
     limits: TIER_LIMITS,
@@ -461,8 +514,8 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
         type: "object",
         properties: {
           kind: { type: "string", enum: ["aircraft", "vessels", "trains"], description: "Asset class." },
-          id: { type: "string", description: "icao24 (aircraft), MMSI (vessel), or train id." },
-          hours: { type: "integer", minimum: 1, maximum: 168, default: 24, description: "Lookback window in hours (max 168)." },
+          id: { type: "string", description: "icao24 (aircraft, 6 hex characters), MMSI (vessel, 9 digits), or train id." },
+          hours: { type: "integer", minimum: 1, maximum: 48, default: 24, description: "Lookback window in hours (max 48). Positions are read from midnight UTC of the day before, so the answer's `window` can be shorter." },
         },
         required: ["kind", "id"],
       },
@@ -538,7 +591,7 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
     },
     {
       name: "voltrade_plant_operations_stats",
-      description: "Per-facility power-plant utilization ground truth (summed gross load MW-days, summed operating hours) from the U.S. EPA's own unit-level Continuous Emissions Monitoring (CEMS) reporting, TX pilot scope, quarterly cadence. Public-domain US federal data, freely resellable. RAW overlay — direct plant-utilization ground truth, not a trading signal.",
+      description: "Per-facility power-plant utilization ground truth (summed gross load MWh, summed operating hours) from the U.S. EPA's own unit-level Continuous Emissions Monitoring (CEMS) reporting, TX pilot scope, quarterly cadence. Public-domain US federal data, freely resellable. RAW overlay — direct plant-utilization ground truth, not a trading signal.",
       input_schema: { type: "object", properties: {}, required: [] },
       endpoint: "GET /api/v1/stats/plant-operations",
       returns_provenance: ["stats/plant-operations"],
@@ -618,7 +671,7 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
     },
     {
       name: "voltrade_github_activity_history",
-      description: "Accumulated GitHub org activity archive — the multi-week companion to voltrade_github_activity above, which returns only the latest poll cache. Same watchlist and RAW shape, same GATE 1 (DATA) PASSED / GATE 2 NOT-ATTEMPTED status, and the same conditional-resell posture as voltrade_github_activity — not a separate root or a separate license. No ticker param: the watchlist-wide per-week trend (orgs_reporting + summed merged-PR/commit totals, nulls excluded from sums not coerced to zero). ticker param: that org's own weekly series, read from a full archive scan (a given week's record can land in any day's file under this root's poll design).",
+      description: "Accumulated GitHub org activity archive — the multi-week companion to voltrade_github_activity above, which returns only the latest poll cache. Same watchlist and RAW shape, same GATE 1 (DATA) PASSED / GATE 2 NOT-ATTEMPTED status, and the same conditional-resell posture as voltrade_github_activity — not a separate root or a separate license. No ticker param: the watchlist-wide per-week trend (orgs_reporting + summed merged-PR/commit totals, a total is null when an org has no figure for that week). ticker param: that org's own weekly series, read from a full archive scan (a given week's record can land in any day's file under this root's poll design).",
       input_schema: {
         type: "object",
         properties: {
@@ -769,7 +822,7 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
     },
     {
       name: "voltrade_gnss_integrity_signal",
-      description: "Per-altitude-band GNSS position-integrity degradation over the Baltic Bornholm corridor, from our own broadcast-origin ADS-B archive: a one-tailed exact binomial test per altitude band, testing whether the candidate region's nic==0 (zero position-integrity containment) rate is elevated beyond chance versus a control region's own observed rate as the null, at p<0.01. THE FIRST GATE 2 (SIGNAL)-PASSED root on this API — re-confirmed and strengthened across two re-runs (datacore/signal_ladder.json, gnss_integrity_adsb, gate2_pass). GATE 1 is PARTIAL, not full: DTU Space's Bornholm RF station independently corroborates the phenomenon and region, not this exact sample's specific dates. NOT tradeable — this is gate 2 (statistical discrimination), not gate 3 (backtested entry/exit); no position sizing or trading decision is made from it. Aircraft-archive-derived, ODbL 1.0 share-alike (adsb.lol) lineage, same as the tracks/aircraft tool above.",
+      description: "Per-altitude-band GNSS position-integrity degradation over the Baltic corridor (Gdańsk to Gotland), from our own broadcast-origin ADS-B archive: a one-tailed exact binomial test per altitude band, testing whether the candidate region's nic==0 (zero position-integrity containment) rate is elevated beyond chance versus a control region's own observed rate as the null, at p<0.01. THE FIRST GATE 2 (SIGNAL)-PASSED root on this API — found in two runs in August 2026 (datacore/signal_ladder.json, gnss_integrity_adsb, gate2_pass). GATE 1 is PARTIAL, not full: DTU Space's Bornholm RF station independently corroborates the phenomenon and region, not this exact sample's specific dates. NOT tradeable — this is gate 2 (statistical discrimination), not gate 3 (backtested entry/exit); no position sizing or trading decision is made from it. Aircraft-archive-derived, ODbL 1.0 share-alike (adsb.lol) lineage, same as the tracks/aircraft tool above.",
       input_schema: { type: "object", properties: {}, required: [] },
       endpoint: "GET /api/v1/data/gnss-integrity-signal",
       returns_provenance: ["data/gnss-integrity-signal"],
@@ -860,18 +913,18 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
       input_schema: {
         type: "object",
         properties: {
-          weeks: { type: "integer", minimum: 1, maximum: 90, default: 26, description: "Lookback window in weeks (max 90). Ignored when code is set." },
+          weeks: { type: "integer", minimum: 1, maximum: 90, default: 26, description: "Lookback window in weeks (max 90). Applies to the market-wide trend and to a code's series; not used with q." },
           code: { type: "string", description: "Exact contract market code — returns that market's multi-week series instead of the market-wide trend." },
           q: { type: "string", description: "Substring match against market/commodity name or code — returns matches from the newest archived week only." },
         },
         required: [],
       },
-      endpoint: "GET /api/v1/data/cot-history?weeks={weeks}",
+      endpoint: "GET /api/v1/data/cot-history?weeks={weeks}&code={code}&q={q}",
       returns_provenance: ["data/cot"],
     },
     {
       name: "voltrade_usaspending_contracts",
-      description: "Most-recent USAspending.gov federal contract-award transactions (award types A-D, |Transaction Amount| >= $25,000), each with a precision-first ticker match (persistent UEI cache -> exact SEC company-name match -> award-detail FPDS parent; unmatched rows return tkr:null and must never be guessed). RAW as-seen display, no predictive claim. GATE 1 (recipient->ticker matcher) PASSED. NOT a trading signal — GATE 2 (large award/market-cap ratio predicts better small-cap forward returns) was REJECTED 2026-08-15 (no positive separation at any horizon across an adequately powered n=50/43 split; the one nominally-interesting result was wrong-signed and fails the multi-comparison Bonferroni bar). action_date is the contract's signature date, not an event date — rt (as-seen date) is the only honest event date, and DoD/USACE awards publish roughly 90 days late. US government work product, public domain, freely resellable — same posture as the CFTC COT/FRED/crop-conditions/bank-failures/NRC/attention tools above.",
+      description: "Most-recent USAspending.gov federal contract-award transactions (award types A-D, |Transaction Amount| >= $25,000), the 500 largest by size (`returned`) out of the `total` held, each with a precision-first ticker match (persistent UEI cache -> exact SEC company-name match -> award-detail FPDS parent; unmatched rows return tkr:null and must never be guessed). RAW as-seen display, no predictive claim. GATE 1 (recipient->ticker matcher) PASSED. NOT a trading signal — GATE 2 (large award/market-cap ratio predicts better small-cap forward returns) was REJECTED 2026-08-15 (no positive separation at any horizon across an adequately powered n=50/43 split; the one nominally-interesting result was wrong-signed and fails the multi-comparison Bonferroni bar). action_date is the contract's signature date, not an event date — rt (as-seen date) is the only honest event date, and DoD/USACE awards publish roughly 90 days late. US government work product, public domain, freely resellable — same posture as the CFTC COT/FRED/crop-conditions/bank-failures/NRC/attention tools above.",
       input_schema: { type: "object", properties: {}, required: [] },
       endpoint: "GET /api/v1/data/contracts",
       returns_provenance: ["data/contracts"],
@@ -885,12 +938,12 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
     },
     {
       name: "voltrade_short_volume_history",
-      description: "Accumulated FINRA Reg SHO short-volume history (recording since 2026-07-06). The multi-day companion to voltrade_short_volume above, which returns only the latest poll cache — same short-marked EXECUTION-volume shape and the same conditional-resell posture, not a separate root or a separate license. No symbol param: the market-wide agg_short_ratio trend log. symbol param: that ticker's multi-year short/total-volume ratio series read directly from the deep day-archive. GATE 1 (DATA) PASSED. NOT a trading signal — GATE 2's pre-registered first-pass screen FAILED, and a pre-registered follow-up retest against an unbiased population baseline also failed to clear significance — two consecutive fails, VERDICT FAIL/INCONCLUSIVE.",
+      description: "Accumulated FINRA Reg SHO short-volume history (recording since 2026-07-06). The multi-day companion to voltrade_short_volume above, which returns only the latest poll cache — same short-marked EXECUTION-volume shape and the same conditional-resell posture, not a separate root or a separate license. No symbol param: the market-wide agg_short_ratio trend log. symbol param: that ticker's daily short/total-volume ratio series, read directly from the day-archive, for at most the 90 newest trading days. GATE 1 (DATA) PASSED. NOT a trading signal — GATE 2's pre-registered first-pass screen FAILED, and a pre-registered follow-up retest against an unbiased population baseline also failed to clear significance — two consecutive fails, VERDICT FAIL/INCONCLUSIVE.",
       input_schema: {
         type: "object",
         properties: {
           days: { type: "integer", minimum: 1, maximum: 90, default: 30, description: "Lookback window in days (max 90)." },
-          symbol: { type: "string", description: "Optional ticker — returns that symbol's multi-year short-volume ratio series instead of the market-wide trend." },
+          symbol: { type: "string", description: "Optional ticker — returns that symbol's daily short-volume ratio series (at most 90 trading days) instead of the market-wide trend." },
         },
         required: [],
       },
@@ -1004,7 +1057,7 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
   ];
   return {
     version: "v1",
-    format: "JSON-Schema tool definitions — drop-in for Anthropic tool use, OpenAI function calling, or an MCP server.",
+    format: "Anthropic tool use. Send each tool's name, description and input_schema to the model; endpoint and returns_provenance are for the code that makes the call. Add ?format=openai or ?format=mcp for the other two shapes.",
     base_url: baseUrl,
     auth: "Send x-api-key on every call (a voltradeai.com account makes its own keys). This spec is public; the data behind each tool requires a key.",
     ground_truth_note: "Every tool returns observed, archived measurements carrying provenance and a generated_at timestamp — built to ground AI agents in what is physically true rather than model-generated plausibility.",
@@ -1012,6 +1065,38 @@ export function agentToolSpec(baseUrl = "https://voltradeai.com") {
     license_marks: LICENSE_MARKS,
     excluded_gated: apiMeta().coming_gated,
     disclaimer: apiMeta().disclaimer,
+  };
+}
+
+export const TOOL_FORMATS = ["anthropic", "openai", "mcp"] as const;
+export type ToolFormat = (typeof TOOL_FORMATS)[number];
+
+/** ?format= as sent; "anthropic" when it was left out, null when it names no format. */
+export function toolFormat(raw: unknown): ToolFormat | null {
+  if (raw === undefined || raw === "") return "anthropic";
+  return TOOL_FORMATS.find((f) => f === String(raw).toLowerCase()) ?? null;
+}
+
+/** OpenAI takes at most 1,024 characters here: cut after a whole sentence, and say where the rest is. */
+const OPENAI_TEXT_MAX = 1024;
+export function openAiDescription(text: string): string {
+  if (text.length <= OPENAI_TEXT_MAX) return text;
+  const more = " Shortened; read the full notes at /developers before relying on it.";
+  const head = text.slice(0, OPENAI_TEXT_MAX - more.length);
+  const end = head.lastIndexOf(". ");
+  return `${end > 0 ? head.slice(0, end + 1) : head}${more}`;
+}
+
+/** The same tools in OpenAI's or MCP's shape. The address each tool calls moves to `endpoints`, by tool name. */
+export function agentToolsAs(format: Exclude<ToolFormat, "anthropic">, baseUrl?: string) {
+  const { tools, format: _own, ...rest } = agentToolSpec(baseUrl);
+  return {
+    ...rest,
+    format,
+    endpoints: Object.fromEntries(tools.map((t) => [t.name, t.endpoint])),
+    tools: tools.map((t) => format === "mcp"
+      ? { name: t.name, description: t.description, inputSchema: t.input_schema }
+      : { type: "function", function: { name: t.name, description: openAiDescription(t.description), parameters: t.input_schema } }),
   };
 }
 
@@ -1040,6 +1125,8 @@ const STR = { type: "string" } as const;
 const INT = { type: "integer" } as const;
 const BOOL = { type: "boolean" } as const;
 const ANY = {} as const;
+/** Present and true when a restart is still serving the last saved copy; generated_at says how old it is. */
+const SAVED = { type: "boolean", description: "True when this is the last copy saved before a restart; generated_at gives its age. Left out otherwise." } as const;
 function dataObj(properties: Record<string, unknown>, required: string[] = []): Record<string, unknown> {
   return { type: "object", properties, required };
 }
@@ -1062,7 +1149,7 @@ export const RESPONSE_DATA_SCHEMAS: Record<string, Record<string, unknown>> = {
     days: ANY, window: dataObj({ from: STR, to: STR }, ["from", "to"]), covered: dataObj({ from: STR, to: STR }, ["from", "to"]),
     truncated: BOOL, next: ANY, max_filings: INT, days_scanned: INT, archive_start: STR, text_omitted: BOOL, malformed_lines: INT, count: INT, filings: ARR,
   }, ["window", "covered", "truncated", "count", "filings"]),
-  voltrade_appstore_rankings: dataObj({ count: INT, records: ARR }, ["count", "records"]),
+  voltrade_appstore_rankings: dataObj({ from_saved: SAVED, count: INT, records: ARR }, ["count", "records"]),
   // branches on ?ticker= (single-app series) vs. no query (watchlist-wide trend).
   voltrade_appstore_rankings_history: dataObj({ ticker: STR, days: INT, count: INT, note: STR, series: ARR, today: ANY, trend: ARR }),
   voltrade_github_activity: dataObj({ count: INT, records: ARR }, ["count", "records"]),
@@ -1070,7 +1157,7 @@ export const RESPONSE_DATA_SCHEMAS: Record<string, Record<string, unknown>> = {
   voltrade_github_activity_history: dataObj({ ticker: STR, weeks: INT, count: INT, note: STR, series: ARR, today: ANY, trend: ARR }),
   voltrade_crop_conditions: dataObj({ latest_week: STR, count: INT, rows: ARR }, ["latest_week", "count", "rows"]),
   // branches on ?commodity= (single-commodity raw rows) vs. no query (both-commodity pivoted trend).
-  voltrade_crop_conditions_history: dataObj({ commodity: STR, weeks: INT, count: INT, rows: ARR, trend: ARR }),
+  voltrade_crop_conditions_history: dataObj({ commodity: STR, weeks: INT, count: INT, note: STR, rows: ARR, trend: ARR }),
   voltrade_vix_term_structure: dataObj({ latest: ANY, recent: ANY }),
   voltrade_nrc_reactor_status: dataObj({
     date: STR, count: INT, rows: ARR, plantCount: INT, plants: ARR,
@@ -1087,11 +1174,11 @@ export const RESPONSE_DATA_SCHEMAS: Record<string, Record<string, unknown>> = {
   }, ["window_by", "window", "covered", "truncated", "count", "focused_cap", "filings"]),
   voltrade_fred_macro: dataObj({ count: INT, series: ARR }, ["count", "series"]),
   voltrade_eu_macro: dataObj({ count: INT, series: ARR }, ["count", "series"]),
-  voltrade_bank_failures: dataObj({ count: INT, failures: ARR }, ["count", "failures"]),
-  voltrade_clinical_trials: dataObj({ tracked: INT, count: INT, events: ARR }, ["count", "events"]),
+  voltrade_bank_failures: dataObj({ from_saved: SAVED, count: INT, failures: ARR }, ["count", "failures"]),
+  voltrade_clinical_trials: dataObj({ from_saved: SAVED, tracked: INT, count: INT, events: ARR }, ["count", "events"]),
   voltrade_fda_events: dataObj({ count: INT, events: ARR }, ["count", "events"]),
   voltrade_border_waits: dataObj({ count: INT, note: STR, waits: ARR }, ["count", "waits"]),
-  voltrade_fmcsa_oos: dataObj({ count: INT, note: STR, orders: ARR }, ["count", "orders"]),
+  voltrade_fmcsa_oos: dataObj({ from_saved: SAVED, count: INT, note: STR, orders: ARR }, ["count", "orders"]),
   voltrade_rail_traffic: dataObj({
     latestWeek: STR, priorWeek: ANY, weeksArchived: INT, railroadsReporting: INT, systemLatestWeekCarloads: INT,
     systemIntermodalLatestWeekCarloads: INT, systemNonIntermodalLatestWeekCarloads: INT, archiveBuiltAt: STR, note: STR,
@@ -1175,14 +1262,14 @@ export const RESPONSE_DATA_SCHEMAS: Record<string, Record<string, unknown>> = {
   voltrade_cot_history: dataObj({
     code: STR, weeks: INT, count: INT, note: STR, series: ARR, query: STR, matches: ANY, today: ANY, trend: ANY,
   }),
-  voltrade_usaspending_contracts: dataObj({ count: INT, note: STR, contracts: ARR }, ["count", "note", "contracts"]),
+  voltrade_usaspending_contracts: dataObj({ count: INT, total: INT, returned: INT, note: STR, contracts: ARR }, ["count", "total", "returned", "note", "contracts"]),
   voltrade_short_volume: dataObj({
     date: STR, symbols: ANY, agg_short_ratio: ANY, floor_total_vol: ANY, top_cap: ANY, note: STR, top_ratio: ANY,
   }, ["date", "note"]),
   // branches on ?symbol= (one symbol's series) vs. no query (market-wide trend).
   voltrade_short_volume_history: dataObj({ symbol: STR, days: INT, count: INT, note: STR, series: ARR, today: ANY, trend: ANY }),
   voltrade_short_interest: dataObj({
-    settlement_date: STR, si_records: INT, si: ANY, threshold: ANY, note: STR,
+    settlement_date: { type: "string", nullable: true }, si_records: INT, si: ANY, threshold: ANY, note: STR,
   }, ["si_records", "note"]),
   voltrade_ats_summary: dataObj({ weekly: ANY, monthly: ANY, blocks: ANY, note: STR }, ["note"]),
   voltrade_methane_plumes: dataObj({
@@ -1304,24 +1391,34 @@ export const RESPONSE_DATA_SCHEMAS: Record<string, Record<string, unknown>> = {
       tradeBalanceUsd: ANY, priorPeriod: ANY, priorImportsCifUsd: ANY, importsDeltaPct: ANY,
     }, ["partnerCode", "partnerName", "period"]) },
   }, ["reporter", "partnerCount", "note", "rows"]),
-  // routes.ts's `res.json(v1Envelope(mark, { id: req.params.id, kind, points: track }))`
-  // — `track` from datacoreArchive.ts's recentTrackCached()'s own declared
-  // return type `Array<{ t: number; la: number; lo: number; al?: number }>`.
+  // apiTrack.ts's trackAnswer(); each point is datacoreArchive.ts's
+  // recentTrackCached()'s own declared return type
+  // `Array<{ t: number; la: number; lo: number; al?: number }>`.
   voltrade_get_track: dataObj({
-    id: STR, kind: STR,
-    points: { type: "array", items: dataObj({ t: INT, la: { type: "number" }, lo: { type: "number" }, al: { type: "number" } }, ["t", "la", "lo"]) },
-  }, ["id", "kind", "points"]),
-  // datacoreArchive.ts's archiveStats(): `kinds` is a per-archive-directory
+    id: STR, kind: STR, hours: INT,
+    window: { ...dataObj({ from: INT, to: INT }, ["from", "to"]), description: "What was read, unix seconds. Shorter than `hours` when the archive read starts later." },
+    count: INT, max_points: INT,
+    truncated: { type: "boolean", description: "True when the 500-position limit was reached, so older positions in the window may be missing." },
+    note: STR,
+    points: { type: "array", items: dataObj({
+      t: { type: "integer", description: "Unix seconds, UTC." },
+      la: { type: "number", description: "Latitude, degrees." },
+      lo: { type: "number", description: "Longitude, degrees." },
+      al: { type: "number", description: "Altitude, metres. Aircraft only; left out on the ground or when it was not sent." },
+    }, ["t", "la", "lo"]) },
+    other_transmitters: { type: "array", items: dataObj({ points: ARR, count: INT, from: INT, to: INT }, ["points", "count", "from", "to"]), description: "Vessels only: positions from another transmitter using the same MMSI." },
+    sanity: { type: "object", description: "Vessels only: which positions were left out and why." },
+  }, ["id", "kind", "hours", "window", "count", "max_points", "truncated", "points"]),
+  // datacoreArchive.ts's archiveStats() without its folder path: `kinds` is a per-archive-directory
   // dict keyed by whatever kind names exist on disk (not a fixed set), so
   // it's additionalProperties rather than a named property list; oldest/
   // newest are `string | null` in the found-dir branch and ABSENT entirely
   // in the missing-dir branch, so they stay ANY/not-required rather than a
   // fabricated "always a string" claim.
   voltrade_archive_stats: dataObj({
-    base: STR,
     kinds: { type: "object", additionalProperties: dataObj({ files: INT, bytes: INT, oldest: ANY, newest: ANY }, ["files", "bytes"]) },
     totalBytes: INT,
-  }, ["base", "kinds", "totalBytes"]),
+  }, ["kinds", "totalBytes"]),
   // routes.ts's `v1Envelope("replay/window", out.body, ...)` where out.body is
   // replayWindow.ts's exported ReplayManifest / LayerManifest (read
   // 2026-12-05); server/replayWindow.test.ts pins these keys to a built one.
@@ -1525,9 +1622,9 @@ export function openApiSpec(baseUrl = "https://voltradeai.com") {
               : "Live data — exact field shape not pinned here; see x-license-marks and the endpoint's own /api/v1/meta preview for a live example.",
             content: { "application/json": { schema: responseSchema } },
           },
-          "401": { description: "missing or invalid x-api-key." },
-          "429": { description: "rate limit exceeded for this key's tier." },
-          "503": { description: "archive still warming up on a fresh deploy." },
+          ...Object.fromEntries(STATUS_CODES.map((s) => [String(s.code), {
+            description: s.meaning, content: { "application/json": { schema: { $ref: "#/components/schemas/Error" } } },
+          }])),
         },
       },
     };
@@ -1537,13 +1634,16 @@ export function openApiSpec(baseUrl = "https://voltradeai.com") {
     info: {
       title: "VolTradeAI Data API",
       version: "v1",
-      description: `${spec.ground_truth_note} ${spec.disclaimer}`,
+      description: `${spec.ground_truth_note} ${spec.disclaimer} ${API_NOTES.limits} ${API_NOTES.browsers}`,
     },
     servers: [{ url: baseUrl }],
     security: [{ apiKeyAuth: [] }],
     components: {
       securitySchemes: {
         apiKeyAuth: { type: "apiKey", in: "header", name: "x-api-key" },
+      },
+      schemas: {
+        Error: dataObj({ error: { type: "string", description: "What went wrong, in a few words." }, docs: STR }, ["error"]),
       },
     },
     paths,

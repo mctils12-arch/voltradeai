@@ -1,16 +1,12 @@
-// GridGenerationView — EIA-930 hourly net generation by fuel type,
-// #/data/grid-generation. server/gridGeneration.ts shipped the API-only
-// route (/api/data/grid-generation, v1.0.870, the missing raw ingredient
-// for CLAUDE.md's FUSION HYPOTHESIS (b)) with no client view — this is
-// that follow-up, same wiring recipe as gridDemand.tsx (its own sibling
-// series: demand vs. generation-by-source, same EIA-930 API, same
-// EIA_API_KEY gate). RAW display only: `predictive:false` is asserted
-// server-side and restated here — the fusion hypothesis (generation
-// shifts x utility tickers, reconciled against registry capacity) stays
-// gate-1-locked until archive depth accumulates. Reuses the generic
-// .vt-filings-* CSS (atsSummary.tsx precedent) — no new styles.
-import { useEffect, useState } from "react";
+// Electric grid generation by fuel (#/data/grid-generation): hourly net
+// generation from EIA-930. Reported numbers only. Fuel names and the share
+// rule are in lib/gridWords.ts.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Zap } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { fmtDateTime } from "@/lib/timeDisplay";
+import { dayWords } from "@/lib/dayWords";
+import { fuelPart, hourLabel, newestHoursLine, unreadLine } from "@/lib/gridWords";
 
 interface FuelMixEntry { fueltype: string; latest_mwh: number | null }
 interface RespondentGenerationStat {
@@ -28,10 +24,11 @@ interface GridGenerationResponse {
   attribution?: string;
   time?: number;
   count?: number;
-  note?: string;
   respondents?: RespondentGenerationStat[];
   warming_up?: boolean;
   error?: string;
+  /** the server's last read; first_failed lists the operator codes it could not get */
+  poll?: { first_failed?: string[] } | null;
 }
 
 const RESPONDENT_LABELS: Record<string, string> = {
@@ -41,53 +38,23 @@ const RESPONDENT_LABELS: Record<string, string> = {
   SE: "Southeast region", NW: "Northwest region", SW: "Southwest region",
 };
 
-// EIA-930 fuel-type codes (electricity/rto/fuel-type-data facets doc).
-// Storage types (BAT/OES/PS/UES) legitimately go negative — charging
-// draws net power — never floored at zero, per server/gridGeneration.ts's
-// own data-quality gate comment.
-const FUEL_LABELS: Record<string, string> = {
-  BAT: "battery storage", COL: "coal", GEO: "geothermal", NG: "natural gas",
-  NUC: "nuclear", OES: "other storage", OIL: "oil", OTH: "other", PS: "pumped storage",
-  SNB: "solar (small/behind-meter)", SUN: "solar", UES: "unknown storage",
-  UNK: "unknown", WAT: "hydro", WNB: "wind (small/behind-meter)", WND: "wind",
-};
-
 const num = (n: number | null) => (n == null ? "—" : Math.round(n).toLocaleString());
-const fuelLabel = (code: string) => FUEL_LABELS[code] ? `${code} (${FUEL_LABELS[code]})` : code;
 
-/** Compact fuel-mix summary for a row: top 4 sources by magnitude, each
- *  with its share of the row's total_mwh (share is undefined, not 0%,
- *  when total_mwh is null or 0 — never divides by a falsy total). */
+/** The four largest sources of a row, and how many more there are. */
 function fuelMixSummary(r: RespondentGenerationStat): string {
   if (!r.fuel_mix.length) return "—";
-  const top = r.fuel_mix.slice(0, 4);
-  return top.map((f) => {
-    const share = r.total_mwh ? (((f.latest_mwh ?? 0) / r.total_mwh) * 100).toFixed(0) + "%" : null;
-    return `${fuelLabel(f.fueltype)} ${num(f.latest_mwh)}${share ? ` (${share})` : ""}`;
-  }).join(" · ") + (r.fuel_mix.length > 4 ? ` +${r.fuel_mix.length - 4} more` : "");
+  const more = r.fuel_mix.length - 4;
+  return r.fuel_mix.slice(0, 4).map((f) => fuelPart(f.fueltype, f.latest_mwh, r.total_mwh)).join(" · ")
+    + (more > 0 ? ` · ${more} more` : "");
 }
 
 export default function GridGenerationView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<GridGenerationResponse | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/grid-generation");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<GridGenerationResponse>("/api/data/grid-generation");
+  const data = feed.data;
 
   const respondents = data?.respondents ?? [];
-  // Rank by total generation (the number this page is about), not
-  // alphabetically (the server's own default order) — descending, unknowns last.
+  const unread = unreadLine(data?.poll?.first_failed, respondents.map((r) => r.respondent), (c) => RESPONDENT_LABELS[c] ?? c);
+  // largest generation first, unknowns last
   const ranked = [...respondents].sort((a, b) => (b.total_mwh ?? -1) - (a.total_mwh ?? -1));
 
   return (
@@ -96,37 +63,31 @@ export default function GridGenerationView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Zap size={16} />
         <div>
-          <div className="vt-filings-title">Electric grid generation by fuel type (EIA-930)</div>
+          <h1 className="vt-filings-title">Electric grid generation by fuel (EIA)</h1>
           <div className="vt-filings-sub">
-            hourly net generation by fuel source, ~1-2h publication lag — RAW, no predictive claim ·{" "}
-            {data?.time ? `as of ${new Date(data.time).toUTCString()}` : error ? "" : "loading…"} ·{" "}
+            Hourly electricity generated from each fuel, as the EIA publishes it. {newestHoursLine(respondents.map((r) => r.latest_period))}{" "}
+            {data?.time ? <>We last checked for newer hours at {dayWords(fmtDateTime(data.time))}. </> : null}
             <a href="https://www.eia.gov/electricity/gridmonitor/" target="_blank" rel="noreferrer">EIA-930 Grid Monitor <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && !data && <div className="vt-filings-state">Loading…</div>}
-
-      {!error && data && data.enabled === false && (
-        <div className="vt-filings-state">Not enabled — {data.reason || "EIA_API_KEY not set"}.</div>
-      )}
-      {!error && data && data.enabled !== false && data.warming_up && (
-        <div className="vt-filings-state">Warming up — first archive scan in progress.</div>
+      <FeedBody feed={feed}>
+      {data && data.enabled === false && (
+        <div className="vt-filings-state">This feed isn't switched on yet.</div>
       )}
 
-      {!error && data && data.enabled !== false && !data.warming_up && (
+      {data && data.enabled !== false && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            {data.count != null ? `${num(data.count)} respondents (US48 total, major balancing authorities, and regional aggregates)` : ""}
+            {data.count != null ? `${num(data.count)} rows: the lower 48 as a whole, the large grid operators and some regions. The regions overlap the total, so don't add them up.` : ""}
           </div>
-          {data.note && <div className="vt-filings-sub">{data.note}</div>}
+          {unread && <div className="vt-filings-sub" role="note">{unread}</div>}
           <div className="vt-filings-sub">
-            RAW ingredient for CLAUDE.md's FUSION HYPOTHESIS (b) — generation shifts x utility tickers, reconciled
-            against powerplant registry capacity. That reconciliation is a GATE 1 test that has not run yet: it
-            needs several days of accumulated archive depth across a full diurnal generation cycle per region
-            before a same-region comparison means anything. Nothing on this page is a validated signal — display only.
-            Storage fuel types (battery, pumped, other/unknown storage) legitimately read negative while charging.
+            This shows the reported numbers. It is not a forecast. Generation is net, so storage shows a negative number
+            while it charges. Each row is the newest hour in which all of its fuels have reported, and shares are of its total for
+            that hour. A dash means that no recent hour has them all yet.
           </div>
 
           {ranked.length > 0 ? (
@@ -134,32 +95,33 @@ export default function GridGenerationView({ onBack }: { onBack: () => void }) {
               <table className="vt-filings-table">
                 <thead>
                   <tr>
-                    <th>Balancing authority</th><th className="num">Latest hour (UTC)</th>
+                    <th>Grid operator</th><th className="num">Latest hour (UTC)</th>
                     <th className="num">Total generation (MWh)</th><th>Fuel mix (top sources, share of total)</th>
-                    <th className="num">Hours in window</th>
+                    <th className="num">Hours of data</th>
                   </tr>
                 </thead>
                 <tbody>
                   {ranked.map((r) => (
                     <tr key={r.respondent}>
-                      <td data-l="Balancing authority">
+                      <td data-l="Grid operator">
                         <span className="vt-filings-ticker">{r.respondent}</span>
                         {RESPONDENT_LABELS[r.respondent] && <span> ({RESPONDENT_LABELS[r.respondent]})</span>}
                       </td>
-                      <td data-l="Latest hour (UTC)" className="num">{r.latest_period}</td>
+                      <td data-l="Latest hour (UTC)" className="num">{hourLabel(r.latest_period)}</td>
                       <td data-l="Total generation (MWh)" className="num">{num(r.total_mwh)}</td>
                       <td data-l="Fuel mix (top sources, share of total)">{fuelMixSummary(r)}</td>
-                      <td data-l="Hours in window" className="num">{num(r.hours_in_window)}</td>
+                      <td data-l="Hours of data" className="num">{num(r.hours_in_window)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           ) : (
-            <div className="vt-filings-state">No respondents in the current archive window.</div>
+            <div className="vt-filings-state">The newest answer holds no grid operators.</div>
           )}
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

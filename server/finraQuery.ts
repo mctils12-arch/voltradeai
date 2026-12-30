@@ -326,11 +326,10 @@ export function _resetFinraQueryForTests(): void {
 
 export const SI_TOP_CAP = 15;
 export const SI_ADV_FLOOR = 100_000;       // shares/day — keeps illiquid junk out of top days-to-cover
-export const SI_POSITION_FLOOR = 1_000_000; // shares — floor for the change leaderboard
 // Percent change on a near-zero base explodes (live 2026-07-07: NVRI
 // +259,847,500% from a ~0 previous position). Both endpoints of the
-// ratio need a floor for the leaderboard to mean anything.
-export const SI_PREV_FLOOR = 100_000;       // shares — previous-position floor for change%
+// ratio need the floor for the leaderboard to mean anything.
+export const SI_POSITION_FLOOR = 1_000_000; // shares — floor for the change leaderboard, in both counts
 
 export interface ShortInterestSummary {
   settlement_date: string;
@@ -356,12 +355,12 @@ export function summarizeShortInterest(rows: any[]): ShortInterestSummary | null
       dtc.push({ symbol, name, days_to_cover: d, short_qty: q || 0, adv });
     }
     if (Number.isFinite(c) && Number.isFinite(q) && q >= SI_POSITION_FLOOR
-        && Number.isFinite(prev) && prev >= SI_PREV_FLOOR) {
+        && Number.isFinite(prev) && prev >= SI_POSITION_FLOOR) {
       chg.push({ symbol, name, change_pct: c, short_qty: q });
     }
   }
   dtc.sort((a, b) => b.days_to_cover - a.days_to_cover);
-  chg.sort((a, b) => b.change_pct - a.change_pct);
+  chg.sort((a, b) => Math.abs(b.change_pct) - Math.abs(a.change_pct)); // rises and falls alike
   return {
     settlement_date: rows[0].settlementDate,
     records: rows.length,
@@ -475,16 +474,18 @@ export function summarizeMonthlyBySymbol(rows: any[], tiersCovered: string[]): A
 
 export interface AtsBlocksSummary {
   month_start: string;
+  /** rows in the file, which is more than `venues` when a venue has several */
   records: number;
+  venues: number;
   top_venues_by_block_volume: Array<{
-    mpid: string; name: string; block_quantity: number; block_count: number;
+    mpid: string; name: string; /** the size of trade the row counts, in FINRA's words ("2K to <10K" shares) */ size_band: string; block_quantity: number; block_count: number;
     average_block_size: number; ats_share_percent: number; ats_block_share_rank: number;
   }>;
 }
 
-/** blocksSummary is single-key (one row per ATS venue/MPID per month,
- *  FINRA-precomputed ranks) — no granularity split needed, safe to rank
- *  directly. */
+/** blocksSummary is single-key. A month holds one row per venue AND size of
+ *  trade (about 192 rows for some 32 venues); summaryTypeDescription names the
+ *  size. The sizes overlap, so rows are never added up or counted as venues. */
 export function summarizeAtsBlocks(rows: any[]): AtsBlocksSummary | null {
   if (!rows.length) return null;
   const top = rows
@@ -492,6 +493,7 @@ export function summarizeAtsBlocks(rows: any[]): AtsBlocksSummary | null {
     .map((r) => ({
       mpid: r.MPID as string,
       name: r.marketParticipantName || "",
+      size_band: String(r.summaryTypeDescription || r.summaryTypeCode || ""),
       block_quantity: Number(r.ATSBlockQuantity) || 0,
       block_count: Number(r.ATSBlockCount) || 0,
       average_block_size: Number(r.averageBlockSize) || 0,
@@ -500,7 +502,8 @@ export function summarizeAtsBlocks(rows: any[]): AtsBlocksSummary | null {
     }))
     .sort((a, b) => b.block_quantity - a.block_quantity)
     .slice(0, ATS_TOP_CAP);
-  return { month_start: rows[0].monthStartDate, records: rows.length, top_venues_by_block_volume: top };
+  const venues = new Set(rows.map((r) => r.MPID).filter(Boolean)).size;
+  return { month_start: rows[0].monthStartDate, records: rows.length, venues, top_venues_by_block_volume: top };
 }
 
 const WEEKLY_TIERS = ["T1", "T2", "OTCE", "NA"]; // live-verified partitionFields values

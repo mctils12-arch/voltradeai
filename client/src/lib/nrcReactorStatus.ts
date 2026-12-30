@@ -49,15 +49,34 @@ export function statusRank(status: string | null | undefined): number {
   return r === undefined ? 4 : r;
 }
 
+/** At or below this share of its power a unit is out (server/nrcReactorStatus.ts
+ *  uses the same limit for a whole plant). */
+export const UNIT_OUT_PCT = 5;
+type WithUnits = { status: string; units?: ReactorUnitReading[] };
+export const unitsOut = (p: WithUnits): number =>
+  (p.units ?? []).filter((u) => u.power !== null && u.power <= UNIT_OUT_PCT).length;
+
+/** The page's group for a plant. The server judges the average, so a plant with
+ *  one unit out and one at full power is "reduced" there; here a unit that is
+ *  out puts its plant among the outages. */
+export const plantGroup = (p: WithUnits): string => (unitsOut(p) > 0 ? "outage" : p.status);
+
+/** "Outage", "Full power"… or "1 of 2 units out". */
+export function plantStatusText(p: WithUnits): string {
+  const out = unitsOut(p), all = p.units?.length ?? 0;
+  if (out > 0 && out < all) return `${out} of ${all} units out`;
+  return STATUS_LABEL[plantGroup(p) as PlantPowerStatus] || p.status;
+}
+
 /** Worst-status-first, then lowest reported power within the same status
  *  tier (a 40%-power "reduced" plant is more notable than an 80%-power
  *  one), then alphabetical for a stable, readable order. Never mutates
  *  the input array. */
-export function sortPlantsByStatus<T extends { status: string; avgPower: number | null; name: string }>(
+export function sortPlantsByStatus<T extends WithUnits & { avgPower: number | null; name: string }>(
   plants: T[],
 ): T[] {
   return plants.slice().sort((a, b) => {
-    const r = statusRank(a.status) - statusRank(b.status);
+    const r = statusRank(plantGroup(a)) - statusRank(plantGroup(b));
     if (r !== 0) return r;
     const ap = a.avgPower ?? Infinity;
     const bp = b.avgPower ?? Infinity;
@@ -66,10 +85,11 @@ export function sortPlantsByStatus<T extends { status: string; avgPower: number 
   });
 }
 
-export function statusCounts<T extends { status: string }>(plants: T[]): Record<PlantPowerStatus, number> {
+export function statusCounts<T extends WithUnits>(plants: T[]): Record<PlantPowerStatus, number> {
   const out: Record<PlantPowerStatus, number> = { outage: 0, reduced: 0, unknown: 0, full: 0 };
   for (const p of plants) {
-    const s = (p.status as PlantPowerStatus) in out ? (p.status as PlantPowerStatus) : "unknown";
+    const g = plantGroup(p) as PlantPowerStatus;
+    const s = g in out ? g : "unknown";
     out[s]++;
   }
   return out;

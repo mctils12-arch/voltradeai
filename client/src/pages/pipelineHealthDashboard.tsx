@@ -1,12 +1,10 @@
-// PipelineHealthDashboardView — MAP V2 ROADMAP R6(c) PIPELINE-HEALTH
-// dashboard (#/data/pipeline-health), closing the R6 dashboard trio
-// (R6(a) signal strength + R6(b) data quality shipped 2026-07-30). Unlike
-// those two pure joins, this one reads an actual time series: /api/health
-// checks history, provider backoff state (scanner), and compliance status
-// over trailing 24h/7d windows. Mobile-first (390px primary). DESIGN.md-
-// governed: reuses the .vt-filings-* / .vt-quality-* shell + theme tokens.
-import { useEffect, useMemo, useState } from "react";
+// Service status (#/data/pipeline-health): the server's own health checks over
+// a day and a week, its scheduled jobs (lib/jobsView.ts) and the SEC filing
+// readers (lib/edgarPollView.ts), all from one answer.
+import { CopyLink } from "@/components/CopyLink";
+import { useMemo } from "react";
 import { ArrowLeft, Activity, RefreshCw } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
 import { ago, jobRows, jobsSummary, type JobTone, type PublicJobsView } from "@/lib/jobsView";
 import { edgarPollRows, edgarPollSummary, type PublicEdgarPollView } from "@/lib/edgarPollView";
 
@@ -49,9 +47,9 @@ const JOB_COLOR: Record<JobTone, string> = {
 };
 
 const CHECK_LABEL: Record<keyof HealthSummary["degraded_counts"], string> = {
-  database: "Database", alpaca: "Alpaca API", python: "Python engine",
-  scanner: "Scanner (Tier-2 scans)", licensing: "Data-provider licensing",
-  bot_liveness_dark: "Trading-loop liveness",
+  database: "Database", alpaca: "Broker and market data", python: "Calculation engine",
+  scanner: "Market scanner", licensing: "Data license check",
+  bot_liveness_dark: "Trading bot activity",
 };
 
 function timeAgo(iso: number): string {
@@ -64,26 +62,8 @@ function timeAgo(iso: number): string {
 }
 
 export default function PipelineHealthDashboardView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<PipelineHealthPayload | null>(null);
-  const [error, setError] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = async () => {
-    setRefreshing(true);
-    try {
-      const r = await fetch("/api/data/pipeline-health-dashboard");
-      // crash-guard (repair 2026-08-06): a JSON-bodied 5xx parsed fine and
-      // crashed downstream on missing fields — route errors to the error state.
-      if (!r.ok) throw new Error(String(r.status));
-      setData(await r.json());
-      setError(false);
-    } catch {
-      setError(true);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-  useEffect(() => { void load(); }, []);
+  const feed = useFeed<PipelineHealthPayload>("/api/data/pipeline-health-dashboard");
+  const data = feed.data;
 
   const worstChecks = useMemo(() => {
     if (!data) return [];
@@ -121,30 +101,25 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Activity size={16} />
         <div>
-          <div className="vt-filings-title">Pipeline health</div>
+          <h1 className="vt-filings-title">Service status</h1>
           <div className="vt-filings-sub">
-            {data ? "/api/health checks over time — uptime, provider backoff, and compliance status"
-              : error ? "dashboard unavailable — retry below" : "loading…"}
+            How well our server, its data feeds and its scheduled jobs have been running.
           </div>
         </div>
-        <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={() => void load()}
-                style={{ marginLeft: "auto" }} disabled={refreshing}>
-          <RefreshCw size={15} className={refreshing ? "vt-spin" : undefined} />
+        <CopyLink />
+        <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={feed.retry}
+                style={{ marginLeft: "auto" }} disabled={feed.loading}>
+          <RefreshCw size={15} className={feed.loading ? "vt-spin" : undefined} />
         </button>
       </div>
 
       <div className="vt-streams-body om-sb">
-        {error && !data && (
-          <div className="vt-filings-state">
-            Could not load the dashboard. <button type="button" className="vt-graph-example" onClick={() => void load()}>Retry</button>
-          </div>
-        )}
-
+        {/* an answer without a history yet still carries the jobs and the filing readers, so only a missing answer waits here */}
+        <FeedBody feed={{ ...feed, warming: false }}>
+        {feed.error && <div className="vt-filings-sub">The last update didn't load. This is the one before it.</div>}
         {data && data.warming_up && (
           <div className="vt-filings-state">
-            No history recorded yet — this panel started capturing on this
-            deploy; it fills in over the next few hours as /api/health is
-            polled. Nothing is fabricated in the meantime.
+            No check has been recorded yet. The history fills in over the next few hours.
           </div>
         )}
 
@@ -152,20 +127,20 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
           <>
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Uptime</span>
+                <h2>Uptime</h2>
                 <span className="vt-quality-section-sub">
-                  share of recorded checks reading fully healthy
+                  share of checks that found everything working
                 </span>
               </div>
               <div className="vt-quality-grid">
-                {([["24h", data.window_24h], ["7d", data.window_7d]] as const).map(([label, w]) => (
+                {([["last 24 hours", data.window_24h], ["last 7 days", data.window_7d]] as const).map(([label, w]) => (
                   <div key={label} className="vt-quality-tile">
                     <div className="vt-quality-tile-value" style={{ color: uptimeColor(w.uptime_pct) }}>
                       {w.uptime_pct == null ? "—" : `${w.uptime_pct}%`}
                     </div>
-                    <div className="vt-quality-tile-label">last {label}</div>
+                    <div className="vt-quality-tile-label">{label}</div>
                     <div className="vt-filings-sub" style={{ marginTop: 2 }}>
-                      {w.sample_count.toLocaleString()} checks recorded
+                      {w.sample_count.toLocaleString()} checks
                     </div>
                   </div>
                 ))}
@@ -174,14 +149,14 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>24h timeline</span>
+                <h2>The last 24 hours</h2>
                 <span className="vt-quality-section-sub">
-                  each bar is one recorded check, oldest to newest
+                  each bar is one check, oldest first; red means that something was not working
                 </span>
               </div>
               <div style={{ display: "flex", flexDirection: "row", gap: 1, alignItems: "flex-end", height: 28 }}>
                 {data.window_24h.timeline.length === 0 && (
-                  <div className="vt-filings-state">No checks recorded in this window yet.</div>
+                  <div className="vt-filings-state">No check in the last 24 hours.</div>
                 )}
                 {data.window_24h.timeline.map((pt, i) => (
                   <div key={i} title={new Date(pt.t * 1000).toLocaleString()}
@@ -194,21 +169,21 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
               </div>
               {data.window_24h.current && (
                 <div className="vt-filings-sub vt-streams-foot">
-                  Current: <strong style={{ color: data.window_24h.current.status === "ok" ? "var(--accent-green)" : "var(--accent-red, #e5484d)" }}>
-                    {data.window_24h.current.status}
+                  Newest check: <strong style={{ color: data.window_24h.current.status === "ok" ? "var(--accent-green)" : "var(--accent-red, #e5484d)" }}>
+                    {data.window_24h.current.status === "ok" ? "everything working" : "something not working"}
                   </strong>{" "}
-                  ({timeAgo(data.window_24h.current.t)}) · bot {data.window_24h.current.bot_status}
+                  ({timeAgo(data.window_24h.current.t)}) · trading bot {data.window_24h.current.bot_status}
                   {data.window_24h.current.scanner_consecutive_failures > 0 &&
-                    ` · scanner backoff: ${data.window_24h.current.scanner_consecutive_failures} consecutive failures`}
+                    ` · the market scanner failed ${data.window_24h.current.scanner_consecutive_failures} times in a row`}
                 </div>
               )}
             </section>
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>What's degrading (last 24h)</span>
+                <h2>What wasn't working</h2>
                 <span className="vt-quality-section-sub">
-                  {worstChecks.length === 0 ? "nothing — every check has been clean" : "count of checks that failed, by subsystem"}
+                  {data.window_24h.sample_count === 0 ? "no check ran in the last 24 hours" : worstChecks.length === 0 ? "nothing in the last 24 hours" : "failed checks in the last 24 hours"}
                 </span>
               </div>
               {worstChecks.length > 0 && (
@@ -235,21 +210,20 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
         {jobs && (
           <section className="vt-quality-section" data-vt-jobs={jobs.failed ? "unread" : jobs.rows.length}>
             <div className="vt-quality-section-head">
-              <span>Scheduled jobs</span>
+              <h2>Scheduled jobs</h2>
               <span className="vt-quality-section-sub">
                 {jobs.failed ? "not read" : `${jobs.summary}${jobs.read ? ` · read ${jobs.read}` : ""}`}
               </span>
             </div>
             {jobs.failed ? (
               <div className="vt-filings-state">
-                The server could not read its job schedule on this request. Nothing is shown in its place.
+                The server could not read its job schedule this time.
               </div>
             ) : (
               <>
                 <div className="vt-filings-sub">
-                  Every job the server runs on a timer, judged against its own schedule: the trading
-                  loop's cycles, the archive recordings and their completeness checks, and the weekly
-                  signal tests.
+                  Every job the server runs on a timer, judged against its own schedule: the trading bot's
+                  rounds, the data recordings and their checks, and the weekly tests.
                 </div>
                 <div className="vt-jobs-list">
                   {jobs.rows.map((r) => (
@@ -271,21 +245,21 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
         {edgar && (
           <section className="vt-quality-section" data-vt-edgar={edgar.failed ? "unread" : edgar.rows.length}>
             <div className="vt-quality-section-head">
-              <span>SEC filing pollers</span>
+              <h2>SEC filings</h2>
               <span className="vt-quality-section-sub">
                 {edgar.failed ? "not read" : `${edgar.summary}${edgar.read ? ` · read ${edgar.read}` : ""}`}
               </span>
             </div>
             {edgar.failed ? (
               <div className="vt-filings-state">
-                The server could not read its filing pollers on this request. Nothing is shown in its place.
+                The server could not read the state of its filing readers this time.
               </div>
             ) : (
               <>
                 <div className="vt-filings-sub">
-                  The three feeds read from SEC EDGAR as filings are accepted, and what each could
-                  and could not read on its latest poll. A filing a poll misses is fetched again
-                  by the nightly completeness pass where the feed has one (Form 4 and 13F).
+                  We read three kinds of filings from the SEC as they come in. This is what each reader could
+                  and could not read last time. Missed insider trades (Form 4) and fund holdings (13F) are
+                  fetched again at night.
                 </div>
                 <div className="vt-jobs-list">
                   {edgar.rows.map((r) => (
@@ -303,6 +277,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
             )}
           </section>
         )}
+        </FeedBody>
       </div>
     </div>
   );

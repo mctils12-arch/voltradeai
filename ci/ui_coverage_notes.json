@@ -105,6 +105,10 @@
    "plumbing",
    "crawler file"
   ],
+  "GET /sitemap.xml": [
+   "plumbing",
+   "crawler file: the open pages and newsletter issues"
+  ],
   "GET /api/data/aircraft/global_scopes": [
    "plumbing",
    "internal scope list for the world feed"

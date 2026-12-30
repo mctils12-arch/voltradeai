@@ -1,17 +1,10 @@
-// VehicleComplaintsView — NHTSA vehicle complaints, curated ticker-mapped
-// watchlist, #/data/vehicle-complaints.
-// server/nhtsaComplaints.ts (BUILD ORDER 6 #4, 2026-07-06) shipped the
-// API-only route (/api/data/vehicle-complaints, keyless NHTSA ODI) with no
-// client view and no datacore/layers.json entry at all — the same
-// "shipped-data-no-UI" gap class as treasury_dts/treasury_auctions/tff/
-// fda_events, but this route additionally had ZERO registry wiring (those
-// four already had a layers.json entry before their own client-view PR).
-// RAW display only; the module's own hypothesis (complaint-rate
-// acceleration per make/model, esp. crash/fire flags, precedes recalls and
-// NHTSA investigations) stays gate-locked at gate 1 (not attempted).
-// Reuses the generic .vt-filings-*/.vt-shortvol-* CSS — no new styles.
-import { useEffect, useMemo, useState } from "react";
+// Vehicle complaints (#/data/vehicle-complaints): complaints drivers filed with
+// NHTSA for a chosen list of models (server/nhtsaComplaints.ts). Reported
+// numbers only.
+import { CopyLink } from "@/components/CopyLink";
+import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Car } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
 
 interface VehicleStat {
   ticker: string;
@@ -29,7 +22,6 @@ interface ComplaintsResponse {
   attribution?: string;
   time?: string;
   count?: number;
-  note?: string;
   warming_up?: boolean;
   vehicles?: VehicleStat[];
 }
@@ -37,27 +29,10 @@ interface ComplaintsResponse {
 const fmt = (n: number | null | undefined) => (n == null ? "—" : n.toLocaleString());
 
 export default function VehicleComplaintsView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<ComplaintsResponse | null>(null);
-  const [error, setError] = useState(false);
+  const feed = useFeed<ComplaintsResponse>("/api/data/vehicle-complaints");
+  const data = feed.data;
 
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/vehicle-complaints");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
-
-  // Group by ticker (the watchlist maps several models per company) and
-  // rank groups by combined crash+fire flags — the most safety-relevant
-  // tickers surface first. This is a display ranking only, not a model
-  // output: no score, no threshold, no trade implication.
+  // one block per company, most crash and fire reports first
   const groups = useMemo(() => {
     const byTicker = new Map<string, VehicleStat[]>();
     for (const v of data?.vehicles || []) {
@@ -82,45 +57,36 @@ export default function VehicleComplaintsView({ onBack }: { onBack: () => void }
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Car size={16} />
         <div>
-          <div className="vt-filings-title">Vehicle Complaints</div>
+          <h1 className="vt-filings-title">Vehicle complaints</h1>
           <div className="vt-filings-sub">
-            NHTSA complaint counts over a curated ticker-mapped watchlist (RAW, not a signal) ·{" "}
-            {data && !data.warming_up ? `${data.count ?? 0} vehicles, ${groups.length} tickers` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
-            <a href="https://www.nhtsa.gov/nhtsa-datasets-and-apis" target="_blank" rel="noreferrer">NHTSA ODI complaints API <ExternalLink size={11} /></a>
+            Safety complaints that drivers filed with the US regulator, NHTSA.{" "}
+            {data && !data.warming_up ? `${data.count ?? 0} vehicles from ${groups.length} carmakers. ` : ""}
+            <a href="https://www.nhtsa.gov/nhtsa-datasets-and-apis" target="_blank" rel="noreferrer">NHTSA data <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — check back shortly.</div>
-      )}
-
-      {!error && !data?.warming_up && (
+      <FeedBody feed={feed}>
+      {data && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            covers a CURATED make/model/year watchlist mapped to public tickers, not the full NHTSA
-            vehicle universe — a make/model absent here was never polled, not screened out for being
-            clean. Groups below are ranked by combined crash+fire flag count, a display ordering only,
-            no score or threshold applied.
+            This is a chosen list of popular models from listed carmakers, not every vehicle. A model that is missing here was
+            not checked, which does not mean that it has no complaints. Companies with the most crash and fire reports come first.
           </div>
           <div className="vt-filings-sub">
-            hypothesis under research (gate-locked, gate 1 not attempted): complaint-rate acceleration
-            per make/model — especially crash/fire flags — precedes recalls and NHTSA investigations,
-            which move automakers and their suppliers. Nothing below reflects that hypothesis yet — this
-            is a raw per-vehicle count table, no velocity/rate model applied. "Total complaints" is the
-            API's all-time cumulative count for that make/model/year, not a count of new complaints this
-            window; crash/fire counts are flag totals within the same fetched set.
+            Counts are all complaints ever filed for that model and year, and a model that sells more gets more of them.
+            Complaints are what drivers report and are not confirmed defects. This shows the reported numbers. It is not a
+            forecast. We tested whether a jump in complaints predicts the carmaker's stock. It did not (September 2026).
           </div>
 
-          {!data && <div className="vt-filings-state">Loading latest complaint stats…</div>}
-          {data && groups.length === 0 && <div className="vt-filings-state">No complaint data in the current watchlist window.</div>}
+          {groups.length === 0 && <div className="vt-filings-state">No complaints are on file yet.</div>}
 
           {groups.map((g) => (
             <div key={g.ticker}>
               <div className="vt-filings-sub vt-shortvol-topheader">
-                <span className="vt-filings-ticker">{g.ticker}</span> · {fmt(g.totalComplaints)} complaints ·{" "}
-                {fmt(g.totalCrash)} crash · {fmt(g.totalFire)} fire
+                <span className="vt-filings-ticker">{g.ticker}</span> {fmt(g.totalComplaints)} complaints ·{" "}
+                {fmt(g.totalCrash)} with a crash · {fmt(g.totalFire)} with a fire
               </div>
               <div className="vt-filings-tablewrap">
                 <table className="vt-filings-table">
@@ -145,8 +111,10 @@ export default function VehicleComplaintsView({ onBack }: { onBack: () => void }
               </div>
             </div>
           ))}
+          <div className="vt-filings-sub vt-streams-foot">Source: {data.attribution ?? "NHTSA Office of Defects Investigation"}, US government data.</div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

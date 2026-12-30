@@ -55,3 +55,11 @@ test("line icons, not typed signs, in the panels, the Legend, the Time Machine a
   assert.ok(chrome.length > 100_000);
   for (const src of [...files, chrome]) assert.doesNotMatch(src.replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, ""), /[▶❚⏸⟲✕▾]/);
 });
+
+test("a note with a link in it reads as one sentence, not a column for each piece", () => {
+  // .vt-legend-note lays its pieces out in a row; the words before a link, the link and the rest were three of them
+  assert.match(bare(read("../index.css")), /\.vt-legend-note \{[^}]*display: inline-flex/);
+  assert.match(bare(read("../mapClear.css")), /\.vt-legend-note:has\(> a\) \{ display: block;/);
+  const main = read("../main.tsx");
+  assert.ok(main.indexOf("index.css") > -1 && main.indexOf("index.css") < main.indexOf("mapClear.css"));
+});

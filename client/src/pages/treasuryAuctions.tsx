@@ -1,15 +1,12 @@
-// TreasuryAuctionsView — US Treasury auction results, #/data/treasury-auctions.
-// server/treasuryAuctions.ts (BUILD ORDER 2 #4, 2026-07-05) shipped the
-// API-only route (/api/data/treasury-auctions, keyless TreasuryDirect TA_WS)
-// with no client view — same "shipped-data-no-UI" gap class as secFtd.tsx/
-// tff.tsx (2026-08-16). RAW display of primary-market results (bid-to-cover
-// + bidder-class shares) only — NOT a signal; the module's own hypothesis
-// note (bid-to-cover deterioration / rising dealer take precede rate-regime
-// shifts) stays gate-locked. The classic tail-vs-when-issued stress metric
-// needs a 1pm-ET WI quote, which is paid data — never faked here. Reuses the
-// generic .vt-filings-*/.vt-shortvol-* CSS — no new styles.
-import { useEffect, useMemo, useState } from "react";
+// US Treasury auctions (#/data/treasury-auctions): results of the last 30 days
+// from TreasuryDirect (server/treasuryAuctions.ts). Reported numbers, plus the
+// buyers' shares worked out from them.
+import { CopyLink } from "@/components/CopyLink";
+import { useMemo } from "react";
 import { ArrowLeft, ExternalLink, Tag } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { auctionLabel, auctionRateText, isInflationProtected } from "@/lib/pageFigures";
+import { dayWords } from "@/lib/dayWords";
 
 interface AuctionRec {
   cusip: string;
@@ -17,11 +14,14 @@ interface AuctionRec {
   issue_date: string | null;
   maturity_date: string | null;
   type: string;
+  inflation_indexed?: boolean | null;
+  floating_rate?: boolean | null;
   term: string | null;
   reopening: boolean | null;
   bid_to_cover: number | null;
   high_yield: number | null;
   high_discount_rate: number | null;
+  high_discount_margin?: number | null;
   total_accepted: number | null;
   competitive_accepted: number | null;
   primary_dealer_accepted: number | null;
@@ -35,40 +35,21 @@ interface AuctionsResponse {
   attribution?: string;
   time?: string;
   count?: number;
-  note?: string;
   warming_up?: boolean;
   auctions?: AuctionRec[];
 }
 
-const fmtRate = (n: number | null | undefined) => (n == null ? "—" : `${n.toFixed(3)}%`);
 const fmtRatio = (n: number | null | undefined) => (n == null ? "—" : n.toFixed(2));
 const pct = (n: number | null | undefined) => (n == null ? "—" : `${(n * 100).toFixed(1)}%`);
-/** Same "compute a share the server already computes dealer_take from"
- *  idiom, applied to the two bidder classes the route doesn't precompute —
- *  identical inputs (accepted / competitive_accepted), just not shipped
- *  server-side because dealer_take is the only one the hypothesis names. */
+/** A buyer group's share of what was accepted in the competitive bidding. */
 const shareOf = (part: number | null, whole: number | null): number | null =>
   part != null && whole != null && whole > 0 ? part / whole : null;
 
 const ROW_CAP = 60;
 
 export default function TreasuryAuctionsView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<AuctionsResponse | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/treasury-auctions");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<AuctionsResponse>("/api/data/treasury-auctions");
+  const data = feed.data;
 
   const rows = useMemo(() => {
     return (data?.auctions || [])
@@ -77,8 +58,6 @@ export default function TreasuryAuctionsView({ onBack }: { onBack: () => void })
       .slice(0, ROW_CAP)
       .map((a) => ({
         ...a,
-        rate: a.high_yield ?? a.high_discount_rate,
-        rate_kind: a.high_yield != null ? "yield" : a.high_discount_rate != null ? "discount" : null,
         direct_take: shareOf(a.direct_accepted, a.competitive_accepted),
         indirect_take: shareOf(a.indirect_accepted, a.competitive_accepted),
       }));
@@ -90,67 +69,70 @@ export default function TreasuryAuctionsView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Tag size={16} />
         <div>
-          <div className="vt-filings-title">US Treasury Auctions</div>
+          <h1 className="vt-filings-title">US Treasury auctions</h1>
           <div className="vt-filings-sub">
-            primary-market results — bid-to-cover + bidder-class shares (stress PROXY, not a signal) ·{" "}
-            {data?.count != null ? `${data.count} auctions, last 30 days` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
+            How much demand each sale of government debt drew, and who bought it.{" "}
+            {data?.count != null && !feed.warming ? `${data.count} auctions in the last 30 days. ` : ""}
             <a href="https://www.treasurydirect.gov/auctions/auction-query/" target="_blank" rel="noreferrer">TreasuryDirect <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — check back shortly.</div>
-      )}
-
-      {!error && !data?.warming_up && (
+      <FeedBody feed={feed}>
+      {data && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            results-complete Bill/Note/Bond/TIPS/FRN/CMB auctions from the last 30 days, TreasuryDirect TA_WS.
-            dealer/direct/indirect take are DERIVED shares of competitive accepted, not published fields.
+            Bid-to-cover is the amount bid for each dollar sold. A higher number means more demand. Dealers are the banks that
+            must bid, direct bidders buy for themselves, and indirect bidders buy through a dealer, foreign central banks
+            among them. We work out the three shares from the accepted amounts.
           </div>
           <div className="vt-filings-sub">
-            hypothesis under research (gate-locked, no trailing-history determination yet): bid-to-cover
-            deterioration and a rising dealer take (dealers absorb what investors won't) precede rate-regime
-            shifts. Nothing below reflects that hypothesis yet — it is a raw chronological table, no model
-            applied. The classic tail-vs-when-issued stress metric needs a 1pm ET WI quote, which is PAID
-            data and is not shown here.
+            This shows the reported numbers. It is not a forecast. We don't show the "tail", the gap to the yield expected just
+            before the sale, because that yield is paid data.
           </div>
 
+          {rows.some(isInflationProtected) && (
+            <div className="vt-filings-sub">
+              Inflation-protected securities (TIPS) are sold at a real yield, which is the return on top of inflation. It is
+              lower than the other yields for that reason, and the two should not be compared.
+            </div>
+          )}
+
           <div className="vt-filings-sub vt-shortvol-topheader">
-            most recent {ROW_CAP} results, newest first · RAW figures, no model applied
+            {(data.count ?? 0) > rows.length ? `The newest ${rows.length} of ${data.count} results.` : "Newest first."}
           </div>
-          {!data && <div className="vt-filings-state">Loading latest auction results…</div>}
-          {data && rows.length === 0 && <div className="vt-filings-state">No results-complete auctions in the last 30 days.</div>}
+          {rows.length === 0 && <div className="vt-filings-state">No auction has finished in the last 30 days.</div>}
           {rows.length > 0 && (
             <div className="vt-filings-tablewrap">
               <table className="vt-filings-table">
                 <thead>
                   <tr>
                     <th>Date</th><th>Security</th><th className="num">Bid-to-cover</th>
-                    <th className="num">High rate</th><th className="num">Dealer take</th>
-                    <th className="num">Direct take</th><th className="num">Indirect take</th>
+                    <th className="num">High rate</th><th className="num">Dealers' share</th>
+                    <th className="num">Direct share</th><th className="num">Indirect share</th>
                   </tr>
                 </thead>
                 <tbody>
                   {rows.map((r) => (
                     <tr key={r.cusip + r.auction_date}>
-                      <td data-l="Date"><span className="vt-filings-ticker">{r.auction_date}</span></td>
-                      <td data-l="Security">{r.type}{r.term ? ` ${r.term}` : ""}{r.reopening ? " (reopen)" : ""}</td>
+                      <td data-l="Date"><span className="vt-filings-ticker">{dayWords(r.auction_date)}</span></td>
+                      <td data-l="Security">{auctionLabel(r)}</td>
                       <td data-l="Bid-to-cover" className="num">{fmtRatio(r.bid_to_cover)}</td>
-                      <td data-l="High rate" className="num">{fmtRate(r.rate)}{r.rate_kind === "discount" ? " disc" : ""}</td>
-                      <td data-l="Dealer take" className="num">{pct(r.dealer_take)}</td>
-                      <td data-l="Direct take" className="num">{pct(r.direct_take)}</td>
-                      <td data-l="Indirect take" className="num">{pct(r.indirect_take)}</td>
+                      <td data-l="High rate" className="num">{auctionRateText(r)}</td>
+                      <td data-l="Dealers' share" className="num">{pct(r.dealer_take)}</td>
+                      <td data-l="Direct share" className="num">{pct(r.direct_take)}</td>
+                      <td data-l="Indirect share" className="num">{pct(r.indirect_take)}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
+          <div className="vt-filings-sub vt-streams-foot">Source: {data.attribution ?? "U.S. Department of the Treasury (TreasuryDirect)"}, public domain.</div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

@@ -18,13 +18,16 @@ import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowDownRight, ArrowUpRight, FlaskConical, LogIn, RefreshCw, Target } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
 import { authErrorKind, notifySessionExpired, SESSION_EXPIRED_NOTICE } from "@/lib/authExpiry";
 import {
   type ForecastReport, type ForecastCall, type CalBin, type Accuracy, type DailyCall, type DailyAccuracy, type DailyReport, type Horizon,
   GROUP_LABEL, VOL_LABEL, RANGE_SOURCE_LABEL, pct, usd, bandPct, ageText, callState, skillText, calChart, dotRadius, forecastKpis,
   dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, shortDate, fixed,
+  FORECAST_FAILED, staleForecastLine, withoutFileNames,
 } from "@/lib/forecast";
 import { Bar, KpiStrip, KpiTile, Panel } from "./cockpit";
+import { dayWords } from "@/lib/dayWords";
 
 const POLL_MS = 5 * 60_000;
 type Filter = "all" | "index" | "position" | "candidate";
@@ -66,6 +69,8 @@ export default function ForecastPage() {
   const setHorizon = (h: Horizon) => { setHorizonState(h); storeHorizon(h); };
   const now = Date.now();
   const rep = q.data;
+  const refreshAuthErr = q.isError ? authErrorKind(q.error) : null;
+  const stale = staleForecastLine(q.isError, refreshAuthErr, rep?.generated_at, now);
   const daily = horizon === "daily";
   const dl = rep?.daily?.latest ?? null;
   const wl = rep?.latest ?? null;
@@ -84,7 +89,7 @@ export default function ForecastPage() {
           {daily && dl ? (
             <>
               <span>made <b>{ageText(dl.made_at, now)}</b> ago</span>
-              <span>base close <b>{dl.base_date}</b></span>
+              <span>base close <b>{dayWords(dl.base_date)}</b></span>
               <span>target close <b>{dl.session}</b></span>
               <span>model <b>{dl.model_version}</b> · range <b>{dl.range_model_version}</b></span>
               {!dl.on_time ? <span className="vt-fc-warn">late batch — made after the session opened (rest-of-day calls)</span> : null}
@@ -93,8 +98,8 @@ export default function ForecastPage() {
           {!daily && wl ? (
             <>
               <span>made <b>{ageText(wl.made_at, now)}</b> ago</span>
-              <span>base close <b>{wl.base_date}</b></span>
-              <span>horizon → <b>{wl.horizon_end}</b></span>
+              <span>base close <b>{dayWords(wl.base_date)}</b></span>
+              <span>horizon → <b>{dayWords(wl.horizon_end)}</b></span>
               <span>model <b>{wl.model_version}</b></span>
               {!wl.on_time ? <span className="vt-fc-warn">late batch — made after the first horizon session opened</span> : null}
             </>
@@ -124,9 +129,21 @@ export default function ForecastPage() {
         </div>
       ) : q.isError && !rep ? (
         <div className="vt-fc-state" data-tone="red" role="alert">
-          <b>Forecast service unavailable.</b> {String(q.error instanceof Error ? q.error.message : q.error).slice(0, 160)} — the page retries every 5 minutes.
+          <b>The forecast didn't load.</b> {extractErrorMessage(q.error, FORECAST_FAILED)} The page tries again every 5 minutes.
         </div>
-      ) : rep ? (daily ? <DailyView rep={rep} now={now} /> : <WeeklyView rep={rep} now={now} />) : null}
+      ) : rep ? (<>
+        {stale ? (
+          <div className="vt-fc-state" data-tone="orange" data-vt-fc-stale role="status">
+            {stale}
+            {refreshAuthErr === "unauthorized" ? (
+              <div><button type="button" className="vt-fc-btn" style={{ marginTop: 10 }} onClick={() => notifySessionExpired("/api/forecast")}>
+                <LogIn size={13} aria-hidden="true" /> Sign in
+              </button></div>
+            ) : null}
+          </div>
+        ) : null}
+        {daily ? <DailyView rep={rep} now={now} /> : <WeeklyView rep={rep} now={now} />}
+      </>) : null}
     </div>
   );
 }
@@ -167,7 +184,7 @@ function WeeklyView({ rep, now }: { rep: ForecastReport; now: number }) {
           {!latest.candidates_available ? <p className="vt-fc-note">No scan candidates were available when this batch was made (the scan had not run since the last restart) — positions and SPY only.</p> : null}
           {latest.skipped.length ? <p className="vt-fc-note">Not forecast: {latest.skipped.map((s) => `${s.symbol} (${s.reason.replace(/_/g, " ")})`).join(", ")}.</p> : null}
           <p className="vt-fc-note">
-            Range = 68% band of a zero-drift lognormal; {latest.iv_names} of {latest.n_forecasts} use chain IV30{latest.iv_day ? ` (options archive, ${latest.iv_day})` : ""}, the rest 20-day realized vol.
+            Range = 68% band of a zero-drift lognormal; {latest.iv_names} of {latest.n_forecasts} use chain IV30{latest.iv_day ? ` (options archive, ${dayWords(latest.iv_day)})` : ""}, the rest 20-day realized vol.
             {latest.candidates_scan_at ? ` Candidates from the scan at ${new Date(latest.candidates_scan_at).toLocaleString("en-US", { timeZone: "America/New_York", month: "short", day: "numeric", hour: "numeric", minute: "2-digit" })} ET.` : ""}
           </p>
         </Bar>
@@ -191,7 +208,7 @@ function WeeklyView({ rep, now }: { rep: ForecastReport; now: number }) {
                 <tbody>
                   {rep.weeks.map((w) => (
                     <tr key={w.week_key}>
-                      <td className="vt-fc-m">{w.week_key}{w.on_time ? "" : " · late"}</td><td className="vt-fc-m">{w.base_date}</td><td className="vt-fc-m">{w.n}</td>
+                      <td className="vt-fc-m">{w.week_key}{w.on_time ? "" : " · late"}</td><td className="vt-fc-m">{dayWords(w.base_date)}</td><td className="vt-fc-m">{w.n}</td>
                       <td className="vt-fc-m">{w.resolved}</td><td className="vt-fc-m">{w.resolved ? `${w.hits} (${pct(w.hit_rate)})` : "—"}</td>
                       <td className="vt-fc-m">{w.brier ?? "—"}</td><td className="vt-fc-m">{pct(w.in_range_rate)}</td><td className="vt-fc-m">{w.model_version}</td>
                     </tr>
@@ -204,8 +221,8 @@ function WeeklyView({ rep, now }: { rep: ForecastReport; now: number }) {
       </div>
 
       <footer className="vt-ck-foot">
-        <p>{rep.method}</p>
-        {rep.caveats.map((c) => <p key={c}>{c}</p>)}
+        <p>{withoutFileNames(rep.method)}</p>
+        {rep.caveats.map((c) => <p key={c}>{withoutFileNames(c)}</p>)}
       </footer>
     </>
   );
@@ -225,7 +242,7 @@ function DailyView({ rep, now }: { rep: ForecastReport; now: number }) {
   }, [latest]);
   const kpis = useMemo(() => dailyKpis(d), [d]);
   if (!d) {
-    return <div className="vt-fc-state" data-vt-fc-daily="absent"><b>No daily forecast on this server yet.</b> The daily horizon arrives with the next deploy; the weekly view is unchanged.</div>;
+    return <div className="vt-fc-state" data-vt-fc-daily="absent"><b>There is no daily forecast yet.</b> The weekly view still works.</div>;
   }
   return (
     <>
@@ -288,8 +305,8 @@ function DailyView({ rep, now }: { rep: ForecastReport; now: number }) {
         </div>
       )}
       <footer className="vt-ck-foot">
-        <p>{d.method}</p>
-        {d.caveats.map((c) => <p key={c}>{c}</p>)}
+        <p>{withoutFileNames(d.method)}</p>
+        {d.caveats.map((c) => <p key={c}>{withoutFileNames(c)}</p>)}
       </footer>
     </>
   );
@@ -319,7 +336,7 @@ function DailyCallCard({ c, now }: { c: DailyCall; now: number }) {
           <span className="vt-fc-bar" aria-hidden="true"><span /></span>
           <span className="vt-fc-m">{usd(c.range_hi)}</span>
         </div>
-        <div className="vt-fc-meta vt-fc-m">{c.timing === "pre_open" ? `${c.base_date} close` : "price when made"} {usd(c.spot)} · {b.down.toFixed(2)}% / +{b.up.toFixed(2)}% · {RANGE_SOURCE_LABEL[c.range_source] ?? c.range_source}</div>
+        <div className="vt-fc-meta vt-fc-m">{c.timing === "pre_open" ? `${dayWords(c.base_date)} close` : "price when made"} {usd(c.spot)} · {b.down.toFixed(2)}% / +{b.up.toFixed(2)}% · {RANGE_SOURCE_LABEL[c.range_source] ?? c.range_source}</div>
         {lv && !c.score ? <div className="vt-fc-live vt-fc-m" title="Display only, never scored: the band re-centred on the latest price with the variance still to come">{liveText(c, lv, now)}</div> : null}
         {c.score?.status === "resolved" ? (
           <div className="vt-fc-meta vt-fc-m">closed {usd(c.score.realized_close)} ({(c.score.realized_ret_pct ?? 0) >= 0 ? "+" : ""}{(c.score.realized_ret_pct ?? 0).toFixed(2)}%) · {c.score.in_range ? "inside" : "outside"} range · Brier {c.score.brier?.toFixed(3)}</div>
@@ -353,7 +370,6 @@ function StudyCard({ d }: { d: DailyReport }) {
       <div className="vt-fc-meta vt-fc-m">
         direction: {x.passed} of {x.tests} pre-registered features beat the base rate · SPY base rate {pct(x.spy_base_rate, 1)} up, Brier {x.spy_brier_base_rate.toFixed(4)} vs coin flip 0.25 ({signedPct(x.spy_skill_vs_coinflip)}) — the drift, not a signal
       </div>
-      <div className="vt-fc-meta">{r.doc} · {x.doc}</div>
     </div>
   );
 }
@@ -375,7 +391,7 @@ function CallCard({ c }: { c: ForecastCall }) {
       <div className="vt-ck-ph">
         <span className="vt-fc-sym">{c.symbol}</span>
         <span className="vt-fc-chip" data-small="true">{GROUP_LABEL[c.group] ?? c.group}</span>
-        <span className="vt-fc-state-badge" data-state={st}>{st === "open" ? `open → ${c.horizon_end}` : st === "no-data" ? "no price data" : st}</span>
+        <span className="vt-fc-state-badge" data-state={st}>{st === "open" ? `open → ${dayWords(c.horizon_end)}` : st === "no-data" ? "no price data" : st}</span>
       </div>
       <div className="vt-ck-pb">
         <div className="vt-fc-call">
@@ -390,9 +406,9 @@ function CallCard({ c }: { c: ForecastCall }) {
         </div>
         <div className="vt-fc-meta vt-fc-m">spot {usd(c.spot)} · {b.down.toFixed(1)}% / +{b.up.toFixed(1)}% · {VOL_LABEL[c.vol_source] ?? c.vol_source}</div>
         {c.score?.status === "resolved" ? (
-          <div className="vt-fc-meta vt-fc-m">closed {usd(c.score.realized_close)} on {c.score.resolved_date} ({(c.score.realized_ret_pct ?? 0) >= 0 ? "+" : ""}{(c.score.realized_ret_pct ?? 0).toFixed(2)}%) · {c.score.in_range ? "inside" : "outside"} range · Brier {c.score.brier?.toFixed(3)}</div>
+          <div className="vt-fc-meta vt-fc-m">closed {usd(c.score.realized_close)} on {dayWords(c.score.resolved_date)} ({(c.score.realized_ret_pct ?? 0) >= 0 ? "+" : ""}{(c.score.realized_ret_pct ?? 0).toFixed(2)}%) · {c.score.in_range ? "inside" : "outside"} range · Brier {c.score.brier?.toFixed(3)}</div>
         ) : null}
-        <div className="vt-fc-meta">base {c.base_date} · {c.model_version}</div>
+        <div className="vt-fc-meta">base {dayWords(c.base_date)} · {c.model_version}</div>
       </div>
     </article>
   );
@@ -483,11 +499,11 @@ function ModelCard({ latest }: { latest: NonNullable<ForecastReport["latest"]> }
   const v = latest.model.validation;
   return (
     <div className="vt-fc-model">
-      <div className="vt-fc-tl">Model check at fit time ({latest.model_version}, fit {latest.made_at.slice(0, 10)})</div>
+      <div className="vt-fc-tl">Model check at fit time ({latest.model_version}, fit {dayWords(latest.made_at.slice(0, 10))})</div>
       <div className="vt-fc-meta vt-fc-m">
-        holdout {v.n_test} samples from {v.split_date} (trained on {v.n_train} earlier) · Brier {v.brier} vs {v.brier_climatology} always-base-rate · skill {skillText(v.brier_skill)} · hits {pct(v.hit_rate, 1)} · rose {pct(v.test_base_rate, 1)}
+        holdout {v.n_test} samples from {dayWords(v.split_date)} (trained on {v.n_train} earlier) · Brier {v.brier} vs {v.brier_climatology} always-base-rate · skill {skillText(v.brier_skill)} · hits {pct(v.hit_rate, 1)} · rose {pct(v.test_base_rate, 1)}
       </div>
-      <div className="vt-fc-meta">fit on {latest.model.n_samples} weekly samples, {latest.model.first_date} → {latest.model.last_date}, {latest.train_tickers.length} names; features: {latest.model.features.join(", ")}</div>
+      <div className="vt-fc-meta">fit on {latest.model.n_samples} weekly samples, {dayWords(latest.model.first_date)} → {dayWords(latest.model.last_date)}, {latest.train_tickers.length} names; features: {latest.model.features.join(", ")}</div>
     </div>
   );
 }

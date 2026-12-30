@@ -40,10 +40,26 @@ export function ageLabel(asOfMs: number | null | undefined, nowMs: number): stri
   return d < 60000 ? "under a minute ago" : `${span(d)} ago`;
 }
 
+/** One turn of the page's two-minute timer: the clock moves on every turn, so
+ *  ages stay right when the update that goes with it fails. */
+export const refreshTurn = (retry: () => void, setNow: (ms: number) => void, clock: () => number = Date.now) => (): void => {
+  setNow(clock());
+  retry();
+};
+
 /** Signed, one decimal; a missing prior week is a dash, not 0%. */
 export function signedPct(p: number | null | undefined): string {
   if (typeof p !== "number" || !Number.isFinite(p)) return "—";
   return `${p > 0 ? "+" : ""}${p.toFixed(1)}%`;
+}
+
+/** The Saturday that ends the week a rail report covers. The dates in the
+ *  regulator's file are the Wednesdays the reports are due, and the carloads run
+ *  from Sunday to the Saturday before (49 CFR 1250.1). */
+export function railWeekEnd(reportDay: string): string {
+  const t = Date.parse(`${reportDay}T00:00:00Z`);
+  if (!Number.isFinite(t)) return reportDay;
+  return new Date(t - (new Date(t).getUTCDay() + 1) * 86400000).toISOString().slice(0, 10);
 }
 
 /** Days between the newest archived week and now: the rail archive is

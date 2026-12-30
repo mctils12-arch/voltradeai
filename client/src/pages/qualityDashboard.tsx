@@ -1,18 +1,12 @@
-// QualityDashboardView — MAP V2 ROADMAP R6(b) DATA-QUALITY dashboard
-// (#/data/quality). Charter directive 2026-07-04: "dashboards from
-// monitoring we already emit, no new collection." Three honest readings,
-// each already computed elsewhere and simply surfaced here in one place:
-// (1) feed health across every archived stream, (2) archive growth by
-// kind, (3) imagery-verification coverage for sites/ports/plants — the
-// PREMIUM EXPERIENCE STANDARD's "every number visibly carries freshness,
-// provenance, and confidence" clause applied at the platform level rather
-// than the per-stream level (streams.tsx) or the per-layer one (the layer
-// panel's contract chip, server/layerContract.ts).
-// Mobile-first (390px primary). DESIGN.md-governed: reuses the
-// .vt-filings-* shell + theme tokens only.
+// Data quality (#/data/quality): how fresh each source and map layer is, how
+// much position data was checked against pictures, one archive compared with its
+// source's own record, and what we hold. Five separate reads, so one that fails
+// says so in its own section and leaves the others up.
+import { CopyLink } from "@/components/CopyLink";
 import { fmtAgeH, layerHealthSummary, shownLayerRows, SOURCE_LABEL, type LayerHealthEntry } from "@/lib/layerContractView";
 import { useEffect, useMemo, useState } from "react";
 import { ArrowLeft, ShieldCheck, RefreshCw, Database } from "lucide-react";
+import { FeedBody, fetchJson, useFeed } from "@/lib/feed";
 import { firesCheckLines, type FiresCheck } from "@/lib/archiveChecks";
 import { archiveRows, fmtBytes, offsiteLines, type ArchiveStats, type OffloadStatus } from "@/lib/archiveView";
 import {
@@ -44,10 +38,9 @@ const HEALTH_COLOR: Record<"live" | "recent" | "stale" | "no_data", string> = {
   stale: "var(--accent-orange)",
   no_data: "var(--text-tertiary)",
 };
-// the Feed health buckets hold the freshness table's verdicts (2026-12-16,
-// server/streamsInventory.ts judgeStreamHealth), so they are named in its words
+// these groups hold the freshness table's verdicts, so they are named in its words
 const HEALTH_LABEL: Record<"live" | "recent" | "stale" | "no_data", string> = {
-  live: "fresh", recent: "not judged", stale: "late or stale", no_data: "no data",
+  live: "on time", recent: "not judged", stale: "late or stale", no_data: "no data",
 };
 
 function pct(verified: number, total: number): number {
@@ -58,9 +51,8 @@ function pct(verified: number, total: number): number {
 const ARCHIVES_SHOWN = 12;
 
 export default function QualityDashboardView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<QualityPayload | null>(null);
-  const [error, setError] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
+  const feed = useFeed<QualityPayload>("/api/data/quality-dashboard");
+  const data = feed.data;
   // Archive checks (2026-11-20): an archive compared with its source's own
   // record. Its own request and its own failure: the panel above does not
   // depend on it.
@@ -80,9 +72,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
   const [allLayers, setAllLayers] = useState(false);
   const loadFresh = async () => {
     try {
-      const r = await fetch("/api/data/freshness");
-      if (!r.ok) throw new Error(String(r.status));
-      const body: unknown = await r.json();
+      const body: unknown = await fetchJson("/api/data/freshness");
       // a 200 that is not the table (a bare {} did this, 2026-12-07) is "did not load", never a crash
       if (!isFreshnessTable(body)) throw new Error("not a freshness table");
       setFresh(body);
@@ -92,39 +82,27 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
     }
   };
   const loadArchive = async () => {
-    const get = async (url: string) => { const r = await fetch(url); if (!r.ok) throw new Error(String(r.status)); return r.json(); };
-    const [st, off] = await Promise.allSettled([get("/api/data/archive/stats"), get("/api/data/archive/offload-status")]);
+    const [st, off] = await Promise.allSettled([fetchJson("/api/data/archive/stats"), fetchJson("/api/data/archive/offload-status")]);
     if (st.status === "fulfilled") setStats(st.value);
     if (off.status === "fulfilled") setOffload(off.value);
     setArchiveError({ stats: st.status === "rejected", offload: off.status === "rejected" });
   };
   const loadChecks = async () => {
     try {
-      const r = await fetch("/api/data/fires/completeness");
-      if (!r.ok) throw new Error(String(r.status));
-      setFiresCheck(await r.json());
+      setFiresCheck(await fetchJson("/api/data/fires/completeness"));
       setFiresCheckError(false);
     } catch {
       setFiresCheckError(true);
     }
   };
 
-  const load = async () => {
-    setRefreshing(true);
-    try {
-      const r = await fetch("/api/data/quality-dashboard");
-      // crash-guard (repair 2026-08-06): a JSON-bodied 5xx parsed fine and
-      // crashed downstream on missing fields — route errors to the error state.
-      if (!r.ok) throw new Error(String(r.status));
-      setData(await r.json());
-      setError(false);
-    } catch {
-      setError(true);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-  useEffect(() => { void load(); void loadChecks(); void loadArchive(); void loadFresh(); }, []);
+  const loadParts = () => { void loadChecks(); void loadArchive(); void loadFresh(); };
+  useEffect(() => { loadParts(); }, []);
+  // a part that failed again keeps its last figures; the page names it
+  const oldParts = [
+    freshError && fresh ? "the freshness table" : "", firesCheckError && firesCheck ? "the fires check" : "",
+    archiveError.stats && stats ? "the list of files" : "", archiveError.offload && offload ? "the off-site copy" : "",
+  ].filter(Boolean);
   const rows = useMemo(() => archiveRows(stats, offload, Date.now()), [stats, offload]);
   const shownRows = allArchives ? rows : rows.slice(0, ARCHIVES_SHOWN);
 
@@ -142,7 +120,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
     const v = data.verification;
     return [
       { name: "Strategic sites", cat: v.sites },
-      { name: "Port geofences", cat: v.ports },
+      { name: "Port areas", cat: v.ports },
       { name: "US power plants", cat: v.plants },
     ];
   }, [data]);
@@ -153,38 +131,35 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <ShieldCheck size={16} />
         <div>
-          <div className="vt-filings-title">Data quality</div>
+          <h1 className="vt-filings-title">Data quality</h1>
           <div className="vt-filings-sub">
-            {data ? "feed health, archive growth, and imagery-verification coverage — all from monitoring we already run"
-              : error ? "dashboard unavailable — retry below" : "loading…"}
+            How fresh our data is, how much of it we have checked, and how much we hold.
           </div>
         </div>
-        <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={() => { void load(); void loadChecks(); void loadArchive(); void loadFresh(); }}
-                style={{ marginLeft: "auto" }} disabled={refreshing}>
-          <RefreshCw size={15} className={refreshing ? "vt-spin" : undefined} />
+        <CopyLink />
+        <button className="vt-icon-btn" aria-label="Refresh dashboard" onClick={() => { feed.retry(); loadParts(); }}
+                style={{ marginLeft: "auto" }} disabled={feed.loading}>
+          <RefreshCw size={15} className={feed.loading ? "vt-spin" : undefined} />
         </button>
       </div>
 
       <div className="vt-streams-body om-sb">
-        {error && !data && (
-          <div className="vt-filings-state">
-            Could not load the dashboard. <button type="button" className="vt-graph-example" onClick={() => void load()}>Retry</button>
-          </div>
-        )}
-
+        <FeedBody feed={feed}>
+        {feed.error && <div className="vt-filings-sub">The last update didn't load. This is the one before it.</div>}
+        {oldParts.length > 0 && <div className="vt-filings-sub" role="status">Not updated at the last try, so these are from the read before: {oldParts.join(", ")}.</div>}
         {data && (
           <>
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Feed health</span>
+                <h2>Data sources</h2>
                 <span className="vt-quality-section-sub">
                   {data.streams_warming_up
-                    ? "streams inventory still warming up — first archive scan in progress"
-                    : `${data.streams.total} archived streams`}
+                    ? "the server is still counting them after a restart"
+                    : `${data.streams.total} sources that we record`}
                 </span>
               </div>
               <div className="vt-quality-grid">
-                {healthRows.map((h) => (
+                {!data.streams_warming_up && healthRows.map((h) => (
                   <div key={h.key} className="vt-quality-tile" data-vt-quality-health={h.key}>
                     <div className="vt-quality-tile-value" style={{ color: h.color }}>{h.count}</div>
                     <div className="vt-quality-tile-label">{h.label}</div>
@@ -195,44 +170,47 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                 ))}
               </div>
               <div className="vt-filings-sub vt-streams-foot">
-                Each stream is judged by the same freshness table shown below — see the full{" "}
+                Each source is judged against how often it normally updates. The list of{" "}
                 <a href="#/data/streams" onClick={(e) => { e.preventDefault(); window.location.hash = "#/data/streams"; }}>
-                  streams inventory
-                </a> for a per-stream breakdown.
+                  data sources
+                </a> shows them one by one.
               </div>
             </section>
 
             <section className="vt-quality-section" data-vt-quality-freshness>
               <div className="vt-quality-section-head">
-                <span>Freshness</span>
+                <h2>Freshness</h2>
                 <span className="vt-quality-section-sub">
-                  every archive, FAA cycle, scheduled job and built map dataset against its own expected cadence
+                  every source, scheduled job and map dataset, against how often it should update
                 </span>
               </div>
-              {freshError && !fresh && <div className="vt-filings-sub">The freshness table did not load. Refresh asks again.</div>}
+              {freshError && !fresh && <div className="vt-filings-sub" role="alert">The freshness table didn't load.{" "}<button type="button" className="vt-feed-retry" onClick={() => void loadFresh()}>Try again</button></div>}
               {!freshError && !fresh && <div className="vt-filings-sub">Loading…</div>}
               {fresh && (
                 <>
                   <div className="vt-filings-sub" data-vt-fresh-summary>
                     {freshnessSummary(fresh)}
-                    {fresh.missing_inputs.length > 0 && ` · not yet read: ${fresh.missing_inputs.join("; ")}`}
+                    {fresh.missing_inputs.length > 0 && ` · ${fresh.missing_inputs.length} part${fresh.missing_inputs.length === 1 ? "" : "s"} of the table not read yet`}
                   </div>
                   <div className="vt-filings-tablewrap vt-tablewrap-flow">
                     <table className="vt-filings-table">
                       <thead>
-                        <tr><th>Source</th><th>Kind</th><th>Newest record</th><th className="num">Expected</th><th className="num">Age</th><th>Status</th></tr>
+                        <tr><th>Source</th><th>Kind</th><th>Newest record</th><th className="num">Should update</th><th className="num">Age</th><th>Status</th></tr>
                       </thead>
                       <tbody>
                         {shownFreshRows(fresh, allFresh).map((r) => (
                           <tr key={r.id} data-vt-fresh={r.id} data-vt-fresh-status={r.status} title={r.note ?? undefined}>
                             <td data-l="Source">
-                              {r.label}
-                              {/* a problem row says why, readable without hover (390 px has none) */}
-                              {FRESH_ALARM.includes(r.status) && r.note && <div className="vt-filings-sub" data-vt-fresh-why style={{ maxWidth: "60ch" }}>{r.note}</div>}
+                              {/* one flex item, as in the layers table below: the note ran over the label on a phone */}
+                              <div style={{ minWidth: 0, textAlign: "left" }}>
+                                {r.label}
+                                {/* a problem row says why, readable without hover (390 px has none) */}
+                                {FRESH_ALARM.includes(r.status) && r.note && <div className="vt-filings-sub" data-vt-fresh-why style={{ maxWidth: "60ch" }}>{r.note}</div>}
+                              </div>
                             </td>
                             <td data-l="Kind">{FRESH_GROUP_LABEL[r.group]}</td>
                             <td data-l="Newest record" style={{ whiteSpace: "nowrap" }}>{fmtUtc(r.newest)}</td>
-                            <td data-l="Expected" className="num" style={{ whiteSpace: "nowrap" }}>{fmtCadence(r.cadence_h)}</td>
+                            <td data-l="Should update" className="num" style={{ whiteSpace: "nowrap" }}>{fmtCadence(r.cadence_h)}</td>
                             <td data-l="Age" className="num" style={{ whiteSpace: "nowrap" }}>{fmtHours(r.age_h)}</td>
                             <td data-l="Status" style={{ color: FRESH_COLOR[r.status], whiteSpace: "nowrap" }}>{FRESH_LABEL[r.status]}</td>
                           </tr>
@@ -246,16 +224,12 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                     </button>
                   )}
                   <div className="vt-filings-sub vt-streams-foot">
-                    Late means older than twice the source's expected cadence, stale five times. An FAA source is fresh on the
-                    cycle in effect and stale once a rollover is a day old. Sources written only when something happens, or
-                    by a session rather than the server, are shown with their age and not judged. A built map dataset (cables,
-                    platforms, pipelines, baked tilesets) is stale once its data, dated by its oldest source, is older than the
-                    limit it declares; its expected column is how often it should be rebuilt, and hovering its row gives the
-                    version, the limit and any refused rebuild. A serving row is a data route's share of
-                    requests answered with a server error over the last hour: late above 5%, stale above 25%; the counters start again
-                    with each deploy, a route's own &quot;warming up&quot; answer in the first 15 minutes after a start is not an error,
-                    and a request lost in a deploy switchover never reaches the server to be counted. A problem row
-                    shows its reason under its name. Read at {fmtUtc(fresh.evaluated_at)}.
+                    Late means more than twice as old as it should be, and stale more than five times. FAA charts and
+                    airport data come in cycles: they are on time while their cycle is in effect. Sources that write only
+                    when something happens, or that are updated by hand, are listed with their age and not judged. A map
+                    dataset, such as cables or pipelines, is stale once its oldest source passes the limit we set for it. A
+                    row marked as serving counts how many requests the server answered with an error in the last hour: late above 5%,
+                    stale above 25%. A row with a problem says why under its name. Read at {fmtUtc(fresh.evaluated_at)}.
                   </div>
                 </>
               )}
@@ -268,8 +242,8 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
               return (
                 <section className="vt-quality-section" data-vt-quality-layers>
                   <div className="vt-quality-section-head">
-                    <span>Map layers</span>
-                    <span className="vt-quality-section-sub">every /data layer against the source that feeds it</span>
+                    <h2>Map layers</h2>
+                    <span className="vt-quality-section-sub">every layer of the data map, against the source that feeds it</span>
                   </div>
                   <div className="vt-filings-sub" data-vt-layers-summary>{layerHealthSummary(layers)}</div>
                   <div className="vt-filings-tablewrap vt-tablewrap-flow">
@@ -304,9 +278,9 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                     </button>
                   )}
                   <div className="vt-filings-sub vt-streams-foot">
-                    A layer is judged by the freshness row of the archive, dataset or FAA cycle that feeds it; a flagged layer is
-                    also dimmed and labelled on its row in the layers panel. A layer the browser fetches straight from its provider,
-                    a bundled reference file, or the basemap is listed as not judged, with its provider named, rather than shown as fresh.
+                    A layer is as fresh as the source behind it. A layer with a problem is also dimmed and labelled in the
+                    layers panel. Layers that your browser loads straight from the provider, and fixed reference maps, are
+                    listed as not judged, with the provider's name.
                   </div>
                 </section>
               );
@@ -314,12 +288,12 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Verification coverage</span>
-                <span className="vt-quality-section-sub">position accuracy, checked against imagery — not every number is 100%, and that's stated honestly</span>
+                <h2>Positions checked</h2>
+                <span className="vt-quality-section-sub">how many positions we have compared with satellite pictures so far</span>
               </div>
               <div className="vt-quality-grid">
                 {verifTiles.map((t) => (
-                  <div key={t.name} className="vt-quality-tile" title={t.cat.method}>
+                  <div key={t.name} className="vt-quality-tile">
                     <div className="vt-quality-tile-value">
                       {t.cat.verified.toLocaleString()}<span className="vt-quality-tile-of">/{t.cat.total.toLocaleString()}</span>
                     </div>
@@ -327,7 +301,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                     <div className="vt-quality-bar-track">
                       <div className="vt-quality-bar-fill" style={{ width: `${pct(t.cat.verified, t.cat.total)}%`, background: "var(--accent)" }} />
                     </div>
-                    <div className="vt-quality-tile-pct">{pct(t.cat.verified, t.cat.total)}% verified</div>
+                    <div className="vt-quality-tile-pct">{pct(t.cat.verified, t.cat.total)}% checked</div>
                   </div>
                 ))}
               </div>
@@ -335,12 +309,12 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section" data-vt-quality-checks>
               <div className="vt-quality-section-head">
-                <span>Archive checks</span>
-                <span className="vt-quality-section-sub">an archive compared with its source's own record, and what was done about the difference</span>
+                <h2>Compared with the source</h2>
+                <span className="vt-quality-section-sub">our recording against the source's own record, and what we did about the difference</span>
               </div>
               <div className="vt-quality-check">
                 <div className="vt-quality-check-name">Active fires (NASA FIRMS)</div>
-                {firesCheckError && !firesCheck && <div className="vt-filings-sub">The check's record did not load. Refresh asks again.</div>}
+                {firesCheckError && !firesCheck && <div className="vt-filings-sub" role="alert">This check didn't load.{" "}<button type="button" className="vt-feed-retry" onClick={() => void loadChecks()}>Try again</button></div>}
                 {!firesCheckError && !firesCheck && <div className="vt-filings-sub">Loading…</div>}
                 {firesCheck && (
                   <ul className="vt-quality-check-lines">
@@ -352,10 +326,10 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section">
               <div className="vt-quality-section-head">
-                <span>Archive growth</span>
+                <h2>How much we hold</h2>
                 <span className="vt-quality-section-sub">
                   <Database size={12} style={{ verticalAlign: -2, marginRight: 3 }} />
-                  {fmtBytes(data.archive.total_bytes)} across {data.archive.total_files.toLocaleString()} files on the volume
+                  {fmtBytes(data.archive.total_bytes)} across {data.archive.total_files.toLocaleString()} files on our server
                 </span>
               </div>
               <div className="vt-quality-kinds">
@@ -372,24 +346,24 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                   );
                 })}
                 {data.archive.kinds.length > 12 && (
-                  <div className="vt-filings-sub">+ {data.archive.kinds.length - 12} smaller archive kinds not shown</div>
+                  <div className="vt-filings-sub">+ {data.archive.kinds.length - 12} smaller ones not shown</div>
                 )}
                 {data.archive.kinds.length === 0 && (
-                  <div className="vt-filings-state">No archive activity recorded yet.</div>
+                  <div className="vt-filings-state">Nothing is recorded yet.</div>
                 )}
               </div>
             </section>
 
             <section className="vt-quality-section" data-vt-quality-files>
               <div className="vt-quality-section-head">
-                <span>Archive files</span>
+                <h2>Archive files</h2>
                 <span className="vt-quality-section-sub">
-                  every archive on the volume: how many files, the first and the newest, and what is held off-site
+                  how many files each source has, the first and the newest, and what is also held off-site
                 </span>
               </div>
-              {archiveError.stats && !stats && <div className="vt-filings-sub">The archive listing did not load. Refresh asks again.</div>}
+              {archiveError.stats && !stats && <div className="vt-filings-sub" role="alert">The list of files didn't load.{" "}<button type="button" className="vt-feed-retry" onClick={() => void loadArchive()}>Try again</button></div>}
               {!archiveError.stats && !stats && <div className="vt-filings-sub">Loading…</div>}
-              {stats && rows.length === 0 && <div className="vt-filings-sub">No archive holds a file yet.</div>}
+              {stats && rows.length === 0 && <div className="vt-filings-sub">No source has a file yet.</div>}
               {rows.length > 0 && (
                 <>
                   <div className="vt-filings-tablewrap vt-tablewrap-flow">
@@ -417,9 +391,9 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                     </button>
                   )}
                   <div className="vt-filings-sub vt-streams-foot">
-                    The newest file's age is counted in UTC days from the date in its name. A source that publishes weekly or
-                    quarterly is not late because its newest file is days old: the streams inventory judges each stream against
-                    its own cadence. An archive with no file on the volume and files off-site has been moved there, not lost.
+                    The age is counted in days from the date in the file's name. A source that publishes weekly or quarterly is
+                    not late because its newest file is days old. A source with no file here and files off-site was moved there,
+                    not lost.
                   </div>
                 </>
               )}
@@ -427,11 +401,11 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
 
             <section className="vt-quality-section" data-vt-quality-offsite>
               <div className="vt-quality-section-head">
-                <span>Off-site copy</span>
-                <span className="vt-quality-section-sub">a second copy of the archive in object storage, checked against the volume</span>
+                <h2>Off-site copy</h2>
+                <span className="vt-quality-section-sub">a second copy of what we record, kept apart from our server and compared with it</span>
               </div>
               <div className="vt-quality-check">
-                {archiveError.offload && !offload && <div className="vt-filings-sub">The off-site status did not load. Refresh asks again.</div>}
+                {archiveError.offload && !offload && <div className="vt-filings-sub" role="alert">The off-site status didn't load.{" "}<button type="button" className="vt-feed-retry" onClick={() => void loadArchive()}>Try again</button></div>}
                 {!archiveError.offload && !offload && <div className="vt-filings-sub">Loading…</div>}
                 {offload && (
                   <ul className="vt-quality-check-lines">
@@ -442,6 +416,7 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
             </section>
           </>
         )}
+        </FeedBody>
       </div>
     </div>
   );

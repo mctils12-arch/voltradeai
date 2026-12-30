@@ -9,6 +9,7 @@ feature set.
 """
 from __future__ import annotations
 
+import sys
 from typing import List, Optional
 
 from .models import (
@@ -113,11 +114,11 @@ def score_valuation(f: Fundamentals) -> Pillar:
         s = _band(-rel, -1.6, -0.6)  # rel<1 (below own median) scores high
         factors.append(Factor("P/E vs 5y median", round(s, 1), 1.3,
                               f"{pe:.0f} vs {f.pe_5y_median:.0f} ({rel:.2f}x)"))
-    if pe and f.sector_pe_median:
-        rel = pe / f.sector_pe_median
+    if pe and f.sector_pe:
+        rel = pe / f.sector_pe
         s = _band(-rel, -1.6, -0.6)
         factors.append(Factor("P/E vs sector", round(s, 1), 1.0,
-                              f"{pe:.0f} vs sector {f.sector_pe_median:.0f}"))
+                              f"{pe:.0f} vs {f.sector_pe:.0f} for its sector's fund"))
     if f.ev_ebitda is not None and f.ev_ebitda > 0:
         factors.append(Factor("EV/EBITDA", round(_band(-f.ev_ebitda, -25, -6), 1), 0.9,
                               f"{f.ev_ebitda:.1f}x (lower cheaper)"))
@@ -175,9 +176,9 @@ def _squeeze_note(o: Ownership) -> str:
                 "catalyst hits. Asymmetric, but elevated shorts can also signal a "
                 "broken story — pair with the fundamental read.")
     if o.insider_net_6m and o.insider_net_6m > 5e5:
-        return "Insiders are net buyers — the people with the most information are accumulating."
+        return "Insiders took on more shares than they sold over the last 6 months. The count can include grants and conversions, not only purchases."
     if o.insider_net_6m and o.insider_net_6m < -5e5:
-        return "Insiders are net sellers over the last 6 months — a yellow flag for demand."
+        return "Insiders sold more shares than they bought over the last 6 months. Many such sales are planned well ahead."
     if o.short_pct_float is None and o.insider_net_6m is None:
         return ""
     return "Balanced supply/demand; no standout squeeze or accumulation signal."
@@ -220,8 +221,12 @@ def score_options(s: OptionsSnapshot) -> Pillar:
         factors.append(Factor("Implied vs realized", round(_band(-ratio, -1.6, -0.9), 1), 0.6,
                               f"IV/HV {ratio:.2f} (>1 = options pricing in extra risk)"))
     score = _weighted(factors)
-    note = "Options pricing in elevated risk." if (score is not None and score < 45) else \
-           ("Calm, fairly-priced options." if score is not None else "")
+    # The options idea below calls premium expensive or cheap by premium_regime; say the same here.
+    from .options import premium_regime
+    rich = premium_regime(s)[0] == "expensive"
+    note = "" if score is None else "Options pricing in elevated risk." if score < 45 else \
+        "No unusual fear in the options, though they cost more than the stock's recent moves." if rich else \
+        "Calm options pricing."
     return _pillar("Options", factors, note)
 
 
@@ -247,15 +252,14 @@ class FilingReasoner:
         if self.llm is not None:
             try:
                 return self.llm.read(filings)
-            except Exception:
-                pass  # fall through to heuristic
+            except Exception as e:  # fall through to the word count
+                print(f"[alphadesk] filing reader: {type(e).__name__}", file=sys.stderr)
         blob = " ".join(f.text.lower() for f in filings)
         reds = sorted({w for w in self.RED if w in blob})
         greens = sorted({w for w in self.GREEN if w in blob})
         sentiment = _clamp(50 + 8 * len(greens) - 10 * len(reds), 0, 100) / 50 - 1
-        summary = (f"Heuristic scan of {len(filings)} filings: "
-                   f"{len(greens)} positive vs {len(reds)} cautionary signals. "
-                   "Wire an LLM reader for true narrative analysis.")
+        summary = (f"The filings could not be read in full just now. A word search of the last {len(filings)} "
+                   f"found {len(greens)} positive and {len(reds)} cautionary terms.")
         return FilingRead(
             summary=summary, sentiment=round(sentiment, 2),
             red_flags=[r.title() for r in reds],

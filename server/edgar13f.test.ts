@@ -349,6 +349,9 @@ test("trimHoldings keeps the top-N rows by value", () => {
   const t = trimHoldings(f, 2);
   assert.deepEqual(t.holdings.map((h: any) => h.value), [9, 5]);
   assert.equal(f.holdings.length, 3, "original untouched");
+  assert.equal(t.holdingsTotal, 3, "the page says how many the list was cut from");
+  assert.equal(trimHoldings(t, 1).holdingsTotal, 3, "cut again, it is still the first number");
+  assert.equal(trimHoldings(f, 25).holdingsTotal, undefined, "nothing cut, nothing said");
 });
 
 // ── Wiring pins: route + boot registered; manifest present ─────────────────
@@ -696,4 +699,9 @@ test("the running check: one filing a poll read from its listing is read again f
   assert.deepEqual(submissionCheck("filings13f"), { compared: 3, agree: 1, disagree: 1, unread: 1 });
   assert.equal(pollDocuments("filings13f")?.failed, 0);
   _reset13FCacheForTests();
+});
+
+test("an amendment's own kind is read from the cover page", () => {
+  const xml = "<edgarSubmission><submissionType>13F-HR/A</submissionType><coverPage><isAmendment>true</isAmendment><amendmentNo>2</amendmentNo><amendmentInfo><amendmentType>NEW HOLDINGS</amendmentType></amendmentInfo></coverPage></edgarSubmission>";
+  assert.equal(parse13FPrimaryDoc(xml).amendmentType, "NEW HOLDINGS");
 });

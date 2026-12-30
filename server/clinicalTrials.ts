@@ -331,10 +331,10 @@ export async function runClinicalTrialsOnce(
   return { tracked: cur.length, events: written };
 }
 
-let cache: { at: number; tracked: number; events: TrialEvent[] } | null = null;
+let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; tracked: number; events: TrialEvent[] } | null = null;
 let polling = false;
 
-export function latestClinicalTrials(): { at: number; tracked: number; events: TrialEvent[] } | null {
+export function latestClinicalTrials(): { at: number; fromSaved?: boolean; tracked: number; events: TrialEvent[] } | null {
   return cache;
 }
 
@@ -343,13 +343,20 @@ export function _resetClinicalTrialsForTests(): void {
   polling = false;
 }
 
+/** A date first given as a month and then as a day of that month (or the other
+ *  way round) was made more or less exact; it did not move. The archive holds a
+ *  month as its first day, so it recorded a shift of up to 30 days. */
+export function isSameMonthRewrite(e: Pick<TrialEvent, "t" | "coarse" | "pcd" | "prevPcd">): boolean {
+  return e.t === "pcd_shift" && e.coarse && !!e.pcd && !!e.prevPcd && e.pcd.slice(0, 7) === e.prevPcd.slice(0, 7);
+}
+
 /** Recent (last 14 archived days) change events, newest first. */
 export function recentTrialEvents(baseDir?: string, nowMs?: number): TrialEvent[] {
   const cutoff = new Date((nowMs ?? Date.now()) - 14 * DAY).toISOString().slice(0, 10);
   const out: TrialEvent[] = [];
   for (const d of listArchivedTrialDates(baseDir, 30)) {
     if (d < cutoff) break;
-    out.push(...readArchivedTrialDay(d, baseDir).filter((e) => e.t !== "bootstrap"));
+    out.push(...readArchivedTrialDay(d, baseDir).filter((e) => e.t !== "bootstrap" && !isSameMonthRewrite(e)));
   }
   return out;
 }
@@ -365,7 +372,7 @@ export async function refreshClinicalTrials(fetchImpl: FetchFn = fetch as unknow
     if (!cache) {
       const events = recentTrialEvents(baseDir, nowMs);
       const st = loadTrialState(baseDir);
-      if (st) cache = { at: Date.now(), tracked: Object.keys(st).length, events };
+      if (st) cache = { at: Date.now(), tracked: Object.keys(st).length, events, fromSaved: true };
     }
   }
 }

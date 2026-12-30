@@ -28,7 +28,7 @@ import fs from "fs";
 import path from "path";
 import zlib from "zlib";
 import { promisify } from "util";
-import { archiveBaseDir, coldDayFilesHeldInR2, isPrivateArchiveDir, newestDataFile } from "./datacoreArchive";
+import { archiveBaseDir, coldDayFilesHeldInR2, isPrivateArchiveDir, newestDataFile, PRIVATE_ARCHIVE_DIRS } from "./datacoreArchive";
 import { repoDataPath } from "./repoFiles";
 import { snapshotStreams, type SnapshotStamp } from "./snapshotStreams";
 import { SQUEEZE_SUMMARY_FILE } from "./squeezeGex";
@@ -347,6 +347,16 @@ export async function buildStreamsInventory(
     ...(dirFound ? {} : { note: `manifest directory not found at ${mdir} — packaging defect, not an empty archive (see repoFiles.ts)` }),
     streams,
   };
+}
+
+/** Our own records, which share the archive's layout but are no data source:
+ *  sign-ups, API metering and this server's health samples. */
+const OWN_RECORDS: ReadonlySet<string> = new Set([...PRIVATE_ARCHIVE_DIRS, "pipeline_health"]);
+
+/** The inventory as the public Data sources page gets it: data sources only. */
+export function publicInventory<T extends { count: number; streams: StreamInventoryEntry[] }>(inv: T): T {
+  const streams = inv.streams.filter((s) => !OWN_RECORDS.has(s.stream));
+  return { ...inv, count: streams.length, streams };
 }
 
 // ── cache + poller (event-loop rule: routes serve the cache only) ───────────

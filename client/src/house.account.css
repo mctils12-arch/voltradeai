@@ -1,0 +1,106 @@
+/* Developers, API keys and the owner's signup report (2026-12-27): the shapes
+   the house pieces do not have. Page styles load before index.css and
+   house.css, so every rule is scoped under .vt-h-acct to outrank them. */
+
+.vt-h-acct { max-width: 880px; font-size: 16px; line-height: 1.6; letter-spacing: 0; }
+.vt-h-acct.vt-h-acct-wide { max-width: 1200px; }
+.vt-h-acct :is(p, li) a:not(.vt-h-btn), .vt-h-acct .vt-h-acct-foot a { color: var(--accent); text-decoration: underline; text-decoration-color: var(--h-rule-strong); text-underline-offset: 3px; }
+.vt-h-acct :is(p, li) a:not(.vt-h-btn):hover, .vt-h-acct .vt-h-acct-foot a:hover { color: var(--accent-bright); }
+.vt-h-acct :is(a, button, summary):focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+
+/* head and sections */
+.vt-h-acct .vt-h-acct-head { display: grid; gap: 14px; justify-items: start; max-width: 680px; }
+.vt-h-acct .vt-h-acct-head h1 { margin: 0; font-size: clamp(34px, 5vw, 56px); font-weight: 700; line-height: 1.05; letter-spacing: -0.045em; }
+.vt-h-acct .vt-h-acct-head strong { font-weight: 500; color: var(--text-primary); }
+.vt-h-acct .vt-h-acct-sec { margin-top: 48px; padding-top: 24px; border-top: 1px solid var(--h-rule); }
+.vt-h-acct .vt-h-acct-sec > header { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 14px; margin-bottom: 12px; }
+.vt-h-acct .vt-h-acct-sec h2 { margin: 0; font-size: 24px; line-height: 1.3; letter-spacing: -0.025em; }
+.vt-h-acct .vt-h-acct-sec > header > span { font-size: 13px; color: var(--h-quiet); font-variant-numeric: tabular-nums; }
+.vt-h-acct .vt-h-acct-sec > header > span[data-tone="warn"] { color: var(--accent-orange); }
+.vt-h-acct .vt-h-acct-text { display: grid; gap: 10px; max-width: 680px; font-size: 15px; }
+.vt-h-acct .vt-h-group { margin-top: 28px; padding-top: 20px; }
+.vt-h-acct .vt-h-title { font-size: 15px; }
+.vt-h-acct .vt-h-note { font-size: 13px; }
+.vt-h-acct .vt-h-notice { font-size: 14px; }
+.vt-h-acct .vt-h-list { margin: 0; font-size: 14px; }
+.vt-h-acct .vt-h-acct-foot { margin-top: 48px; padding-top: 16px; border-top: 1px solid var(--h-rule); font-size: 15px; }
+.vt-h-acct .vt-h-acct-foot a { display: inline-flex; align-items: center; min-height: 44px; }
+
+/* endpoints: a reference list, one hairline between entries */
+.vt-h-acct .vt-h-acct-endpoints { margin-top: 20px; }
+.vt-h-acct .vt-h-acct-endpoint { display: grid; grid-template-columns: minmax(0, 1fr); gap: 8px; padding: 20px 0; border-top: 1px solid var(--h-rule); min-width: 0; }
+.vt-h-acct .vt-h-acct-endpoint > h3 { display: flex; align-items: baseline; flex-wrap: wrap; gap: 2px 10px; margin: 0; font-size: 14px; font-weight: 500; line-height: 1.45; letter-spacing: 0; }
+.vt-h-acct .vt-h-acct-endpoint > h3 > span { font-size: 13px; font-weight: 400; color: var(--h-quiet); }
+.vt-h-acct .vt-h-acct-endpoint > p { max-width: 80ch; font-size: 14px; line-height: 1.55; color: var(--text-secondary); }
+.vt-h-acct .vt-h-acct-endpoint > p.vt-h-note { font-size: 13px; color: var(--h-quiet); }
+.vt-h-acct .vt-h-note code { font-size: 12px; color: var(--text-secondary); }
+.vt-h-acct .vt-h-acct-run { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.vt-h-acct .vt-h-acct-run > div:not(.vt-dev-query-row, .vt-h-notice) { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 14px; font-size: 13px; color: var(--h-quiet); }
+.vt-h-acct .vt-dev-query-row { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 12px; margin: 0; }
+.vt-h-acct .vt-dev-query-row > label:first-child { flex: 1 1 260px; max-width: 420px; }
+.vt-h-acct .vt-dev-query-row > label:last-child { flex: 0 0 110px; }
+
+/* code: the one framed thing on the page, in the code face it had */
+.vt-h-acct .vt-h-acct-code { display: flex; align-items: flex-start; gap: 8px; min-width: 0; }
+.vt-h-acct .vt-dev-code { margin: 0; padding: 12px 14px; border: 1px solid var(--h-rule); border-radius: 6px; background: rgba(5, 10, 19, 0.7); font-size: 12px; line-height: 1.6; color: var(--text-secondary); }
+.vt-h-acct .vt-h-acct-code > .vt-dev-code { flex: 1 1 0; min-width: 0; }
+.vt-h-acct .vt-h-acct-sample { max-height: 260px; overflow: auto; }
+
+/* pricing: three columns of rows, no cards */
+.vt-h-acct .vt-h-acct-levels { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr)); gap: 0 32px; }
+.vt-h-acct .vt-h-acct-levels > .vt-h-group { margin-top: 20px; padding-top: 14px; border-top: 1px solid var(--h-rule-strong); }
+.vt-h-acct .vt-h-row { font-size: 14px; }
+
+/* forms */
+.vt-h-acct .vt-h-acct-form { display: flex; align-items: end; flex-wrap: wrap; gap: 10px 12px; margin-top: 16px; max-width: 520px; }
+.vt-h-acct .vt-h-acct-form > label { flex: 1 1 240px; }
+.vt-h-acct .vt-h-field { font-size: 13px; }
+.vt-h-acct .vt-h-input { min-height: 36px; font-size: 14px; }
+.vt-h-acct select.vt-h-input { appearance: auto; color-scheme: dark; }
+.vt-h-acct .vt-h-btn { min-height: 36px; text-decoration: none; }
+.vt-h-acct .vt-h-acct-ok { margin-top: 16px; font-size: 14px; color: var(--accent-green); }
+.vt-h-acct .vt-h-acct-reveal { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; margin-top: 20px; }
+.vt-h-acct .vt-h-acct-reveal > p { font-size: 14px; font-weight: 500; color: var(--accent-orange); }
+
+/* tables of words read from the left; only figures sit right */
+.vt-h-acct .vt-h-acct-table { min-width: 0; }
+.vt-h-acct .vt-h-acct-table :is(th, td) { text-align: left; vertical-align: baseline; overflow-wrap: normal; }
+.vt-h-acct .vt-h-acct-table :is(th, td)[data-n] { text-align: right; }
+.vt-h-acct .vt-h-acct-table code { font-size: 12px; color: var(--text-primary); }
+.vt-h-acct .vt-h-acct-table .vt-h-quiet { color: var(--h-quiet); }
+@media (min-width: 640px) { .vt-h-acct .vt-h-acct-licenses { min-width: 620px; } }
+.vt-h-acct .vt-h-acct-licenses td { white-space: normal; line-height: 1.5; }
+.vt-h-acct .vt-h-acct-licenses td:first-child { white-space: nowrap; }
+.vt-h-acct .vt-h-acct-actions { display: inline-flex; gap: 4px; }
+.vt-h-acct .vt-h-acct-usage > td { white-space: normal; }
+.vt-h-acct .vt-h-acct-usage > td > div { position: sticky; left: 16px; width: min(100vw - 48px, 832px); }
+
+/* owner's report */
+.vt-h-acct .vt-h-acct-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 14px; font-size: 13px; color: var(--h-quiet); font-variant-numeric: tabular-nums; }
+.vt-h-acct .vt-h-acct-stats { margin-top: 32px; }
+.vt-h-acct .vt-h-acct-stats .vt-h-facts { grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 24px; }
+.vt-h-acct .vt-h-acct-stats .vt-h-facts :is(dt, dd.vt-h-sub) { font-size: 13px; }
+.vt-h-acct .vt-h-acct-stats .vt-h-facts dd:not(.vt-h-sub) { font-size: 24px; font-weight: 500; line-height: 1.25; }
+
+/* a bar a day, its count above it; a narrow screen opens on the newest day and scrolls back */
+.vt-h-acct .vt-h-acct-bars { overflow-x: auto; direction: rtl; margin-top: 8px; }
+.vt-h-acct .vt-h-acct-bars > div { direction: ltr; display: flex; gap: 2px; height: 148px; width: max-content; min-width: 100%; }
+.vt-h-acct .vt-h-acct-bar { flex: 1 1 44px; min-width: 44px; display: flex; flex-direction: column; align-items: center; font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; white-space: nowrap; color: var(--h-quiet); }
+.vt-h-acct .vt-h-acct-bar > b { font-weight: 400; color: var(--text-primary); }
+.vt-h-acct .vt-h-acct-bar > i { flex: 1 1 0; min-height: 0; width: 100%; padding: 2px 4px 0; display: flex; align-items: flex-end; border-bottom: 1px solid var(--h-rule-strong); margin-bottom: 4px; }
+.vt-h-acct .vt-h-acct-bar > i > u { display: block; width: 100%; min-height: 2px; border-radius: 1px 1px 0 0; background: rgba(120, 165, 220, 0.34); }
+
+/* a phone held sideways: seven columns fit when a date may take two lines */
+@media (min-width: 640px) and (max-width: 1023px) {
+  .vt-h-acct .vt-h-acct-table :is(th, td) { white-space: normal; }
+  .vt-h-acct .vt-h-acct-table :is(th, td):not(:first-child) { padding-left: 7px; }
+  .vt-h-acct .vt-h-acct-table :is(th, td):not(:last-child) { padding-right: 7px; }
+}
+@media (max-width: 640px) {
+  .vt-h-acct .vt-h-acct-sec { margin-top: 36px; padding-top: 20px; }
+  .vt-h-acct .vt-h-acct-text { font-size: 16px; }
+}
+@media (max-width: 640px), (pointer: coarse) {
+  .vt-h-acct .vt-h-btn { min-height: 44px; }
+  .vt-h-acct .vt-h-input { min-height: 44px; font-size: 16px; }
+}

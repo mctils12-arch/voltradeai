@@ -12,8 +12,12 @@
 // yet, stated here verbatim rather than left implicit. Reuses the
 // .vt-cropcond-* bar/legend classes (cropConditions.tsx precedent, itself
 // a stacked-severity-class bar) — zero new CSS.
-import { useEffect, useState } from "react";
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Droplet } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { noReadingLine } from "@/lib/dataPageWords";
+import { signedWhole } from "@/lib/pageFigures";
+import { dayWords } from "@/lib/dayWords";
 
 interface DroughtRec {
   aoi: string;
@@ -45,7 +49,7 @@ interface DroughtPayload {
 // re-sort, so the page reads the same order the archive was built in.
 const AOI_ORDER = ["CONUS", "IA", "IL", "NE", "KS", "MN", "TX", "OK", "CA"];
 const AOI_LABEL: Record<string, string> = {
-  CONUS: "CONUS (lower 48)", IA: "Iowa", IL: "Illinois", NE: "Nebraska", KS: "Kansas",
+  CONUS: "Lower 48 states", IA: "Iowa", IL: "Illinois", NE: "Nebraska", KS: "Kansas",
   MN: "Minnesota", TX: "Texas", OK: "Oklahoma", CA: "California",
 };
 
@@ -99,16 +103,16 @@ function AoiBar({ label, r, priorDsci }: { label: string; r: DroughtRec; priorDs
     { key: "d3", v: Math.max(0, r.d3 - r.d4) },
     { key: "d4", v: Math.max(0, r.d4) },
   ];
-  const delta = priorDsci != null ? r.dsci - priorDsci : null;
+  const delta = priorDsci != null ? Math.round(r.dsci - priorDsci) : null;
   return (
     <div className="vt-cropcond-commodity">
       <div className="vt-cropcond-commodity-head">
         <span className="vt-cropcond-commodity-name">{label}</span>
         <span className="vt-cropcond-commodity-gpe">
-          DSCI {r.dsci.toFixed(0)}/500
+          Drought index {r.dsci.toFixed(0)} of 500
           {delta != null && (
             <span style={{ marginLeft: 6, color: delta > 0 ? "#e6555a" : delta < 0 ? "#4ade80" : "var(--text-tertiary)" }}>
-              ({delta > 0 ? "+" : ""}{delta.toFixed(0)} vs 4wk ago)
+              ({signedWhole(delta)} from 4 weeks ago)
             </span>
           )}
         </span>
@@ -120,32 +124,19 @@ function AoiBar({ label, r, priorDsci }: { label: string; r: DroughtRec; priorDs
                title={`${BAND_LABEL[b.key]}: ${b.v.toFixed(1)}%`} />
         ) : null)}
       </div>
-      <div className="vt-filings-sub" style={{ marginTop: 2 }}>week of {r.map_date}</div>
+      <div className="vt-filings-sub" style={{ marginTop: 2 }}>Map dated {dayWords(r.map_date)}</div>
     </div>
   );
 }
 
 export default function DroughtMonitorView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<DroughtPayload | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/drought");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<DroughtPayload>("/api/data/drought");
+  const data = feed.data;
 
   const rows = data?.drought ?? [];
   const latest = latestByAoi(rows);
   const aois = AOI_ORDER.filter((a) => latest.has(a));
+  const missing = noReadingLine(AOI_ORDER.filter((a) => !latest.has(a)).map((a) => AOI_LABEL[a] ?? a));
 
   return (
     <div className="vt-filings-page" role="region" aria-label="U.S. Drought Monitor weekly severity">
@@ -153,39 +144,34 @@ export default function DroughtMonitorView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Droplet size={16} />
         <div>
-          <div className="vt-filings-title">Drought severity — U.S. Drought Monitor</div>
+          <h1 className="vt-filings-title">Drought severity (U.S. Drought Monitor)</h1>
           <div className="vt-filings-sub">
-            weekly D0-D4 area coverage, CONUS + 8 ag/water belt states — RAW, no predictive claim ·{" "}
-            {aois.length > 0 ? `week of ${latest.get(aois[0])!.map_date}` : error ? "" : "loading…"} ·{" "}
-            <a href="https://droughtmonitor.unl.edu" target="_blank" rel="noreferrer">U.S. Drought Monitor <ExternalLink size={11} /></a>
+            How much of the lower 48 states and eight farm states is in drought, updated weekly.
+            {aois.length > 0 ? ` Newest map is dated ${dayWords(latest.get(aois[0])!.map_date)}.` : ""}{" "}
+            <a href="https://droughtmonitor.unl.edu" target="_blank" rel="noreferrer">Source: U.S. Drought Monitor <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && !data && <div className="vt-filings-state">Loading…</div>}
-      {!error && data && data.warming_up && (
-        <div className="vt-filings-state">Warming up — first archive scan in progress.</div>
-      )}
-      {!error && data && !data.warming_up && aois.length === 0 && (
-        <div className="vt-filings-state">No readings in the current archive window.</div>
+      <FeedBody feed={feed}>
+      {data && aois.length === 0 && (
+        <div className="vt-filings-state">No drought map has been saved in the last few weeks.</div>
       )}
 
-      {!error && aois.length > 0 && (
+      {aois.length > 0 && (
         <div className="vt-shortvol-body">
           <div className="vt-filings-sub">
-            {data?.note ? data.note + " " : ""}
-            DSCI (Drought Severity and Coverage Index, 0-500) is the USDM's own published area-weighted
-            severity index, derived here from the published D0-D4 area percentages. Bars show each AOI's
-            share of area in ONLY that severity class (not the cumulative area-or-worse figure the API
-            returns) using the USDM's own map legend colors.
+            Each bar shows the share of land in each drought class, in the colors of the official map. The drought index
+            turns the classes into one number, from 0 (no drought) to 500 (all land in the worst class). We work it out from the published
+            shares with the Drought Monitor's own formula.
           </div>
           <div className="vt-filings-sub">
-            HYPOTHESIS (filed, not yet tested): belt-weighted drought-severity deltas over these ag states
-            lead ag-commodity (grains, cattle) forward returns by weeks. GATE 1 (spot-check vs. the
-            published national map) and GATE 2 (drought delta vs. corn/soy futures forward returns) have
-            NOT been run for this root — nothing on this page is a validated signal, display only.
+            This shows the reported conditions. It is not a forecast.
+            {data?.attribution ? ` Source: ${data.attribution}.` : ""}
           </div>
+
+          {missing && <div className="vt-filings-sub">{missing}</div>}
 
           <div className="vt-cropcond-body">
             {aois.map((a) => (
@@ -203,6 +189,7 @@ export default function DroughtMonitorView({ onBack }: { onBack: () => void }) {
           </div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

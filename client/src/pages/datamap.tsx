@@ -167,6 +167,7 @@ import { useChromeAutoHide } from "@/hooks/useChromeAutoHide";
 import { useRadiationBelts } from "@/hooks/useRadiationBelts"; // space radiation as a gas cloud at true scale (lib/beltCloud/)
 import { useMapFullscreen } from "@/hooks/useMapFullscreen";
 import { HIST_MIN_YEAR, histMaxYear } from "@/lib/yearBar";
+import { countText, layerUnit } from "@/lib/layerUnit";
 import { heldGl } from "@/lib/glContexts";
 import { graphicsNow, isStrained, noteLoss } from "@/lib/graphicsState";
 import { GraphicsLost } from "@/components/GraphicsLost";
@@ -433,7 +434,7 @@ import { gibsTileUrl, gibsDefaultDate, gibsStepDate, gibsIsLatestAvailable, gibs
 import { gibsLatestDate as sstGibsLatestDate, gibsServedDate as sstGibsServedDate } from "@/lib/gibs";
 import { GIBS_SST, SST_MAX_ZOOM, SST_LATENCY_DAYS, SST_SOURCE, SST_LAYER, sstGradientCss, sstTicks, sstStatus, bindDisposeMap as sstBindDispose, dispose as sstDispose } from "@/lib/seaSurfaceTemp";
 import { useGibsDateClamp } from "@/lib/gibsLatest";
-import { CAPTURE_SAMPLE_MS, captureKey, captureTitle, DAILY_TRUECOLOR_ATTRIB, DAILY_TRUECOLOR_MAXZOOM, dailyImageryLabel, dailyTrueColorTiles, drawnEsriZoom, ESRI_IMAGERY_TILES, esriIdentifyUrl, pickEsriCapture, SettleGate } from "@/lib/baseImagery";
+import { CAPTURE_SAMPLE_MS, CAPTURE_UNKNOWN, captureKey, captureTitle, DAILY_TRUECOLOR_ATTRIB, DAILY_TRUECOLOR_MAXZOOM, dailyImageryLabel, dailyTrueColorTiles, drawnEsriZoom, ESRI_IMAGERY_TILES, esriIdentifyUrl, pickEsriCapture, SettleGate } from "@/lib/baseImagery";
 import { attachImageryZoomLimit, imageryZoomStop, type CloserLook } from "@/render/imageryZoomLimit";
 import { attachMapPerfHud } from "@/render/mapPerfHud";
 import { perfEnabledFromHost } from "@/render/perfHud";
@@ -447,7 +448,8 @@ import { layerSymbol, type MapSymbol } from "@/lib/layerSymbols";
 import { layerHeights, layerNamer, ownPick, registerOwnPicker, taken, type OwnHit, type PickedEvent } from "@/lib/tapPick";
 import { useTapPick } from "@/hooks/useTapPick";
 import { cardTime, chipsAndRows, plainDate, titleCaseName } from "@/lib/cardText";
-import { alertCard, borderUpdatedText, countyRateText, fireDetectedAt, laneStatusWords, nuclearTestName, quakeCard } from "@/lib/hazardCards";
+import { alertCard, borderUpdatedText, countyRateText, fireDetectedAt, laneStatusWords, nuclearTestName, quakeCard, quakePlace } from "@/lib/hazardCards";
+import { substationName } from "@/lib/pickLabels";
 import { chemicalPlantCard, coalMineCard, coalTerminalCard, ironOreMineCard, lngShipyardCard, METHANE_RADIUS_KM, methanePlumeCard, steelPlantCard } from "@/lib/gemCards";
 import { siteAbout, siteEventText } from "@/lib/siteCard";
 import { layerDescription, layerSource } from "@/lib/layerText";
@@ -1856,7 +1858,7 @@ function TrackedPlanesPanel({ onOpen }: {
       setRows(d.planes || []);
     } catch { setProblem(trackedProblem("remove", tail, null)); }
   };
-  if (ownerOnly) return <span className="vt-legend-note" data-testid="tracked-planes-owner">The planes tracked 24/7 are shown only to the site's owner. <a {...signInLinkProps}>Sign in</a> to see and change them.</span>;
+  if (ownerOnly) return <span className="vt-legend-note vt-layer-owner-note" data-testid="tracked-planes-owner">The planes tracked 24/7 are shown only to the site's owner.</span>;
   return (
     <div className="vt-field-controls" role="group" aria-label="Nonstop tracked planes" data-testid="tracked-planes">
       <span className="vt-legend-note">
@@ -8276,7 +8278,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // (census §3 #9): a recency check displayed on the imagery it
   // describes — client-side only, nothing archived, no API route.
   // short labels for the combined bottom status bar (2026-07-22 "less
-  // words"): just the ISO date when known, "date n/a" otherwise
+  // words"): just the ISO date when known, "photo date unknown" otherwise
   const [imageryDate, setImageryDate] = useState<{ label: string; known: boolean }>(
     { label: "…", known: false });
   // COMBINED BOTTOM STATUS BAR (2026-07-22): our own scale + zoom readout
@@ -8319,7 +8321,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         setImageryCaptureTitle(captureTitle(cap));
       } catch {
         // transport/abort: keep a known value; never fabricate one
-        if (!gone) setImageryDate((v) => (v.known ? v : { label: "date n/a", known: false }));
+        if (!gone) setImageryDate((v) => (v.known ? v : { label: CAPTURE_UNKNOWN.label, known: false }));
       }
     };
     const gate = new SettleGate();
@@ -11046,7 +11048,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           const kv = (p.maxvolt != null && p.maxvolt !== "") ? `${Number(p.maxvolt).toLocaleString()} kV max` : "voltage n/a";
           setDetail({
             kind: "substation",
-            title: p.name || "Substation",
+            title: substationName(p.name) || "Substation",
             subtitle: `${kv}${p.type ? ` · ${p.type}` : ""}`,
             body: `${p.state ? `State: ${p.state}\n` : ""}` +
                   `\nHIFLD authoritative (U.S. DHS / Oak Ridge National Laboratory, public domain).`,
@@ -12414,6 +12416,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         let note: string | undefined;
         if ((dd.coverage === "partial" || d.partial === true) && dd.coverage_note) note = dd.coverage_note;
         else if (d.partial === true) note = partialProgressNote(d) ?? undefined;
+        else if (!dd.count && dd.reach_note) note = dd.reach_note; // no ships here, and why
         if (dd.filter_note) note = dd.filter_note; // O6-4 operator filter disclosure
         if (dd.stale) note = `stale — data as of ${new Date(dd.stale_at || Date.now()).toLocaleTimeString()}`;
         // B1 fade-by-relevance: while the LOD envelope holds the layer at
@@ -13781,7 +13784,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           const p = f.properties;
           const units: { unit: string; power: number | null }[] = JSON.parse(p.units || "[]");
           const avgPower = typeof p.avgPower === "number" ? p.avgPower : null;
-          const statusLabel: Record<string, string> = { full: "Full power", reduced: "Reduced power", outage: "Outage", unknown: "No reading today" };
+          const statusLabel: Record<string, string> = { full: "Full power", reduced: "Reduced power", outage: "Outage", unknown: "No reading" };
           const dossierKey = `nrcreactor:${p.idx}:${Date.now()}`;
           setDetail({
             kind: "nrcreactor",
@@ -13795,7 +13798,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             ],
             sourceTag: "NRC Power Reactor Status",
             body: `${p.owner ? `Operator: ${p.owner}\n` : ""}` +
-                  `Power today, as a share of each unit's rated heat output:\n` +
+                  `Power${d.date ? ` in the NRC report of ${plainDate(d.date)}` : ""}, as a share of each unit's rated heat output:\n` +
                   units.map((u) => `  ${u.unit}: ${u.power != null ? `${u.power}%` : "not reported"}`).join("\n") +
                   `\n\nThis is a reported reading, not a forecast. The U.S. NRC collects it once a day, between 4 and 8 AM Eastern; it is not live.\n\nSource: NRC Power Reactor Status Report.`,
             dossierKey,
@@ -14309,7 +14312,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             const dossierKey = `borderwait:${p.port_number}:${Date.now()}`;
             setDetail({
               kind: "borderwait",
-              title: `${p.name} (${p.city}, ${p.state})`,
+              title: `${titleCaseName(p.name)} (${titleCaseName(p.city)}, ${p.state})`,
               subtitle: `${p.border || "US Border"} · worst lane: ${borderDelayLabel(p.worstDelay)}`,
               stats: lanes.slice(0, 4).map((l) => ({
                 label: borderLaneLabel(l.lane), value: borderDelayLabel(l.delay_min),
@@ -15942,7 +15945,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           const qhDepth = q.dep != null ? splitUnit(fmtKm(q.dep)) : { num: "—", unit: null as string | null };
           setDetail({
             kind: "quake",
-            title: q.pl || "Earthquake",
+            title: quakePlace(q.pl) || "Earthquake",
             subtitle: `M${q.m} · ${q.d}`,
             stats: [
               { label: "Mag", value: q.m != null ? `M${q.m}` : "—" },
@@ -16023,7 +16026,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           const f = e.features?.[0]; if (!f) return; const v = f.properties;
           setDetail({
             kind: "waterviolator",
-            title: v.name || "Facility",
+            title: titleCaseName(v.name) || "Facility",
             subtitle: `${v.qtrs}/12 quarters in CWA noncompliance${v.snc ? ` · ${v.snc}` : ""}`,
             body: `${[v.city, v.state].filter(Boolean).join(", ")}\n` +
                   `${v.permit ? `Permit: ${v.permit} (${v.id})\n` : `NPDES ID: ${v.id}\n`}` +
@@ -16128,7 +16131,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             const spdF = p.speed != null && p.speed !== "null" ? splitUnit(fmtKmh(Number(p.speed))) : { num: "—", unit: null as string | null };
             setDetail({
               kind: "train",
-              title: `${p.label}`,
+              title: `Train ${p.label}`,
               subtitle: `${p.country === "FI" ? "Finland · Digitraffic (CC BY 4.0)" : "Norway · Entur (NLOD)"}`,
               stats: [
                 { label: `Speed${spdF.unit ? ` ${spdF.unit}` : ""}`, value: spdF.num },
@@ -16717,9 +16720,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const dropped = addStormLayers(map, d);
         if (!detach.length) {
           // a tap on a report also lands on the outlook under it: both handlers name the same feature
-          detach.push(attachLayerInteractions(map, [STORM_LAYER.reports, STORM_LAYER.outlook], (e: MapMouseEvent) => {
+          detach.push(attachLayerInteractions(map, [STORM_LAYER.reports, STORM_LAYER.outlook, STORM_LAYER.outlookLine], (e: MapMouseEvent & { features?: Array<{ layer?: { id?: string }; properties?: Record<string, unknown> | null }> }) => {
             const f = pickStormReportHit<{ layer?: { id?: string }; properties?: Record<string, unknown> | null }>(
-              map.queryRenderedFeatures(e.point, { layers: [STORM_LAYER.reports, STORM_LAYER.outlook] }));
+              [...map.queryRenderedFeatures(e.point, { layers: [STORM_LAYER.reports, STORM_LAYER.outlook] }), ...(e.features ?? [])]); // a tap on an area's edge finds nothing at the very spot
             if (!f) return;
             const c = f.layer?.id === STORM_LAYER.reports ? reportCard(Number(f.properties?.i), latest) : outlookCard(Number(f.properties?.i), latest);
             if (c) setDetail({ kind: "stormreport", ...c });
@@ -16943,7 +16946,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       const verdict = meteorCoverageVerdict(tSec, Number(p.la), Number(p.lo));
       setDetail({
         kind: "meteor",
-        title: `Meteor blast · ${String(p.date).slice(0, 10)}`,
+        title: `Meteor blast, ${plainDate(String(p.date).slice(0, 10))}`,
         subtitle: `Your time: ${yourTime} (${String(p.date).slice(11, 16)} UTC` +
                   `${site ? ` · ${site} at the site` : ""})`,
         // short labels + compact values (2026-08-13: the long forms
@@ -18142,16 +18145,16 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     // the server knows is down says so — never "off", never a dead toggle
     // pretending the layer is fine
     if (l.status === "down") return { dot: "var(--accent-red)", text: "feed down", note: l.status_note || "source outage — auto-recovers" };
-    // the note names the missing variable (runtime-derived, layerRuntimeStatus.ts)
-    if (l.status === "awaiting_key" || rt?.status === "awaiting_key") return { dot: "var(--accent-orange)", text: AWAITING_ACCESS, note: l.status === "awaiting_key" ? l.status_note : undefined };
+    // which key is missing stays in the registry answer (layerRuntimeStatus.ts) for whoever runs the site; a visitor is not told
+    if (l.status === "awaiting_key" || rt?.status === "awaiting_key") return { dot: "var(--accent-orange)", text: AWAITING_ACCESS };
     if (rt?.status === "error") return { dot: "var(--accent-red)", text: rt.note || "feed error — retrying" };
     // v2.4 eternal-spinner rule: loading always carries its note (the OWM
     // "activating" retry note was being dropped here — the production defect).
     if (rt?.status === "loading") return { dot: "var(--accent-orange)", text: "loading…", note: rt.note };
     if (rt?.status === "active") {
       const c = rt.count;
-      const unit = l.id === "sites" ? "sites" : l.id === "gnss_cloud" ? "slabs" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "infra_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "asset_events" ? "reports" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : l.id;
-      return { dot: "var(--accent-green)", text: c != null ? `${c.toLocaleString()} ${(l as LayerMeta & { countUnit?: string }).countUnit ?? unit}` : "active", note: rt.note || l.status_note };
+      const unit = l.id === "sites" ? "sites" : l.id === "spaceweather" ? "cells" : l.id === "insider" ? "filings" : l.id === "earnings" ? "releases" : l.id === "shortvol" ? "symbols" : l.id === "ats_summary" ? "records" : l.id === "midas" ? "watchlist" : l.id === "secftd" ? "top fails" : l.id === "fleet_utilization" ? "owners" : l.id === "grid_demand" ? "respondents" : l.id === "grid_generation" ? "respondents" : l.id === "occ_volume" ? "underlyings" : l.id === "tff" ? "markets" : l.id === "treasury_auctions" ? "auctions" : l.id === "treasury_dts" ? "lines" : l.id === "fda_events" ? "events" : l.id === "infra_events" ? "events" : l.id === "clinical_trials" ? "changes" : l.id === "vehicle_complaints" ? "vehicles" : l.id === "bank_failures" ? "failures" : l.id === "powerplants" ? "plants" : l.id === "wind_turbines" ? "turbines" : l.id === "asset_events" ? "reports" : l.id === "dams" ? "dams" : l.id === "plant_operations" ? "facilities" : l.id === "nrc_reactor_status" ? "plants" : l.id === "trains" ? "trains" : l.id === "rail_network" ? "track segments" : l.id === "shadowstats" ? "gap events" : l.id === "portdwell" ? "port calls" : l.id === "fires" ? "detections" : l.id === "snow_depth" ? "stations" : l.id === "methane_plumes" ? "plumes" : l.id === "graph" ? "entities" : l.id === "earthquakes" ? "quakes" : l.id === "storm_reports" ? "reports" : l.id === "hurricanes" ? "active storms" : l.id === "meteors" ? "blasts" : l.id === "volcanoes" ? "elevated" : l.id === "buoys" ? "stations" : l.id === "air_monitors" ? "monitors" : l.id === "ocean_sensors" ? "sensors" : l.id.startsWith(CAMERA_LAYER_PREFIX) ? "cameras" : l.id === "comm_towers" ? "structures" : l.id === "plate_readers" ? "readers" : l.id === "data_centers" ? "facilities" : l.id === "faa_airports" ? "events" : l.id === "flight_restrictions" ? "restrictions" : l.id === "class_airspace" ? "shelves" : l.id === "border_waits" ? "crossings" : l.id === "coal_mine_features" ? "features" : l.id === "coal_terminals" ? "terminals" : l.id === "iron_ore_mines" ? "mines" : l.id === "iron_steel_plants" ? "plants" : l.id === "chemicals" ? "plants" : l.id === "lng_shipyards" ? "shipyards" : l.id === "attention" ? "tickers" : l.id === "cot" ? "markets" : l.id === "contracts" ? "awards" : layerUnit(l.id);
+      return { dot: c === 0 ? "var(--text-tertiary)" : "var(--accent-green)", text: c != null ? countText(c, (l as LayerMeta & { countUnit?: string }).countUnit ?? unit) : "active", note: rt.note || l.status_note };
     }
     return { dot: "var(--text-tertiary)", text: "off" };
   };
@@ -20322,7 +20325,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                     Dashboards group — "nothing ships invisible". */}
                 <button type="button" className="vt-streams-launch" data-vt-streams-launch
                         onClick={() => { window.location.hash = "#/data/streams"; setStreamsOpen(true); }}>
-                  <DatabaseIcon size={13} /> Streams inventory
+                  <DatabaseIcon size={13} /> Data sources
                   <span className="vt-streams-launch-sub">every archived stream · health &amp; freshness</span>
                 </button>
                 {/* Data-quality dashboard launcher (MAP V2 ROADMAP R6(b),
@@ -20355,7 +20358,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                     two launchers above. */}
                 <button type="button" className="vt-streams-launch" data-vt-pipelinehealth-launch
                         onClick={() => { window.location.hash = "#/data/pipeline-health"; setPipelineHealthOpen(true); }}>
-                  <Activity size={13} /> Pipeline health
+                  <Activity size={13} /> Service status
                   <span className="vt-streams-launch-sub">uptime, provider backoff, and compliance status over time</span>
                 </button>
                 {/* Grid-stress launcher (GRID VISION A1 gate-2 FAIL path, 2026-07-07):
@@ -20732,7 +20735,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                 {detail.symbolUrl && <img src={detail.symbolUrl} width={24} height={24} alt="" aria-hidden data-vt-card-symbol={detail.kind} style={{ flex: "none" }} />}
                 <LiveCard card={detail}>{(now) => (
                   <span title={shownTitle(now.title)}
-                        style={{ minWidth: 0, overflow: "hidden", textOverflow: "ellipsis", whiteSpace: "nowrap" }}>
+                        className="vt-card-name">
                     {shownTitle(now.title)}
                   </span>
                 )}</LiveCard>

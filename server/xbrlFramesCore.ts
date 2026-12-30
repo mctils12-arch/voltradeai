@@ -85,11 +85,14 @@ export function quarterPeriods(now: Date, kind: FrameKind, back: number = QUARTE
   return out;
 }
 
-/** `CY2025`: the last `back` full calendar years. */
+/** `CY2025`: the year under way and the `back` before it. The one under way
+ *  belongs here because SEC files a business year under the calendar year most
+ *  of it lies in: Apple's year to September 2026 is in CY2026, and until
+ *  2026-12-28 the page's newest full year for Apple was the one before. */
 export function yearPeriods(now: Date, back: number = YEARS_BACK): string[] {
   const y = now.getUTCFullYear();
   const out: string[] = [];
-  for (let i = 1; i <= back; i++) out.push(`CY${y - i}`);
+  for (let i = 0; i <= back; i++) out.push(`CY${y - i}`);
   return out;
 }
 

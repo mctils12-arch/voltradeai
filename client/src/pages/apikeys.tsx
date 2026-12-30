@@ -1,6 +1,10 @@
 import { Fragment, useEffect, useState } from "react";
 import { Link } from "wouter";
 import { apiRequest } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
+import { Button, Figure, Notice } from "@/components/house";
+import "../house.account.css";
+import { dayWords } from "@/lib/dayWords";
 import { PlaneKeyPanel } from "./planeKey";
 
 /**
@@ -41,22 +45,9 @@ function fmtDate(ms: number | null): string {
   return new Date(ms).toLocaleString();
 }
 
-/** apiRequest() throws `"<status>: <bodyText>"` — pull the JSON error field
- *  out of that body when present, falling back to the raw message. */
-function extractErrorMessage(err: unknown, fallback: string): string {
-  const raw = err instanceof Error ? err.message : "";
-  const bodyStart = raw.indexOf(": {");
-  if (bodyStart === -1) return raw || fallback;
-  try {
-    const parsed = JSON.parse(raw.slice(bodyStart + 2));
-    return parsed?.error || raw || fallback;
-  } catch {
-    return raw || fallback;
-  }
-}
-
 export default function ApiKeysPage() {
   const [me, setMe] = useState<AuthMe | null>(null);
+  const [meFailed, setMeFailed] = useState(false);
   const [data, setData] = useState<KeysResponse | null>(null);
   const [loadErr, setLoadErr] = useState<string | null>(null);
   const [label, setLabel] = useState("");
@@ -65,6 +56,7 @@ export default function ApiKeysPage() {
   const [justCreated, setJustCreated] = useState<{ key: string; label: string } | null>(null);
   const [copied, setCopied] = useState(false);
   const [revokingId, setRevokingId] = useState<number | null>(null);
+  const [confirmId, setConfirmId] = useState<number | null>(null);
   const [openUsageId, setOpenUsageId] = useState<number | null>(null);
   const [usage, setUsage] = useState<Record<number, UsageHistory | "loading" | "error">>({});
 
@@ -72,15 +64,17 @@ export default function ApiKeysPage() {
     apiRequest("GET", "/api/account/api-keys")
       .then((r) => r.json())
       .then((d) => { setData(d); setLoadErr(null); })
-      .catch(() => setLoadErr("Couldn't load your keys — try refreshing."));
+      .catch(() => setLoadErr("Couldn't load your keys. Try refreshing the page."));
   };
 
-  useEffect(() => {
+  const readAccount = () => {
+    setMeFailed(false);
     apiRequest("GET", "/api/auth/me")
       .then((r) => r.json())
       .then((d) => { setMe(d); if (d.authenticated) loadKeys(); })
-      .catch(() => setMe({ authenticated: false }));
-  }, []);
+      .catch(() => setMeFailed(true)); // not "signed out": we could not ask
+  };
+  useEffect(readAccount, []);
 
   const createKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,19 +87,20 @@ export default function ApiKeysPage() {
       setLabel("");
       loadKeys();
     } catch (err) {
-      setCreateErr(extractErrorMessage(err, "Couldn't create a key — try again."));
+      setCreateErr(extractErrorMessage(err, "Couldn't create a key. Try again."));
     } finally {
       setCreating(false);
     }
   };
 
   const revoke = async (id: number) => {
+    setConfirmId(null);
     setRevokingId(id);
     try {
       await apiRequest("DELETE", `/api/account/api-keys/${id}`);
       loadKeys();
     } catch {
-      setLoadErr("Couldn't revoke that key — try again.");
+      setLoadErr("Couldn't revoke that key. Try again.");
     } finally {
       setRevokingId(null);
     }
@@ -131,20 +126,22 @@ export default function ApiKeysPage() {
 
   if (!me) {
     return (
-      <div className="vt-dev-page vt-keys-page">
-        <p className="vt-dev-caption">loading your account…</p>
+      <div className="vt-dev-page vt-h-acct">
+        {meFailed
+          ? <Notice tone="bad" title="Your account didn't load" action={<Button onClick={readAccount}>Try again</Button>}>It may be a short outage.</Notice>
+          : <Notice>Loading your account…</Notice>}
       </div>
     );
   }
 
   if (!me.authenticated) {
     return (
-      <div className="vt-dev-page vt-keys-page">
-        <header className="vt-dev-hero">
+      <div className="vt-dev-page vt-h-acct">
+        <header className="vt-h-acct-head">
           <h1>My API keys</h1>
-          <p>Log in to generate preview API keys bound to your account — free during the preview.</p>
+          <p>Log in to make preview API keys for your account. They are free during the preview.</p>
+          <Link href="/login?next=/apikeys" className="vt-h-btn" data-kind="primary">Log in</Link>
         </header>
-        <Link href="/login?next=/apikeys" className="vt-keys-login-link">Log in →</Link>
       </div>
     );
   }
@@ -152,60 +149,59 @@ export default function ApiKeysPage() {
   const activeCount = data ? data.keys.filter((k) => !k.revokedAt).length : 0;
 
   return (
-    <div className="vt-dev-page vt-keys-page">
-      <header className="vt-dev-hero">
+    <div className="vt-dev-page vt-h-acct">
+      <header className="vt-h-acct-head">
         <h1>My API keys</h1>
         <p>
-          Preview keys for the /api/v1 data product — free, instant, capped at{" "}
-          {data ? `${data.limits.perMinute.toLocaleString()} requests/min and ${data.limits.perDay.toLocaleString()}/day` : "the preview limits"}.
-          Full endpoint reference and examples live on <Link href="/developers">/developers</Link>.
+          Preview keys for the /api/v1 data product. They are free, work right away, and are capped at{" "}
+          {data ? `${data.limits.perMinute.toLocaleString()} requests a minute and ${data.limits.perDay.toLocaleString()} in a rolling 24 hours` : "the preview limits"}.
+          The full endpoint reference and examples are on the <Link href="/developers">developers page</Link>.
         </p>
       </header>
 
-      <section className="vt-dev-section">
-        <h2>Generate a new key <span className="vt-dev-badge">preview · free</span></h2>
+      <section className="vt-h-acct-sec">
+        <header><h2>Generate a new key</h2><span>Preview, free</span></header>
         {data && activeCount >= data.max_keys ? (
-          <p className="vt-dev-caption">
-            You've reached the preview limit of {data.max_keys} active keys — revoke one below to make room.
-          </p>
+          <Notice>You've reached the preview limit of {data.max_keys} active keys. Revoke one below to make room.</Notice>
         ) : (
-          <form className="vt-keys-create" onSubmit={createKey}>
-            <input
-              type="text" placeholder='Label (e.g. "local dev")' value={label}
-              maxLength={60} aria-label="Key label"
-              onChange={(e) => setLabel(e.target.value)}
-            />
-            <button type="submit" disabled={creating}>{creating ? "Generating…" : "Generate key"}</button>
+          <form className="vt-h-acct-form" onSubmit={createKey}>
+            <label className="vt-h-field">
+              Label
+              <input
+                type="text" placeholder='For example "local dev"' value={label}
+                className="vt-h-input" maxLength={60} aria-label="Key label"
+                onChange={(e) => setLabel(e.target.value)}
+              />
+            </label>
+            <Button type="submit" kind="primary" disabled={creating}>{creating ? "Generating…" : "Generate key"}</Button>
           </form>
         )}
-        {createErr && <p className="vt-dev-wl-err">{createErr}</p>}
+        {createErr && <Notice tone="bad">{createErr}</Notice>}
 
         {justCreated && (
-          <div className="vt-keys-reveal">
-            <p className="vt-keys-reveal-warn">Save this key now — it will not be shown again.</p>
-            <div className="vt-dev-code-row">
-              <pre className="vt-dev-code vt-dev-code-inline">{justCreated.key}</pre>
-              <button type="button" className="vt-dev-copy-btn" onClick={() => copyKey(justCreated.key)}>
-                {copied ? "Copied" : "Copy"}
-              </button>
+          <div className="vt-h-acct-reveal">
+            <p role="status">Save this key now. It will not be shown again.</p>
+            <div className="vt-h-acct-code">
+              <pre className="vt-dev-code">{justCreated.key}</pre>
+              <Button onClick={() => copyKey(justCreated.key)}>{copied ? "Copied" : "Copy"}</Button>
             </div>
           </div>
         )}
       </section>
 
-      <section className="vt-dev-section">
-        <h2>Your keys</h2>
-        {loadErr && <p className="vt-dev-wl-err">{loadErr}</p>}
-        {!data && !loadErr && <p className="vt-dev-caption">loading your keys…</p>}
+      <section className="vt-h-acct-sec">
+        <header><h2>Your keys</h2></header>
+        {loadErr && <Notice tone="bad">{loadErr}</Notice>}
+        {!data && !loadErr && <Notice>Loading your keys…</Notice>}
         {data && data.keys.length === 0 && (
-          <p className="vt-dev-caption">No keys yet — generate one above to start calling /api/v1.</p>
+          <Notice>No keys yet. Generate one above to start calling /api/v1.</Notice>
         )}
         {data && data.keys.length > 0 && (
-          <div className="vt-dev-table-wrap">
-            <table className="vt-dev-table">
+          <div className="vt-h-scroll">
+            <table className="vt-h-table vt-h-acct-table vt-h-stack">
               <thead>
                 <tr>
-                  <th>Label</th><th>Key</th><th>Created</th><th>Last used</th><th>Today</th><th>Status</th><th aria-label="actions" />
+                  <th>Label</th><th>Key</th><th>Created</th><th>Last used</th><th data-n>Requests today</th><th>Status</th><th aria-label="Actions" />
                 </tr>
               </thead>
               <tbody>
@@ -213,30 +209,47 @@ export default function ApiKeysPage() {
                   <Fragment key={k.id}>
                     <tr>
                       <td>{k.label}</td>
-                      <td><code>{k.keyPreview}</code></td>
-                      <td>{fmtDate(k.createdAt)}</td>
-                      <td>{fmtDate(k.lastUsedAt)}</td>
-                      <td>{k.usageToday.toLocaleString()} req</td>
-                      <td>{k.revokedAt ? "revoked" : "active"}</td>
-                      <td className="vt-keys-actions">
-                        <button type="button" className="vt-keys-usage-btn" onClick={() => toggleUsage(k.id)}>
-                          {openUsageId === k.id ? "Hide usage" : "Usage"}
-                        </button>
-                        {!k.revokedAt && (
-                          <button
-                            type="button" className="vt-keys-revoke-btn"
-                            disabled={revokingId === k.id}
-                            onClick={() => revoke(k.id)}
-                          >
-                            {revokingId === k.id ? "Revoking…" : "Revoke"}
-                          </button>
-                        )}
+                      <td data-l="Key"><code>{k.keyPreview}</code></td>
+                      <td data-l="Created">{fmtDate(k.createdAt)}</td>
+                      <td data-l="Last used">{fmtDate(k.lastUsedAt)}</td>
+                      <td data-n data-l="Requests today">{k.usageToday.toLocaleString()}</td>
+                      <td data-l="Status">{k.revokedAt ? <Figure tone="quiet">Revoked</Figure> : <Figure tone="good">Active</Figure>}</td>
+                      <td data-wide="">
+                        <span className="vt-h-acct-actions">
+                          <Button kind="bare" aria-expanded={openUsageId === k.id} onClick={() => toggleUsage(k.id)}>
+                            {openUsageId === k.id ? "Hide usage" : "Usage"}
+                          </Button>
+                          {!k.revokedAt && (
+                            <Button disabled={revokingId === k.id || confirmId === k.id} onClick={() => setConfirmId(k.id)}>
+                              {revokingId === k.id ? "Revoking…" : "Revoke"}
+                            </Button>
+                          )}
+                        </span>
                       </td>
                     </tr>
-                    {openUsageId === k.id && (
-                      <tr className="vt-keys-usage-row">
+                    {confirmId === k.id && !k.revokedAt && (
+                      <tr className="vt-h-acct-usage">
                         <td colSpan={7}>
-                          <UsageHistoryPanel state={usage[k.id]} />
+                          <div>
+                            <Notice
+                              tone="warn" title={`Revoke ${k.label}?`}
+                              action={
+                                <span className="vt-h-acct-actions">
+                                  <Button onClick={() => revoke(k.id)}>Yes, revoke it</Button>
+                                  <Button kind="bare" onClick={() => setConfirmId(null)}>Keep it</Button>
+                                </span>
+                              }
+                            >
+                              Anything that uses this key stops working right away, and a revoked key can&apos;t be brought back.
+                            </Notice>
+                          </div>
+                        </td>
+                      </tr>
+                    )}
+                    {openUsageId === k.id && (
+                      <tr className="vt-h-acct-usage">
+                        <td colSpan={7}>
+                          <div><UsageHistoryPanel state={usage[k.id]} /></div>
                         </td>
                       </tr>
                     )}
@@ -246,42 +259,49 @@ export default function ApiKeysPage() {
             </table>
           </div>
         )}
+        {data && data.keys.length > 0 && (
+          <p className="vt-h-note">
+            Requests today counts one UTC day, from midnight UTC, and includes refused requests.
+            {data.keys.some((k) => k.keyPreview.startsWith("ID ")) ? " An older key shows an ID instead of its last four characters. The ID is not part of the key." : null}
+          </p>
+        )}
       </section>
 
       {me.isOwner && <PlaneKeyPanel />}
 
-      <section className="vt-dev-section">
-        <h2>Billing</h2>
-        <p className="vt-dev-caption">
-          The /api/v1 data product is in free preview — every key above is the same
-          "dev" tier, and nothing on this account has ever been charged. When
-          self-serve billing activates (pending the human's review of the
-          monetization checklist), invoices and plan history will appear here;
-          until then this section stays honestly empty rather than showing
-          placeholder numbers.
-        </p>
+      <section className="vt-h-acct-sec">
+        <header><h2>Billing</h2></header>
+        <div className="vt-h-acct-text">
+          <p>
+            API keys are free. There is no charge for the keys on this page, so
+            there are no invoices to show here.
+          </p>
+        </div>
       </section>
     </div>
   );
 }
 
 function UsageHistoryPanel({ state }: { state: UsageHistory | "loading" | "error" | undefined }) {
-  if (!state || state === "loading") return <p className="vt-dev-caption">loading usage history…</p>;
-  if (state === "error") return <p className="vt-dev-wl-err">Couldn't load usage history — try again.</p>;
+  if (!state || state === "loading") return <Notice>Loading usage history…</Notice>;
+  if (state === "error") return <Notice tone="bad">Couldn't load usage history. Try again.</Notice>;
   const max = Math.max(1, ...state.history.map((d) => d.count));
   return (
-    <div className="vt-keys-usage-panel">
-      <p className="vt-dev-caption">
-        Last {state.days} days — {state.total.toLocaleString()} requests total.
+    <>
+      <p className="vt-h-note">
+        Last {state.days} days: {state.total.toLocaleString()} requests in total.
       </p>
-      <div className="vt-keys-usage-bars">
-        {state.history.map((d) => (
-          <div key={d.date} className="vt-keys-usage-bar-col" title={`${d.date}: ${d.count.toLocaleString()} req`}>
-            <div className="vt-keys-usage-bar" style={{ height: `${Math.max(2, (d.count / max) * 100)}%` }} />
-            <span className="vt-keys-usage-day">{d.date.slice(5)}</span>
-          </div>
-        ))}
+      <div className="vt-h-acct-bars">
+        <div>
+          {state.history.map((d) => (
+            <div key={d.date} className="vt-h-acct-bar" title={`${dayWords(d.date)}: ${d.count.toLocaleString()} requests`}>
+              <b>{d.count.toLocaleString()}</b>
+              <i><u style={{ height: `${Math.max(2, (d.count / max) * 100)}%` }} /></i>
+              <span>{dayWords(d.date)}</span>
+            </div>
+          ))}
+        </div>
       </div>
-    </div>
+    </>
   );
 }

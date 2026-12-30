@@ -168,14 +168,15 @@ test("computeAssetPlumeStats: a single detection reports a count but no rate (on
   assert.equal(stats[0].lastObservedAt, "2026-01-01T00:00:00Z");
 });
 
-test("computeAssetPlumeStats: two dated detections a year apart compute ~2/year", () => {
+test("computeAssetPlumeStats: three days across a year compute 2 returns a year", () => {
   const plumes: PlumeWithAsset[] = [
     matched("P1", A1, false, { observedAt: "2025-01-01T00:00:00Z" }),
+    matched("P3", A1, false, { observedAt: "2025-06-01T00:00:00Z" }),
     matched("P2", A1, false, { observedAt: "2026-01-01T00:00:00Z" }),
   ];
   const stats = computeAssetPlumeStats(plumes);
   assert.ok(stats[0].spanDays! > 364 && stats[0].spanDays! < 366);
-  assert.ok(stats[0].ratePerYear! > 1.99 && stats[0].ratePerYear! < 2.01, `expected ~2/yr (2 dated detections over ~1yr), got ${stats[0].ratePerYear}`);
+  assert.ok(stats[0].ratePerYear! > 1.99 && stats[0].ratePerYear! < 2.01, `expected ~2/yr (seen again on 2 days over ~1yr), got ${stats[0].ratePerYear}`);
 });
 
 test("computeAssetPlumeStats: two detections at an identical timestamp yield a null rate, not divide-by-zero/Infinity", () => {
@@ -186,6 +187,19 @@ test("computeAssetPlumeStats: two detections at an identical timestamp yield a n
   const stats = computeAssetPlumeStats(plumes);
   assert.equal(stats[0].spanDays, null);
   assert.equal(stats[0].ratePerYear, null);
+});
+
+test("computeAssetPlumeStats: plumes of one pass are one day, and a rate needs 3 days over 30 days", () => {
+  const seen = (...at: string[]) => computeAssetPlumeStats(at.map((t, i) => matched(`P${i}`, A1, false, { observedAt: t })))[0];
+  // two plumes minutes apart used to read 444,473 a year
+  assert.equal(seen("2026-01-01T10:00:00Z", "2026-01-01T10:02:22Z").ratePerYear, null);
+  assert.equal(seen("2025-01-01T10:00:00Z", "2026-01-01T10:00:00Z").ratePerYear, null, "two days are one gap");
+  assert.equal(seen("2026-01-01T10:00:00Z", "2026-01-03T10:00:00Z", "2026-01-05T10:00:00Z").ratePerYear, null, "five days say nothing about a year");
+  // extra plumes on a day already counted change nothing
+  const once = seen("2025-01-01T10:00:00Z", "2025-07-01T10:00:00Z", "2026-01-01T10:00:00Z");
+  const twice = seen("2025-01-01T10:00:00Z", "2025-07-01T10:00:00Z", "2025-07-01T10:05:00Z", "2026-01-01T10:00:00Z");
+  assert.equal(once.ratePerYear, twice.ratePerYear);
+  assert.equal(twice.detectionCount, 4);
 });
 
 test("computeAssetPlumeStats: mean emissions averages only the non-null readings", () => {
@@ -217,6 +231,7 @@ test("parseObservedAtMs: still parses standard ISO 8601 (Z / colon-offset) direc
 test("computeAssetPlumeStats: regression — GEM's real '+00'-offset timestamps still compute a real span/rate, not a silently-null one", () => {
   const plumes: PlumeWithAsset[] = [
     matched("P1", A1, false, { observedAt: "2020-07-08T20:23:21+00" }),
+    matched("P3", A1, false, { observedAt: "2020-12-08T20:23:21+00" }),
     matched("P2", A1, false, { observedAt: "2021-07-08T20:23:21+00" }),
   ];
   const stats = computeAssetPlumeStats(plumes);

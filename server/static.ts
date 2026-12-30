@@ -1,7 +1,9 @@
 import express, { type Express } from "express";
 import fs from "fs";
 import path from "path";
+import { siteOrigin } from "./accountGuards";
 import { CC_KEEP, loadFileVersions } from "./fileVersions";
+import { headFor, publishedIssues, withHead } from "./pageHead";
 import { startPageFollower, type PageLayer, type PageSource } from "./pageRelease";
 
 /**
@@ -115,7 +117,9 @@ export function serveStatic(app: Express, distDir?: string, follow?: PageSource 
       res.setHeader("Content-Type", type);
       // `packed` holds only names found in root, so req.path cannot leave it
       res.sendFile(`${req.path.slice(1)}.br`, { root }, (err) => { if (err && !res.headersSent) { res.removeHeader("Content-Encoding"); next(); } });
-    }, express.static(root, { setHeaders: headers })];
+    // index: false, so the front page gets its head below like every other page;
+    // redirect: false, because `newsletter` is also a folder and /newsletter is the page's address
+    }, express.static(root, { setHeaders: headers, index: false, redirect: false })];
   };
   const run = (steps: readonly express.RequestHandler[], req: express.Request, res: express.Response, next: express.NextFunction) => {
     const step = (i: number): void => { if (i === steps.length) next(); else void steps[i](req, res, (e?: unknown) => (e ? next(e) : step(i + 1))); };
@@ -139,6 +143,18 @@ export function serveStatic(app: Express, distDir?: string, follow?: PageSource 
   // A missing FILE is a 404, never the page (see FILE_EXTENSIONS). express.static
   // has already answered every file the folder holds, so reaching here with a
   // file extension means it is not there.
+  // read once per page release; a release that left index.html as it was brings no copy of it
+  const ownIndex = fs.readFileSync(path.join(distPath, "index.html"), "utf8"), indexOf = new WeakMap<PageLayer, string>();
+  const indexHtml = (): string => {
+    const now = pages?.current();
+    if (!now) return ownIndex;
+    let html = indexOf.get(now);
+    if (html === undefined) {
+      const file = path.join(now.dir, "index.html");
+      indexOf.set(now, (html = fs.existsSync(file) ? fs.readFileSync(file, "utf8") : ownIndex));
+    }
+    return html;
+  };
   app.use("/{*path}", (req, res) => {
     res.setHeader("Cache-Control", "no-cache, no-store, must-revalidate");
     res.setHeader("Pragma", "no-cache");
@@ -149,6 +165,7 @@ export function serveStatic(app: Express, distDir?: string, follow?: PageSource 
       res.status(404).type("text/plain").send("Not found");
       return;
     }
-    res.sendFile(path.resolve(pages?.current()?.dir ?? distPath, "index.html"));
+    const head = headFor(pathname, publishedIssues);
+    res.status(head.status).type("html").send(withHead(indexHtml(), head, siteOrigin()));
   });
 }

@@ -6,6 +6,8 @@
 // compare; this says so in words and gives the hours since the latest break,
 // which do. Pure: the page passes in the payload's `coverage` and an owner.
 
+import { dayWords } from "./dayWords";
+
 export interface CoverageBreak { first_week_after: string; ratio: number }
 
 export interface FleetCoveragePayload {
@@ -18,20 +20,24 @@ export interface FleetCoveragePayload {
   unavailable?: string;
 }
 
-const fmtRatio = (r: number) => (r >= 1 ? `${r.toFixed(1)}×` : `${(1 / r).toFixed(1)}× lower`);
+const UNKNOWN = "We can't tell yet whether we see as many flights now as in earlier weeks, so weeks may not compare.";
 
-/** One sentence for the page: the breaks (ISO week starts, as served), or why there is no index. */
+/** What the page says above the table, in a visitor's words: since when our
+ *  own view of the sky changed (ISO week starts, as served), or that it did
+ *  not, or that we can't tell. */
 export function breakLine(c: FleetCoveragePayload | null | undefined): { kind: "break" | "none" | "unknown"; text: string } {
-  if (!c) return { kind: "unknown", text: "Archive coverage index not served by this build: weeks may not compare." };
-  if (c.unavailable) return { kind: "unknown", text: `Archive coverage index unavailable (${c.unavailable}): weeks may not compare.` };
+  if (!c || c.unavailable) return { kind: "unknown", text: UNKNOWN };
   const bs = c.breaks ?? [];
-  if (!bs.length) return { kind: "none", text: `No archive coverage break since ${c.weeks?.[0] ?? "the window start"} (panel of ${c.panel_n ?? 0} owners): weeks compare with each other.` };
-  const parts = bs.map((b) => `week of ${b.first_week_after} (${fmtRatio(b.ratio)})`);
-  const last = bs[bs.length - 1].first_week_after;
-  return {
-    kind: "break",
-    text: `The archive's coverage changed at the ${parts.join(" and the ")}: every owner's hours moved together with the feed chain, whatever its own flying did, measured on a panel of ${c.panel_n ?? 0} owners. Hours before and after ${last} do not compare; totals mix both. The "since ${last}" column compares.`,
-  };
+  if (!bs.length) {
+    const from = c.weeks?.[0];
+    return { kind: "none", text: `We see about as many flights every week${from ? ` since ${dayWords(from)}` : ""}, so weeks compare with each other.` };
+  }
+  const last = bs[bs.length - 1];
+  const since = last.first_week_after;
+  const seen = bs.length > 1
+    ? `How many flights we see changed on ${bs.map((b) => dayWords(b.first_week_after)).join(" and ")}, so hours before and after those dates don't compare.`
+    : `We see ${last.ratio >= 1 ? "more" : "fewer"} flights since ${dayWords(since)}, so hours before and after don't compare.`;
+  return { kind: "break", text: `${seen} To compare companies over time, use "Hours since ${dayWords(since)}".` };
 }
 
 /** Raw airborne hours in the weeks on or after `from` (null when no break). */

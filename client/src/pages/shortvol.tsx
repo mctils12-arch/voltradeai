@@ -1,16 +1,18 @@
-// ShortVolView — the full FINRA daily short-sale-volume view
-// (#/data/short-volume). DESIGN.md-governed: readable at 390/768/1440
-// (table on desktop, stacked cards on phone via the shared .vt-filings-table
-// CSS), designed empty/loading/error states, theme tokens only.
-//
-// Data: /api/data/short-volume (today's live top-ratio-mover list, computed
-// at poll time — never on the request path) + /api/data/short-volume/history
-// (market-wide trend log, and on demand a single ticker's ratio series read
-// directly from the 2024-06-17+ day archive). RAW flow proxy — NOT short
-// interest, no predictive claim; short-ratio extremes are a BUILD ORDER 5 #1
-// gate-2 hypothesis, still open.
-import { useEffect, useMemo, useState } from "react";
+// Short-sale volume (#/data/short-volume): FINRA's daily files. The newest day
+// and the market-wide record load on their own, each with its own failure line,
+// and one ticker's history on request. Volume marked short, not short interest.
+import { CopyLink } from "@/components/CopyLink";
+import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowLeft, ExternalLink, TrendingUp, Search } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { scrollToDetails } from "@/lib/scrollToDetails";
+import { historyCount, noHistoryLine } from "@/lib/shortVolumeWords";
+import { dayWords } from "@/lib/dayWords";
+import { pressRow } from "@/lib/pressRow";
+import { asLookup, readKept, writeKept } from "@/lib/keptInSession";
+
+/** the ticker looked up here, kept for this browser tab */
+const KEPT = "vt-lookup-short-volume";
 
 interface TopRatioRow { symbol: string; short_ratio: number; total_vol: number; market: string; }
 interface Summary {
@@ -22,12 +24,10 @@ interface SymbolPoint { date: string; short_vol: number; total_vol: number; shor
 
 const pct = (r: number | null) => (r == null ? "—" : `${(r * 100).toFixed(1)}%`);
 
-/** Minimal inline sparkline — no charting dependency for a single trend
- *  line. Values that are null (a day the aggregate couldn't be computed)
- *  are skipped, not zero-filled. */
+/** A small trend line. Days without a figure are skipped, not drawn as zero. */
 function Sparkline({ points, width = 240, height = 40 }: { points: Array<number | null>; width?: number; height?: number }) {
   const vals = points.map((v, i) => (v == null ? null : { i, v })).filter((p): p is { i: number; v: number } => p != null);
-  if (vals.length < 2) return <div className="vt-shortvol-spark-empty">not enough history yet</div>;
+  if (vals.length < 2) return <div className="vt-shortvol-spark-empty">Two days are needed to draw a line.</div>;
   const lo = Math.min(...vals.map((p) => p.v));
   const hi = Math.max(...vals.map((p) => p.v));
   const span = hi - lo || 1;
@@ -43,46 +43,33 @@ function Sparkline({ points, width = 240, height = 40 }: { points: Array<number 
 }
 
 export default function ShortVolView({ onBack }: { onBack: () => void }) {
-  const [today, setToday] = useState<Summary | null>(null);
-  const [trend, setTrend] = useState<TrendPoint[]>([]);
-  const [error, setError] = useState(false);
-  const [query, setQuery] = useState("");
-  const [symbolResult, setSymbolResult] = useState<{ symbol: string; series: SymbolPoint[]; note?: string } | null>(null);
-  const [symbolLoading, setSymbolLoading] = useState(false);
+  const dayFeed = useFeed<{ warming_up?: boolean; summary?: Summary }>("/api/data/short-volume");
+  const trendFeed = useFeed<{ trend?: TrendPoint[] }>("/api/data/short-volume/history?days=60");
+  const today = dayFeed.data?.summary ?? null;
+  const trend = trendFeed.data?.trend ?? [];
+  const [symbol, setSymbol] = useState<string | null>(() => readKept(KEPT, asLookup));
+  const [query, setQuery] = useState(symbol ?? "");
+  const historyFeed = useFeed<{ series?: SymbolPoint[]; days_on_file?: number }>(
+    symbol ? `/api/data/short-volume/history?symbol=${encodeURIComponent(symbol)}&days=90` : null,
+  );
+  const series = historyFeed.data?.series ?? [];
 
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const [live, hist] = await Promise.all([
-          fetch("/api/data/short-volume").then((r) => r.json()),
-          fetch("/api/data/short-volume/history?days=60").then((r) => r.json()),
-        ]);
-        if (stop) return;
-        if (live.summary) setToday(live.summary);
-        setTrend(hist.trend || []);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
-
-  const lookupSymbol = async (e?: React.FormEvent) => {
-    e?.preventDefault();
-    const sym = query.trim();
+  // The history opens above the list, a screen or more from the row that was
+  // pressed, so it is brought into view when it is asked for.
+  // One that was there when the page opened stays where it is.
+  const historyRef = useRef<HTMLDivElement>(null);
+  const pressed = useRef(false);
+  const openHistory = (raw: string) => {
+    const sym = raw.trim().toUpperCase();
     if (!sym) return;
-    setSymbolLoading(true);
-    try {
-      const r = await fetch(`/api/data/short-volume/history?symbol=${encodeURIComponent(sym)}&days=90`);
-      const d = await r.json();
-      setSymbolResult({ symbol: d.symbol || sym.toUpperCase(), series: d.series || [], note: d.note });
-    } catch {
-      setSymbolResult({ symbol: sym.toUpperCase(), series: [], note: "lookup failed — try again" });
-    } finally {
-      setSymbolLoading(false);
-    }
+    pressed.current = true;
+    writeKept(KEPT, sym);
+    if (sym === symbol) { historyFeed.retry(); scrollToDetails(historyRef.current); }
+    setSymbol(sym);
+    setQuery(sym);
   };
+  useEffect(() => { if (symbol && pressed.current) scrollToDetails(historyRef.current); }, [symbol]);
+  const lookupSymbol = (e: FormEvent) => { e.preventDefault(); openHistory(query); };
 
   const trendVals = useMemo(() => trend.map((t) => t.agg_short_ratio), [trend]);
 
@@ -92,32 +79,36 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <TrendingUp size={16} />
         <div>
-          <div className="vt-filings-title">Short-sale volume — FINRA Reg SHO</div>
+          <h1 className="vt-filings-title">Short-sale volume (FINRA)</h1>
           <div className="vt-filings-sub">
-            daily short-marked execution volume (flow proxy — NOT short interest, no predictive claim) ·{" "}
-            {today ? `${today.symbols.toLocaleString()} symbols, ${today.date}` : "loading…"} ·{" "}
-            <a href="https://cdn.finra.org/equity/regsho/daily/" target="_blank" rel="noreferrer">FINRA Reg SHO <ExternalLink size={11} /></a>
+            The share of each day's volume that was sold short. This is not short interest.{" "}
+            {today ? `${today.symbols.toLocaleString()} stocks and funds on ${dayWords(today.date)}. ` : ""}
+            <a href="https://www.finra.org/finra-data/browse-catalog/short-sale-volume-data/daily-short-sale-volume-files" target="_blank" rel="noreferrer">FINRA Reg SHO <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-
-      {!error && (
-        <div className="vt-shortvol-body">
+      <div className="vt-shortvol-body">
+          <div className="vt-filings-sub">
+            These are trades reported to FINRA, not all trades on the exchanges. Market makers sell short as part of their
+            daily work, so half or more is common. Short interest, the number of shares still owed, is a different figure.
+            This shows the reported numbers. It is not a forecast. We tested whether a high short share predicts returns.
+            The result did not hold up (August 2026).
+          </div>
           <div className="vt-shortvol-snapshot">
             <div className="vt-shortvol-statblock">
-              <div className="vt-shortvol-statlabel">market-wide short ratio, today</div>
+              <div className="vt-shortvol-statlabel">{today ? `all trades reported to FINRA, ${dayWords(today.date)}` : "all trades reported to FINRA, newest day"}</div>
               <div className="vt-shortvol-statval">{today ? pct(today.agg_short_ratio) : "—"}</div>
             </div>
             <div className="vt-shortvol-trendblock">
-              <div className="vt-shortvol-statlabel">last {trend.length || 0} recorded days</div>
-              <Sparkline points={trendVals} />
-              <div className="vt-shortvol-trendnote">
-                {trend.length
-                  ? "trend log started 2026-07-06 — grows one point per trading day"
-                  : "trend log just started; check back after a few trading days"}
-              </div>
+              <FeedBody feed={trendFeed}>
+                <div className="vt-shortvol-statlabel">all trades reported to FINRA, {trend.length} day{trend.length === 1 ? "" : "s"} on record</div>
+                <Sparkline points={trendVals} />
+                <div className="vt-shortvol-trendnote">
+                  {trend.length > 0 ? `From ${dayWords(trend[0].date)} to ${dayWords(trend[trend.length - 1].date)}. One point is added each trading day.` : "The record starts with the next trading day."}
+                </div>
+              </FeedBody>
             </div>
           </div>
 
@@ -125,40 +116,42 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
             <input
               type="search"
               className="vt-earnings-search"
-              placeholder="Look up a ticker's ratio history…"
+              placeholder="Look up a ticker"
               aria-label="Look up a ticker's short-volume history"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={(e) => { setQuery(e.target.value); if (!e.target.value) writeKept(KEPT, null); }}
             />
-            <button type="submit" className="vt-filings-filter" disabled={symbolLoading || !query.trim()}>
-              <Search size={13} /> {symbolLoading ? "Searching…" : "Search"}
+            <button type="submit" className="vt-filings-filter" disabled={(historyFeed.loading && !!symbol) || !query.trim()}>
+              <Search size={13} /> {historyFeed.loading && symbol ? "Searching…" : "Search"}
             </button>
-            {symbolResult && (
+            {symbol && historyFeed.data && (
               <span className="vt-filings-count">
-                {symbolResult.series.length} day{symbolResult.series.length === 1 ? "" : "s"} for {symbolResult.symbol}
+                {historyCount(series.length, symbol)}
               </span>
             )}
+            <p className="sr-only" role="status">{symbol && historyFeed.data ? historyCount(series.length, symbol) : ""}</p>
           </form>
 
-          {symbolResult && (
-            <div className="vt-shortvol-symwrap">
-              {symbolResult.series.length === 0 ? (
-                <div className="vt-filings-state">{symbolResult.note || "no rows for this ticker in the archived window."}</div>
+          {symbol && (
+            <div className="vt-shortvol-symwrap" ref={historyRef} data-vt-shortvol-history={symbol}>
+              <FeedBody feed={historyFeed}>
+              {series.length === 0 ? (
+                <div className="vt-filings-state">{noHistoryLine(symbol, historyFeed.data?.days_on_file)}</div>
               ) : (
                 <>
-                  <Sparkline points={symbolResult.series.map((p) => p.short_ratio)} width={320} height={48} />
+                  <Sparkline points={series.map((p) => p.short_ratio)} width={320} height={48} />
                   <div className="vt-filings-tablewrap">
                     <table className="vt-filings-table">
                       <thead>
-                        <tr><th>Date</th><th className="num">Short ratio</th><th className="num">Total volume</th><th>Market</th></tr>
+                        <tr><th>Date</th><th className="num">Sold short</th><th className="num">Total volume</th><th>Reported to</th></tr>
                       </thead>
                       <tbody>
-                        {[...symbolResult.series].reverse().map((p) => (
+                        {[...series].reverse().map((p) => (
                           <tr key={p.date}>
-                            <td data-l="Date">{p.date}</td>
-                            <td data-l="Short ratio" className="num">{pct(p.short_ratio)}</td>
+                            <td data-l="Date">{dayWords(p.date)}</td>
+                            <td data-l="Sold short" className="num">{pct(p.short_ratio)}</td>
                             <td data-l="Total volume" className="num">{p.total_vol.toLocaleString()}</td>
-                            <td data-l="Market">{p.market || "—"}</td>
+                            <td data-l="Reported to">{p.market || "—"}</td>
                           </tr>
                         ))}
                       </tbody>
@@ -166,36 +159,41 @@ export default function ShortVolView({ onBack }: { onBack: () => void }) {
                   </div>
                 </>
               )}
+              </FeedBody>
             </div>
           )}
 
-          <div className="vt-filings-sub vt-shortvol-topheader">
-            top short-ratio movers, {today?.date || "today"} · volume ≥ {today ? today.floor_total_vol.toLocaleString() : "—"} shares ·
-            {" "}capped at {today?.top_cap ?? "—"} symbols (stated, not hidden)
-          </div>
-          {!today && <div className="vt-filings-state">Loading today's summary…</div>}
-          {today && today.top_ratio.length === 0 && <div className="vt-filings-state">No symbols cleared the volume floor today.</div>}
+          <FeedBody feed={dayFeed}>
+          {today && (
+            <div className="vt-filings-sub vt-shortvol-topheader">
+              The highest short shares on {dayWords(today.date)}, among stocks and funds with at least {today.floor_total_vol.toLocaleString()} shares
+              reported. Up to {today.top_cap} are listed. Choose a row to see its history.
+            </div>
+          )}
+          {!today && <div className="vt-filings-state">No day is on file yet.</div>}
+          {today && today.top_ratio.length === 0 && <div className="vt-filings-state">No stock reached the minimum volume on {dayWords(today.date)}.</div>}
           {today && today.top_ratio.length > 0 && (
             <div className="vt-filings-tablewrap">
               <table className="vt-filings-table">
                 <thead>
-                  <tr><th>Ticker</th><th className="num">Short ratio</th><th className="num">Total volume</th><th>Market</th></tr>
+                  <tr><th>Ticker</th><th className="num">Sold short</th><th className="num">Total volume</th><th>Reported to</th></tr>
                 </thead>
                 <tbody>
                   {today.top_ratio.map((r) => (
-                    <tr key={r.symbol}>
+                    <tr key={r.symbol} {...pressRow(() => openHistory(r.symbol))} style={{ cursor: "pointer" }} aria-selected={r.symbol === symbol}>
                       <td data-l="Ticker"><span className="vt-filings-ticker">{r.symbol}</span></td>
-                      <td data-l="Short ratio" className="num">{pct(r.short_ratio)}</td>
+                      <td data-l="Sold short" className="num">{pct(r.short_ratio)}</td>
                       <td data-l="Total volume" className="num">{r.total_vol.toLocaleString()}</td>
-                      <td data-l="Market">{r.market}</td>
+                      <td data-l="Reported to">{r.market}</td>
                     </tr>
                   ))}
                 </tbody>
               </table>
             </div>
           )}
-        </div>
-      )}
+          </FeedBody>
+          <div className="vt-filings-sub vt-streams-foot">Source: FINRA Reg SHO daily short sale volume. The letters under "Reported to" are FINRA's codes: B and Q for Nasdaq, N for the NYSE.</div>
+      </div>
     </div>
   );
 }

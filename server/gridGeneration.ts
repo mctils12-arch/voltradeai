@@ -285,8 +285,8 @@ export function gzipOldGenerationDays(baseDir?: string, nowMs?: number): number 
 export interface FuelMixEntry { fueltype: string; latest_mwh: number | null }
 export interface RespondentGenerationStat {
   respondent: string;
-  latest_period: string;
-  total_mwh: number | null;   // sum of latest-period fuel readings (null values excluded)
+  latest_period: string;      // the newest hour in which every fuel of this respondent has a reading
+  total_mwh: number | null;   // sum of that hour; null when no hour in the window has them all
   fuel_mix: FuelMixEntry[];   // sorted by latest_mwh desc
   hours_in_window: number;    // distinct periods observed for this respondent
 }
@@ -304,6 +304,9 @@ export function latestGenerationPoll(): PollState | null {
   return lastPoll;
 }
 
+/** How long the newest hours wait for a fuel that reported before. */
+const FUEL_WAIT_MS = 24 * 3600_000;
+
 /** Pure aggregation, extracted so a disk-backfilled day's raw obs can be
  *  turned into the same stats shape a live sweep produces (cold-cache-no-
  *  disk-backfill fix thread, research/open_questions.md's module audit
@@ -317,15 +320,25 @@ export function computeGenerationStats(obs: GenerationObs[]): RespondentGenerati
   }
   const stats: RespondentGenerationStat[] = [];
   byResp.forEach((rows, respondent) => {
-    const latestPeriod = rows.reduce((mx, r) => (r.period > mx ? r.period : mx), rows[0].period);
+    // Fuels arrive one by one, so the newest hour often lacks some and its sum
+    // would read as a drop. A fuel that has no reading in the whole window is not waited for.
+    const has = new Map<string, Set<string>>(); // period -> fuels with a reading
+    for (const r of rows) {
+      if (!has.has(r.period)) has.set(r.period, new Set());
+      if (r.mwh != null) has.get(r.period)!.add(r.fueltype);
+    }
+    const periods = Array.from(has.keys()).sort().reverse();
+    // Nor is one that stopped reporting more than a day before the newest hour: it would hold every figure back to its last hour.
+    const from = Date.parse(`${periods[0]}:00Z`) - FUEL_WAIT_MS;
+    const fuels = Array.from(new Set(periods.filter((p) => !(Date.parse(`${p}:00Z`) < from)).flatMap((p) => Array.from(has.get(p)!))));
+    const whole = fuels.length > 0 ? periods.find((p) => fuels.every((f) => has.get(p)!.has(f))) : undefined;
+    const latestPeriod = whole ?? periods[0];
     const atLatest = rows.filter((r) => r.period === latestPeriod);
     const fuel_mix = atLatest
       .map((r) => ({ fueltype: r.fueltype, latest_mwh: r.mwh }))
       .sort((a, b) => (b.latest_mwh ?? -Infinity) - (a.latest_mwh ?? -Infinity));
-    const total_mwh = atLatest.some((r) => r.mwh != null)
-      ? atLatest.reduce((sum, r) => sum + (r.mwh ?? 0), 0)
-      : null;
-    const distinctPeriods = new Set(rows.map((r) => r.period)).size;
+    const total_mwh = whole ? atLatest.reduce((sum, r) => sum + (r.mwh ?? 0), 0) : null;
+    const distinctPeriods = periods.length;
     stats.push({ respondent, latest_period: latestPeriod, total_mwh, fuel_mix, hours_in_window: distinctPeriods });
   });
   stats.sort((a, b) => a.respondent.localeCompare(b.respondent));
@@ -459,8 +472,9 @@ export async function refreshGeneration(fetchImpl: FetchFn = fetch as any,
   }
 }
 
-/** Hourly source with ~1-2h lag — 2h poll (RESPONDENTS.length spaced calls
- *  per cycle) keeps the archive within ~2h of real time without hammering,
+/** Hourly source; the newest hour was 14 to 17 h behind the poll on
+ *  2026-12-27, so no lag is promised anywhere. 2h poll (RESPONDENTS.length spaced calls
+ *  per cycle) keeps the archive within ~2h of the source without hammering,
  *  same cadence as gridDemand.ts's sibling series. Eager boot. */
 export function bootGridGenerationPoll(intervalMs = 2 * 60 * 60_000): void {
   if (polling) return;

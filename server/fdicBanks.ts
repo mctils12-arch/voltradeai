@@ -266,7 +266,7 @@ export function backfillFailuresFromArchive(
 
 // ── Cache + poll ────────────────────────────────────────────────────────────
 
-let cache: { at: number; failures: BankFailure[] } | null = null;
+let cache: { at: number; /** set when the source did not answer after a restart: `at` is then only when we loaded our own saved rows */ fromSaved?: boolean; failures: BankFailure[] } | null = null;
 let polling = false;
 
 export function latestFailures() {
@@ -279,14 +279,14 @@ export async function refreshFailures(fetchImpl: FetchFn = fetch as any, nowMs?:
     const failures = await fetchRecentFailures(fetchImpl, nowMs);
     const next = resolveCacheItems(cache !== null, failures,
       () => backfillFailuresFromArchive(baseDir, nowMs));
-    if (next) cache = { at: Date.now(), failures: next };
+    if (next) cache = { at: Date.now(), failures: next, fromSaved: failures.length === 0 };
     if (failures.length) archiveNewFailures(failures, baseDir, nowMs);
     gzipOldFailureDays(baseDir, nowMs);
   } catch (e: any) {
     console.error("[datacore] fdicfailures refresh:", e?.message || e);
     const next = resolveCacheItems(cache !== null, [],
       () => backfillFailuresFromArchive(baseDir, nowMs));
-    if (next) cache = { at: Date.now(), failures: next };
+    if (next) cache = { at: Date.now(), failures: next, fromSaved: true };
   }
 }
 

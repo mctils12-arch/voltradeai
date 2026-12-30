@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mwLabel, fuelLine, endsLabel, ageLabel, signedPct, weeksBehind } from "./dataPanelsView";
+import { mwLabel, fuelLine, endsLabel, ageLabel, refreshTurn, signedPct, railWeekEnd, weeksBehind } from "./dataPanelsView";
 
 test("capacity: the server's 0 means the database states none, so it never reads '0 MW'", () => {
   assert.equal(mwLabel(0), "not stated");
@@ -46,4 +46,19 @@ test("rail archive lag in whole weeks", () => {
   assert.equal(weeksBehind("2026-11-18", now), 0);
   assert.equal(weeksBehind(null, now), null);
   assert.equal(weeksBehind("garbage", now), null);
+});
+
+test("the two-minute timer moves the clock even when the update fails", () => {
+  let now = 0, tries = 0;
+  const asOf = 1_000_000;
+  const turn = refreshTurn(() => { tries++; /* fails: no new data arrives */ }, (ms) => { now = ms; }, () => asOf + 6 * 60_000);
+  turn();
+  assert.equal(tries, 1);
+  assert.equal(ageLabel(asOf, now), "6 min ago");
+});
+
+test("a rail report dated a Wednesday covers the week that ended the Saturday before", () => {
+  assert.equal(railWeekEnd("2026-12-16"), "2026-12-12");
+  assert.equal(railWeekEnd("2026-12-12"), "2026-12-05"); // a Saturday's report still names a finished week
+  assert.equal(railWeekEnd("not a day"), "not a day");
 });

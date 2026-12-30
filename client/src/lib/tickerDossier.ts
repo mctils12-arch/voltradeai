@@ -6,6 +6,8 @@
 // tickerDossier.test.ts. Every value here is a price or a percentage — no
 // distance/speed/temperature, so the units preference does not apply.
 
+import { dayWords } from "./dayWords";
+
 export type LayerStatus = "live" | "partial" | "unavailable";
 export interface LayerMeta { status: LayerStatus; source: string; as_of: string | null; reason: string | null }
 export interface Bands { lo68: number; hi68: number; lo90: number; hi90: number; move68_pct: number; move90_pct: number }
@@ -202,6 +204,12 @@ export function insiderCluster(rows: InsiderSummary["rows"] | null | undefined):
 // model, regime, bot score vs min. Every value is one the page shows below. ────
 export interface DossierKpi { label: string; value: string; sub?: string; subTone?: "g" | "r"; line: string; tone?: "g" | "r" | "t3" }
 
+/** The server's RISK_ON, as a reader says it. */
+export function regimeWords(composite: string | null | undefined): string {
+  const w = (composite ?? "").replace(/_/g, " ").toLowerCase().trim();
+  return w ? w[0].toUpperCase() + w.slice(1) : "—";
+}
+
 export function dossierKpis(d: Dossier, bot: { score: number | null; minScore: number | null | undefined; verdict: string | null | undefined; busy: boolean }): DossierKpi[] {
   const st = d.stock;
   const t5 = st?.trend?.ret_5d_pct;
@@ -220,12 +228,12 @@ export function dossierKpis(d: Dossier, bot: { score: number | null; minScore: n
   const min = fin(bot.minScore) ? bot.minScore : null;
   return [
     { label: "Price · 5 sessions", value: fmtPx(st?.price), sub: fin(t5) ? `${fmtPct(t5, 1, true)} 5d` : undefined, subTone: fin(t5) ? (t5 > 0 ? "g" : t5 < 0 ? "r" : undefined) : undefined,
-      line: `last close ${fmtPx(st?.base_close)}${st?.base_date ? ` (${st.base_date})` : ""}${st?.price_is_partial_session ? " · session in progress" : ""}` },
+      line: `last close ${fmtPx(st?.base_close)}${st?.base_date ? ` (${dayWords(st.base_date)})` : ""}${st?.price_is_partial_session ? " · session in progress" : ""}` },
     range("1", "Next session"),
     range("5", "Next 5 sessions"),
     { label: "Options-implied vs model", value: fin(ivm) ? `${ivm.toFixed(2)}×` : "—",
       line: fin(imp5) && fin(mod5) ? `implied ±${fmtPct(imp5)} · model ±${fmtPct(mod5)} · 5 sessions` : (o?.reason ?? "options unavailable") },
-    { label: "Regime", value: m?.status === "live" ? (m.composite ?? "—") : "—",
+    { label: "Regime", value: m?.status === "live" ? regimeWords(m.composite) : "—",
       line: m?.status === "live" ? `exposure ${fin(expo) ? `${Math.round(expo * 100)}%` : "—"} · ${m.days_in_regime ?? "—"} days · VIX ${fin(vix) ? vix.toFixed(1) : "—"}` : (m?.reason ?? "market layer unavailable") },
     { label: "Bot score vs min", value: score !== null ? score.toFixed(1) : bot.busy ? "…" : "—", sub: min !== null ? `/ ${min}` : undefined,
       line: score !== null ? (bot.verdict ?? "undecided") : bot.busy ? "scoring through the scan path…" : "no bot score (the look-up could not score this name)",

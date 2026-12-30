@@ -12,7 +12,7 @@ import os from "os";
 import path from "path";
 import {
   evaluateBands, gate2Verdict, recentDays, computeGnssIntegritySignal, fillMissingDaysFromDaily,
-  WRITER_LIVE_SINCE, CANDIDATE_BBOX, CONTROL_BBOX,
+  WRITER_LIVE_SINCE, CANDIDATE_BBOX, CANDIDATE_LABEL, CONTROL_BBOX,
   type DiagCell,
 } from "./gnssIntegritySignal";
 import { computeGnssIntegritySignalManaged, _resetGnssFoldForTests } from "./gnssIntegrityFold";
@@ -220,4 +220,12 @@ test("computeGnssIntegritySignal: a day evicted from local disk is recovered fro
   _resetGnssFoldForTests();
   assert.deepEqual(await computeGnssIntegritySignalManaged(1, base, now, daily, { mode: "incremental" }), s);
   fs.rmSync(base, { recursive: true, force: true });
+});
+
+test("the region's name lists only places inside its box: Bornholm (15 E) is west of it", () => {
+  const places = { "Gdańsk": [54.35, 18.65], Gotland: [57.5, 18.5], Bornholm: [55.1, 14.9] } as const;
+  for (const [name, [lat, lon]] of Object.entries(places)) {
+    const inside = lat >= CANDIDATE_BBOX.lamin && lat <= CANDIDATE_BBOX.lamax && lon >= CANDIDATE_BBOX.lomin && lon <= CANDIDATE_BBOX.lomax;
+    assert.equal(CANDIDATE_LABEL.includes(name), inside, name);
+  }
 });

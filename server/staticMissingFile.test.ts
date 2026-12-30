@@ -68,13 +68,27 @@ test("a file the folder holds is served; a missing one is 404, not the page; pag
     assert.equal((await fetch(`${base}/tiles/gone.pmtiles?v=2`)).status, 404);
 
     // pages: the app, as before, never cached
-    for (const p of ["/", "/app", "/developers", "/data?utm_source=x", "/some/deep/page"]) {
+    // (2026-12-28: each with its own title, and an address that is no page is a 404)
+    for (const [p, status, title] of [["/", 200, "app"], ["/app", 200, "app"], ["/developers", 200, "Developers | VolTradeAI"],
+      ["/data?utm_source=x", 404, "Page not found | VolTradeAI"], ["/some/deep/page", 404, "Page not found | VolTradeAI"]] as const) {
       const r = await fetch(`${base}${p}`);
-      assert.equal(r.status, 200, p);
-      assert.match(await r.text(), /<title>app<\/title>/, p);
+      assert.equal(r.status, status, p);
+      assert.ok((await r.text()).includes(`<title>${title}</title>`), p);
       assert.match(r.headers.get("cache-control") ?? "", /no-store/, p);
     }
     // a route mounted before static is untouched
     assert.deepEqual(await (await fetch(`${base}/api/ok`)).json(), { ok: 1 });
+  });
+});
+
+test("a page whose address is also a folder answers at that address, without a redirect", async () => {
+  const dir = distDir();
+  fs.mkdirSync(path.join(dir, "newsletter"));
+  const app = express();
+  serveStatic(app, dir);
+  await withServer(app, async (base) => {
+    const r = await fetch(`${base}/newsletter`, { redirect: "manual" });
+    assert.equal(r.status, 200);
+    assert.match(await r.text(), /<title>Newsletter \| VolTradeAI<\/title>/);
   });
 });

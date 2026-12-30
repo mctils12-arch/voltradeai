@@ -23,6 +23,9 @@ import os
 import sys
 from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
+
+import page_figures
 
 # Heavy imports are deferred so a partial-data ticker still returns
 # something useful instead of crashing the whole endpoint.
@@ -52,8 +55,33 @@ def _round(x, n=2):
         return None
 
 
+# Sentences a visitor reads when a source fails. The technical cause goes to
+# stderr (_log_failure), never onto the page.
+INSIDER_UNAVAILABLE = "The insider data could not be loaded right now. Try again in a few minutes."
+FILINGS_UNAVAILABLE = "The search of SEC filings could not be loaded right now. Try again in a few minutes."
+
+
+def _log_failure(section: str, cause) -> None:
+    print(f"[insights] {section} unavailable: {str(cause)[:200]}", file=sys.stderr)
+
+
+def _full_sessions(hist, now=None):
+    """The daily bars of sessions that have closed. Yahoo's last bar is today's
+    while the market is open, with part of the day's volume and range; at night
+    and at the weekend it is the last full session."""
+    now = now or datetime.now(ZoneInfo("America/New_York"))
+    if hist.index[-1].date() == now.date() and now.hour < 16:
+        return hist.iloc[:-1]
+    return hist
+
+
+def _pct(fraction, n=2):
+    """Fraction to percent. A missing value stays None, never 0."""
+    return None if fraction is None else _round(fraction * 100, n)
+
+
 # ═══════════════════════════════════════════════════════════════════════════════
-#  Section 1: Insider activity (Finnhub MSPR + monthly buy/sell counts)
+#  Section 1: Insider activity (Finnhub MSPR + monthly net share changes)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def _insider_section(ticker: str) -> dict:
@@ -65,9 +93,10 @@ def _insider_section(ticker: str) -> dict:
             'reason':          Why unavailable (when available=False)
             'mspr':            -100..+100 (Monthly Share Purchase Ratio)
             'change':          net change in latest month
-            'signal':          'bullish' | 'bearish' | 'neutral'
-            'total_buys':      cumulative buy count last 12mo
-            'total_sells':     cumulative sell count last 12mo
+            'signal':          'bullish' | 'bearish' | 'neutral' (latest month)
+            'total_buys':      SHARES added in months insiders were net buyers, last 12mo
+            'total_sells':     SHARES sold in months insiders were net sellers, last 12mo
+                               (share totals, never transaction counts)
             'plain_english':   short user-facing summary
         }
     """
@@ -75,7 +104,8 @@ def _insider_section(ticker: str) -> dict:
         from finnhub_data import get_insider_sentiment
         data = get_insider_sentiment(ticker) or {}
     except Exception as e:
-        return {"available": False, "reason": f"insider lookup failed: {str(e)[:120]}"}
+        _log_failure("insider", e)
+        return {"available": False, "reason": INSIDER_UNAVAILABLE}
 
     # FIX 2026-05-03 batch 4: distinguish three states explicitly:
     #   1. API/key/network error  → available=False, reason=<error>
@@ -84,10 +114,8 @@ def _insider_section(ticker: str) -> dict:
     # Previously a missing FINNHUB_KEY would silently return zeros that
     # looked identical to "this stock has no insider activity".
     if "error" in data:
-        return {
-            "available": False,
-            "reason": str(data.get("error", "unknown error"))[:200],
-        }
+        _log_failure("insider", data.get("error"))
+        return {"available": False, "reason": INSIDER_UNAVAILABLE}
 
     mspr = data.get("mspr")
     signal = data.get("signal", "neutral")
@@ -110,19 +138,20 @@ def _insider_section(ticker: str) -> dict:
             ),
         }
 
-    # Plain-english label
-    if signal == "bullish":
-        plain = (
-            f"Insiders bought net {int(buys - sells)} shares in the last 12 months "
-            f"(MSPR {mspr:+.1f}). Bullish — insiders are voting with their wallets."
-        )
-    elif signal == "bearish":
-        plain = (
-            f"Insiders sold net {int(sells - buys)} shares in the last 12 months "
-            f"(MSPR {mspr:+.1f}). Bearish — insiders may know something."
-        )
+    # The 12-month sentence follows the sign of the share total. The signal
+    # comes from the latest month only, so the two can point different ways.
+    net = int((buys or 0) - (sells or 0))
+    if net > 0:
+        plain = f"Insiders bought {net:,} more shares than they sold in the last 12 months."
+    elif net < 0:
+        plain = f"Insiders sold {-net:,} more shares than they bought in the last 12 months."
     else:
-        plain = "No strong insider signal in either direction."
+        plain = "Insiders bought and sold about the same number of shares in the last 12 months."
+    if mspr is not None:
+        plain += (
+            f" The share purchase ratio for the latest month on record is {mspr:+.1f}, "
+            "on a scale from -100 (all selling) to +100 (all buying)."
+        )
 
     return {
         "available":    True,
@@ -136,89 +165,68 @@ def _insider_section(ticker: str) -> dict:
 
 
 # ═══════════════════════════════════════════════════════════════════════════════
-#  Section 2: Institutional positioning (13F)
+#  Section 2: 13F filings that mention the ticker (SEC text search)
 # ═══════════════════════════════════════════════════════════════════════════════
 
 def _institutional_section(ticker: str) -> dict:
-    """13F-derived signal from institutional_data.
+    """How many 13F filings mention the ticker, the latest filing period
+    against the one before.
 
-    FIX 2026-05-03 batch 4: distinguish API/network errors from genuine
-    'no institutional holders found'. Both used to render as 'STABLE 30/100,
-    No major institutional activity' which is misleading. Now if the
-    underlying call sets `error`, we report that. If it succeeds but
-    returns 0 holders / 0 added / 0 reduced, we report no-data."""
+    institutional_data.get_institutional_signal runs an SEC full-text search
+    for the ticker's letters and compares the two result counts. That is all
+    the source supports, so that is all this returns:
+      - no holder names: for large companies the module fills in a fixed list
+        whether or not the SEC answered, and its other matches need only one
+        word in common with a filer's name ("Capital", "Management");
+      - no strength score: it is computed from that same list.
+    A failed search is unavailable, for large companies too (the module
+    reports their failure as `sec_error_silent`)."""
     try:
-        from institutional_data import (
-            get_institutional_signal,
-            get_whale_activity,
-        )
+        from institutional_data import get_institutional_signal
         inst = get_institutional_signal(ticker) or {}
-        whale = get_whale_activity(ticker) or {}
     except Exception as e:
-        return {"available": False, "reason": f"13F lookup failed: {str(e)[:120]}"}
+        _log_failure("13F search", e)
+        return {"available": False, "reason": FILINGS_UNAVAILABLE}
 
-    # If the 13F module ran but reported an error, surface it
-    if inst.get("error"):
-        return {
-            "available": False,
-            "reason": str(inst.get("error"))[:200],
-        }
+    failure = inst.get("error") or inst.get("sec_error_silent")
+    if failure or not inst:
+        _log_failure("13F search", failure or "empty answer")
+        return {"available": False, "reason": FILINGS_UNAVAILABLE}
 
     direction = inst.get("institutional_interest", "stable")
-    strength = inst.get("signal_strength", 0)
-    holders = inst.get("top_holders", []) or []
-    whales = whale.get("whales", []) or []
+    more = int(inst.get("major_holders_added", 0) or 0)
+    fewer = int(inst.get("major_holders_reduced", 0) or 0)
 
-    # Empty results from a successful query — small-cap or unrecognized ticker.
-    # Distinguish this from the API failing.
-    has_data = bool(holders or whales or inst.get("major_holders_added", 0)
-                    or inst.get("major_holders_reduced", 0))
-    if not has_data:
+    # Strength 0 with no change means the search matched nothing in either quarter.
+    if direction == "stable" and not inst.get("signal_strength"):
         return {
             "available": True,
             "no_data": True,
             "direction": "stable",
-            "signal_strength": 0,
-            "major_holders": [],
-            "whales": [],
             "plain_english": (
-                "No major 13F holders detected for this ticker. "
-                "Common for small-caps below the 13F reporting threshold "
-                "or for newer/illiquid names."
+                f"The SEC text search found no 13F filings that mention {ticker}. "
+                "That does not mean no fund holds it, because these filings "
+                "usually list company names instead of ticker symbols."
             ),
         }
 
-    # Plain-english
-    if direction == "increasing" and strength >= 60:
-        plain = (
-            f"Institutional interest is INCREASING — {len(holders)} major "
-            f"holders detected including {', '.join(holders[:3])}."
-            + (f" Notable whales: {', '.join(whales[:2])}." if whales else "")
-        )
+    if direction == "increasing":
+        plain = f"The search found {more} more filings that mention {ticker} in the latest filing period than in the one before."
     elif direction == "decreasing":
-        plain = (
-            f"Institutional interest is DECREASING — major holders are "
-            f"reducing positions."
-        )
-    elif holders:
-        plain = (
-            f"Stable institutional ownership. Holders include "
-            f"{', '.join(holders[:3])}."
-            + (f" Whales: {', '.join(whales[:2])}." if whales else "")
-        )
+        plain = f"The search found {fewer} fewer filings that mention {ticker} in the latest filing period than in the one before."
     else:
-        plain = "No major institutional activity detected this quarter."
+        plain = f"The search found about the same number of filings that mention {ticker} in the latest filing period as in the one before."
+    plain += (
+        " This is a rough count of filings, not of shares held. It reads only the first "
+        "page of results, so a widely held stock can look unchanged."
+    )
 
     return {
-        "available":         True,
-        "direction":         direction,
-        "signal_strength":   int(strength),
-        "major_holders":     holders,
-        "holders_added":     int(inst.get("major_holders_added", 0)),
-        "holders_reduced":   int(inst.get("major_holders_reduced", 0)),
-        "whales":            whales,
-        "whale_interest":    bool(whale.get("whale_interest", False)),
-        "plain_english":     plain,
+        "available":       True,
+        "direction":       direction,
+        "filings_more":    more,
+        "filings_fewer":   fewer,
+        "plain_english":   plain,
     }
 
 
@@ -246,10 +254,12 @@ def _float_section(ticker: str) -> dict:
     held_institutions = info.get("heldPercentInstitutions")
 
     # Squeeze indicator: high short% + small float
-    squeeze_setup = None
-    if short_pct_float and short_pct_float > 0.20 and float_shares and float_shares < 100_000_000:
+    squeeze_setup = None  # stays None when short interest is unknown
+    if short_pct_float is None:
+        pass
+    elif short_pct_float > 0.20 and float_shares and float_shares < 100_000_000:
         squeeze_setup = "high"
-    elif short_pct_float and short_pct_float > 0.10:
+    elif short_pct_float > 0.10:
         squeeze_setup = "moderate"
     else:
         squeeze_setup = "low"
@@ -269,9 +279,14 @@ def _float_section(ticker: str) -> dict:
         else:
             short_rising = "stable"
 
-    plain_parts = []
-    if float_shares and shares_out:
+    # Yahoo's two counts can come from different days or share classes: a float
+    # larger than all shares says nothing about how many are held back.
+    insider_lock_pct = None
+    if float_shares and shares_out and float_shares <= shares_out:
         insider_lock_pct = (1 - float_shares / shares_out) * 100
+
+    plain_parts = []
+    if insider_lock_pct is not None:
         if insider_lock_pct > 30:
             plain_parts.append(
                 f"{insider_lock_pct:.0f}% of shares are held by insiders/restricted "
@@ -287,22 +302,24 @@ def _float_section(ticker: str) -> dict:
             plain_parts.append(f"Short interest {sp:.1f}% of float (moderate).")
     if short_ratio:
         plain_parts.append(f"Days to cover: {short_ratio:.1f}.")
+    if short_pct_float is None:
+        plain_parts.append("The short interest for this stock is not available.")
     plain = " ".join(plain_parts) if plain_parts else "Standard share structure, no unusual setup."
 
     return {
         "available":           True,
         "shares_outstanding":  int(shares_out) if shares_out else None,
         "float_shares":        int(float_shares) if float_shares else None,
-        "insider_locked_pct":  _round((1 - float_shares / shares_out) * 100, 1)
-                                if (shares_out and float_shares and shares_out > 0) else None,
-        "held_insiders_pct":   _round((held_insiders or 0) * 100, 2),
-        "held_institutions_pct": _round((held_institutions or 0) * 100, 2),
+        "insider_locked_pct":  _round(insider_lock_pct, 1),
+        "held_insiders_pct":   _pct(held_insiders),
+        "held_institutions_pct": _pct(held_institutions),
         "short_count":         int(short_count) if short_count else None,
         "short_prior":         int(short_prior) if short_prior else None,
-        "short_pct_float":     _round((short_pct_float or 0) * 100, 2),
+        "short_pct_float":     _pct(short_pct_float),
         "short_ratio_days":    _round(short_ratio, 2),
         "squeeze_setup":       squeeze_setup,
         "short_trend":         short_rising,
+        "short_date":          page_figures.short_interest_date(info),
         "plain_english":       plain,
     }
 
@@ -343,12 +360,12 @@ def _flow_section(ticker: str) -> dict:
     if len(obv_series) >= 10:
         recent = sum(obv_series[-5:]) / 5
         prior = sum(obv_series[-10:-5]) / 5
-        if prior != 0:
-            ratio = recent / prior if prior > 0 else (recent < 0 and abs(recent) < abs(prior))
-            if recent > prior * 1.05:
-                obv_signal = "accumulation"
-            elif recent < prior * 0.95:
-                obv_signal = "distribution"
+        # 5% of its size either way: the running total is often below zero
+        margin = abs(prior) * 0.05
+        if recent > prior + margin:
+            obv_signal = "accumulation"
+        elif recent < prior - margin:
+            obv_signal = "distribution"
 
     # MFI (Money Flow Index, 14-period)
     mfi = None
@@ -358,8 +375,6 @@ def _flow_section(ticker: str) -> dict:
         positive_flow = 0.0
         negative_flow = 0.0
         for i in range(-14, 0):
-            if i + 1 == 0:  # Skip last because we need a successor for direction
-                break
             if typical_prices[i] > typical_prices[i - 1]:
                 positive_flow += money_flows[i]
             elif typical_prices[i] < typical_prices[i - 1]:
@@ -368,9 +383,10 @@ def _flow_section(ticker: str) -> dict:
             money_ratio = positive_flow / (negative_flow + 1e-9)
             mfi = 100 - (100 / (1 + money_ratio))
 
-    # Volume relative to 20-day average
-    avg_vol_20 = sum(vols[-20:]) / 20 if len(vols) >= 20 else None
-    last_vol = vols[-1] if len(vols) > 0 else None
+    # Volume of the last full session against the average of 20 full sessions
+    full_vols = _full_sessions(hist)["Volume"].values
+    avg_vol_20 = sum(full_vols[-20:]) / 20 if len(full_vols) >= 20 else None
+    last_vol = full_vols[-1] if len(full_vols) > 0 else None
     vol_ratio = last_vol / avg_vol_20 if (avg_vol_20 and avg_vol_20 > 0) else None
 
     # Up-day vs down-day volume last 30 days
@@ -416,7 +432,7 @@ def _support_resistance_section(ticker: str) -> dict:
     """
     Computes multiple S/R levels from price history:
       - 20-day, 50-day, 52-week highs and lows
-      - Classic floor pivot points (P, S1/S2, R1/R2) from prior day OHLC
+      - Classic floor pivot points (P, S1/S2, R1/R2) from the last full session's OHLC
       - Volume Profile POC (Point of Control) — most-traded price level
         over last 60 days, computed from daily bar typical prices weighted
         by volume
@@ -469,12 +485,13 @@ def _support_resistance_section(ticker: str) -> dict:
     add_level("52-week high", max(highs), "resistance")
     add_level("52-week low", min(lows), "support")
 
-    # Pivot points from yesterday's OHLC
+    # Pivot points from the last full session's OHLC
     # P = (H + L + C) / 3
     # R1 = 2P - L,    S1 = 2P - H
     # R2 = P + (H-L), S2 = P - (H-L)
-    if len(closes) >= 2:
-        h_y, l_y, c_y = highs[-2], lows[-2], closes[-2]
+    full = _full_sessions(hist)
+    if len(full):
+        h_y, l_y, c_y = (float(full[c].iloc[-1]) for c in ("High", "Low", "Close"))
         p = (h_y + l_y + c_y) / 3
         r1 = 2 * p - l_y
         s1 = 2 * p - h_y
@@ -605,13 +622,18 @@ def _options_section(ticker: str) -> dict:
     except Exception:
         spot = 0.0
 
+    # With no open interest every strike ties at zero, and the first one would be
+    # both the pin and the max pain.
+    counted = page_figures.open_interest(calls, puts)
+
     # Gamma pin
     pin = None
     pin_oi = None
     pin_dist = None
     try:
         from analyze import compute_gamma_pin
-        pin, pin_oi, pin_dist = compute_gamma_pin(calls, puts, spot)
+        if counted:
+            pin, pin_oi, pin_dist = compute_gamma_pin(*counted, spot)
     except Exception:
         pass
 
@@ -632,7 +654,8 @@ def _options_section(ticker: str) -> dict:
     # max-pain strike is the one that MINIMIZES this. (Writers WIN at max-pain.)
     max_pain = None
     try:
-        all_strikes = sorted(set(list(calls["strike"].values) + list(puts["strike"].values)))
+        all_strikes = sorted(set(list(calls["strike"].values) + list(puts["strike"].values))) if counted else []
+        calls, puts = counted or (calls, puts)
         best_k = None
         best_loss = float("inf")
         for k in all_strikes:
@@ -683,7 +706,9 @@ def _options_section(ticker: str) -> dict:
         "put_call_interp": pcr_interp,
         "total_call_oi": total_call_oi,
         "total_put_oi":  total_put_oi,
-        "plain_english": " ".join(plain_parts) if plain_parts else "Standard options activity.",
+        "plain_english": " ".join(plain_parts) if plain_parts
+                         else "Standard options activity." if counted
+                         else "Yahoo lists no open interest for this expiry.",
     }
 
 
@@ -735,6 +760,9 @@ if __name__ == "__main__":
 
     ticker = sys.argv[1]
     try:
+        if yf is not None:
+            from symbol_forms import page_yahoo_symbols
+            page_yahoo_symbols(yf)
         result = get_insights(ticker)
         # Produce stable JSON. default=str catches any datetime/Decimal slips.
         print(json.dumps(result, default=str))

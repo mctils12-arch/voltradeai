@@ -1,18 +1,10 @@
-// VixTermStructureView — Cboe volatility-index term structure
-// (#/data/vix-term-structure). server/cboeVix.ts (GATE 1 DATA shipped
-// v1.0.609, 2026-08-07) has archived VIX1D/VIX9D/VIX/VIX3M/VIX6M/VVIX
-// daily since its build with no client view until now — this closes
-// that gap, the same shape as the App Store rankings / GitHub activity
-// precedents. RAW display only (kind:"raw"): the six levels are Cboe's
-// own published values, and the two ratios are plain arithmetic on top
-// of them (not an inference), so this needs no ladder gate — but the
-// module's own docstring is explicit that any PREDICTIVE reading of the
-// ratios (regime-input replacement candidate for KNOWN BROKEN #20's VXX
-// proxy) stays SIGNAL-gate-locked, restated here rather than implied.
-// Reuses the vt-filings shell + vt-gridstress-grid/tile/composite CSS
-// (grid-stress precedent) — no new styles needed.
-import { useEffect, useState } from "react";
+// Volatility by time frame (#/data/vix-term-structure): Cboe's volatility
+// indexes at the close, and two ratios of them (server/cboeVix.ts). Reported
+// numbers only.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, ExternalLink, Waves } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { dayWords } from "@/lib/dayWords";
 
 interface VixDay {
   date: string;
@@ -33,7 +25,6 @@ interface VixPayload {
   time?: number;
   latest: VixDay | null;
   recent: VixDay[];
-  note?: string;
 }
 
 const lvl = (n: number | null) => (n == null ? "—" : n.toFixed(2));
@@ -45,30 +36,19 @@ const TENOR_TILES: Array<{ key: keyof VixDay; label: string; sub: string }> = [
   { key: "vix", label: "VIX", sub: "30-day" },
   { key: "vix3m", label: "VIX3M", sub: "3-month" },
   { key: "vix6m", label: "VIX6M", sub: "6-month" },
-  { key: "vvix", label: "VVIX", sub: "vol-of-vol" },
+  { key: "vvix", label: "VVIX", sub: "swings in the VIX itself" },
 ];
 
 export default function VixTermStructureView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<VixPayload | null>(null);
-  const [error, setError] = useState(false);
-
-  useEffect(() => {
-    let stop = false;
-    (async () => {
-      try {
-        const r = await fetch("/api/data/vix-term-structure");
-        const d = await r.json();
-        if (!stop) setData(d);
-      } catch {
-        if (!stop) setError(true);
-      }
-    })();
-    return () => { stop = true; };
-  }, []);
+  const feed = useFeed<VixPayload>("/api/data/vix-term-structure");
+  const data = feed.data;
 
   const latest = data?.latest ?? null;
   const history = (data?.recent ?? []).slice().reverse().slice(0, 20);
-  const contango = latest?.vix_vix3m_ratio != null && latest.vix_vix3m_ratio < 1;
+  const r3m = latest?.vix_vix3m_ratio ?? null;
+  const shape = r3m == null ? "no figure for this day"
+    : r3m < 1 ? "the near term is calmer, the usual state"
+    : "the near term is more nervous, a sign of stress";
 
   return (
     <div className="vt-filings-page" role="region" aria-label="Cboe volatility term structure">
@@ -76,24 +56,22 @@ export default function VixTermStructureView({ onBack }: { onBack: () => void })
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Waves size={16} />
         <div>
-          <div className="vt-filings-title">Volatility term structure — Cboe VIX complex</div>
+          <h1 className="vt-filings-title">Expected volatility by time frame (Cboe)</h1>
           <div className="vt-filings-sub">
-            VIX1D/VIX9D/VIX/VIX3M/VIX6M + VVIX daily close — RAW, no predictive claim ·{" "}
-            {latest ? `as of ${latest.date}` : data?.warming_up ? "warming up…" : "loading…"} ·{" "}
+            How large a swing options prices expect in the S&amp;P 500, from one day to six months ahead.{" "}
+            {latest ? `Closing values of ${dayWords(latest.date)}. ` : ""}
             <a href="https://www.cboe.com/tradable_products/vix/" target="_blank" rel="noreferrer">Cboe Global Markets <ExternalLink size={11} /></a>
           </div>
         </div>
+        <CopyLink />
       </div>
 
-      {error && <div className="vt-filings-state">Feed error — the archive may still answer on refresh.</div>}
-      {!error && data?.warming_up && (
-        <div className="vt-filings-state">First poll still in progress — this can take a moment on a cold start.</div>
-      )}
-      {!error && !data?.warming_up && !latest && (
-        <div className="vt-filings-state">No day archived yet.</div>
+      <FeedBody feed={feed}>
+      {data && !latest && (
+        <div className="vt-filings-state">No closing values are on file yet.</div>
       )}
 
-      {!error && latest && (
+      {latest && (
         <div className="vt-shortvol-body">
           <div className="vt-gridstress-grid">
             {TENOR_TILES.map((t) => (
@@ -107,20 +85,20 @@ export default function VixTermStructureView({ onBack }: { onBack: () => void })
 
           <div className="vt-gridstress-composite">
             <span className="vt-gridstress-composite-label">
-              VIX / VIX3M — {contango ? "contango (normal)" : "backwardation (near-term stress)"}
+              VIX divided by VIX3M: {shape}
             </span>
             <span className="vt-gridstress-composite-value">{ratio(latest.vix_vix3m_ratio)}</span>
           </div>
           <div className="vt-gridstress-composite">
             <span className="vt-gridstress-composite-label">
-              VIX9D / VIX — front-end vs 30-day level
+              VIX9D divided by VIX: the next nine days against the next 30
             </span>
             <span className="vt-gridstress-composite-value">{ratio(latest.vix9d_vix_ratio)}</span>
           </div>
 
           <div className="vt-filings-sub">
-            ratios are plain arithmetic on Cboe's own published closes, not a fitted or inferred
-            reading — any regime/predictive use stays gated pending SIGNAL-layer validation
+            Below 1, the shorter period is expected to be calmer than the longer one. These are Cboe's own closing values and
+            simple division. They are not a forecast of the market.
           </div>
 
           {history.length > 0 && (
@@ -141,7 +119,7 @@ export default function VixTermStructureView({ onBack }: { onBack: () => void })
                 <tbody>
                   {history.map((row) => (
                     <tr key={row.date}>
-                      <td data-l="Date">{row.date}</td>
+                      <td data-l="Date">{dayWords(row.date)}</td>
                       <td data-l="VIX1D" className="num">{lvl(row.vix1d)}</td>
                       <td data-l="VIX9D" className="num">{lvl(row.vix9d)}</td>
                       <td data-l="VIX" className="num">{lvl(row.vix)}</td>
@@ -155,9 +133,10 @@ export default function VixTermStructureView({ onBack }: { onBack: () => void })
               </table>
             </div>
           )}
-          {data?.note && <div className="vt-filings-sub vt-streams-foot">{data.note}</div>}
+          <div className="vt-filings-sub vt-streams-foot">Source: {data?.attribution ?? "Cboe Global Markets volatility indices"}.</div>
         </div>
       )}
+      </FeedBody>
     </div>
   );
 }

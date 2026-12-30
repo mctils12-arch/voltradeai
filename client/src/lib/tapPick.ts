@@ -24,6 +24,7 @@
 
 import { clickTargetFor } from "./mapInteractions";
 import { clickTargetCandidates, humanizeLayerId, isNotAPick, type LinePickFeature } from "./linePick";
+import { oneOf } from "./layerUnit";
 import { pickLabel } from "./pickLabels";
 import { LEAD_ICON, standingLift } from "./standingSymbols";
 
@@ -205,7 +206,7 @@ export function candidatesAt(map: PickMap, p: Pt, coarse: boolean, layerName: (l
     }
     if (dist > (kind === "line" ? R.line : R.point)) continue;
     const label = pickLabel(id, f.properties) || featureLabel(f.properties), layer = layerName(id), own = ownHeight(id, f.properties);
-    add({ kind, layerId: id, dist, moving: MOVING.test(id), key: `${handlerId(handler) || id}|${label}`, label: label || layer, layer, features: [f], handler, at: g, on: hit, height: own ?? layerHeight?.(id), measured: own !== undefined });
+    add({ kind, layerId: id, dist, moving: MOVING.test(id), key: `${handlerId(handler) || id}|${label}`, label: label || oneOf(layer), layer, features: [f], handler, at: g, on: hit, height: own ?? layerHeight?.(id), measured: own !== undefined });
   }
   own.get(map)?.forEach((picker, id) => {
     for (const h of picker.near(p, R.point, 6)) add({ kind: "own", layerId: id, dist: h.dist, moving: true, key: `${id}#${h.index}`, label: h.label, layer: picker.name, index: h.index, height: h.height ?? layerHeight?.(id), measured: h.height !== undefined });

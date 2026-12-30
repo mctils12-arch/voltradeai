@@ -106,3 +106,16 @@ test("real archive file: jodiOilStocksView runs against the live import without 
   assert.ok(v.rows.length > 10, "expected many TOTCRUDE-reporting countries in the real archive");
   assert.ok(v.rows.every((r) => typeof r.period === "string" && /^\d{4}-\d{2}$/.test(r.period)));
 });
+
+test("a total of 0 that JODI writes while the parts are blank is no reading; a real 0 is", () => {
+  const s = (...points: [string, number, string][]) => ({ points, n: points.length, first: points[0][0], last: points[points.length - 1][0] });
+  const v = jodiOilStocksView(fixture({
+    "MX|TOTCRUDE": s(["2026-07", 17371, "3"], ["2026-08", 0, "3"]),
+    "IN|TOTCRUDE": s(["2026-02", 0, "3"], ["2026-03", 0, "3"]),
+    "IS|TOTCRUDE": s(["2026-08", 0, "1"]),
+  } as never));
+  const mx = v.rows.find((r) => r.area === "MX")!;
+  assert.deepEqual([mx.period, mx.levelKbbl, mx.deltaPct], ["2026-07", 17371, null]);
+  assert.equal(v.rows.some((r) => r.area === "IN"), false);
+  assert.equal(v.rows.find((r) => r.area === "IS")?.levelKbbl, 0);
+});

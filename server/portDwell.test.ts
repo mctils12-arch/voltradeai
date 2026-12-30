@@ -8,8 +8,9 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import {
   portsFromSites, assignPort, detectVisits, computePortDwell, computePortDwellAsync, PortDef,
-  portPresenceFromRollup, summarizeRollupPresence, RollupTrackRow,
+  portPresenceFromRollup, summarizeRollupPresence, RollupTrackRow, medianOf,
 } from "./portDwell";
+import { extractWeeklySnapshot, weekBounds } from "./portDwellWeekly";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const NOW = Date.UTC(2026, 6, 4, 12, 0, 0);
@@ -80,6 +81,24 @@ test("speed filter: harbor craft with high median SOG is not a port call; brief 
   const s = computePortDwell([LA, LB], 168, base, NOW);
   const la = s.ports.find((p) => p.id === "port_la")!;
   assert.equal(la.visits_completed + la.in_port_now, 0);
+});
+
+test("the median of an even number of stays is the mean of the middle two, for the long-stay limit too", () => {
+  assert.equal(medianOf([]), null);
+  assert.equal(medianOf([4]), 4);
+  assert.equal(medianOf([10, 11, 30]), 11);
+  assert.equal(medianOf([5, 10, 20, 90]), 15);
+  // ten calls: five of 10 h, four of 20 h, one of 50 h. Median 15, so the limit is 45 h (60 h with the upper middle value)
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "vt-dwell-even-"));
+  const stays = [10, 10, 10, 10, 10, 20, 20, 20, 20, 50];
+  writeArchive(base, stays.flatMap((h, i) => moored(`40${i}`, `E${i}`, LA, 160 - i, 160 - i - h, 2)));
+  const la = computePortDwell([LA], 168, base, NOW).ports[0];
+  assert.equal(la.visits_completed, 10);
+  assert.equal(la.dwell_median_h, 15);
+  assert.deepEqual(la.anomaly_examples.map((a) => [a.dwell_h, a.median_h]), [[50, 15]]);
+  assert.equal(la.dwell_upper_median_h, 20);
+  const week = extractWeeklySnapshot({ ...computePortDwell([LA], 168, base, NOW) }, weekBounds(0), Date.now());
+  assert.equal(week.ports[0].dwell_median_h, 20, "the weekly archive goes on as it began");
 });
 
 test("anomaly honesty: 3x-median flags only appear at >=10 completed visits", () => {
@@ -278,4 +297,33 @@ test("summarizeRollupPresence: aggregates completed/ongoing/unique-vessel counts
   assert.equal(summary.port_lb.visits_completed, 1);
   assert.equal(summary.port_lb.unique_vessels, 1);
   assert.equal(summary.port_lb.in_port_now, 0);
+});
+
+test("in port now: silence from a port is not an empty port (async fold agrees with the sync one)", async () => {
+  // 2026-12-27: every port showed 0 ships in port beside 140 visits in the
+  // window, because the ship feed had gone quiet.
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "vt-dwell-silent-"));
+  writeArchive(base, [
+    ...moored("201", "HEARD LAST NIGHT", LA, 40, 20),
+    ...moored("202", "PASSING", LB, 2, 1, 1, 9), // two fast points: no visit, but the port is heard
+    ...moored("203", "FAR AWAY", { ...LA, lat: 60, lon: 5 }, 4, 0), // a fresh ship elsewhere says nothing about these ports
+  ]);
+  const s = computePortDwell([LA, LB], 168, base, NOW);
+  const [la, lb] = ["port_la", "port_lb"].map((id) => s.ports.find((p) => p.id === id)!);
+  assert.deepEqual([la.visits_completed, la.in_port_now, la.in_port_known], [1, 0, false]);
+  assert.equal(la.last_position_at, new Date(NOW - 20 * 3600_000).toISOString());
+  assert.deepEqual([lb.in_port_now, lb.in_port_known], [0, true], "heard an hour ago and nobody is moored: a real 0");
+  const cold = await computePortDwellAsync([LA, LB], 168, base, NOW);
+  const warm = await computePortDwellAsync([LA, LB], 168, base, NOW); // closed hours now come from cached partials
+  assert.deepEqual(cold, s);
+  assert.deepEqual(warm, s);
+});
+
+test("in port now: a port with no position in the window is unknown and names no time", () => {
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "vt-dwell-never-"));
+  writeArchive(base, moored("204", "STAYER", LA, 30, 1));
+  const s = computePortDwell([LA, LB], 168, base, NOW);
+  const [la, lb] = ["port_la", "port_lb"].map((id) => s.ports.find((p) => p.id === id)!);
+  assert.deepEqual([la.in_port_now, la.in_port_known], [1, true]);
+  assert.deepEqual([lb.in_port_now, lb.in_port_known, lb.last_position_at], [0, false, null]);
 });

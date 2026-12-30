@@ -11,7 +11,7 @@
 
 import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
-import { X } from "lucide-react";
+import { GripVertical, LayoutGrid, Maximize2, Minimize2, X } from "lucide-react";
 import "./cameraViewer.css";
 import type Hls from "hls.js";
 import {
@@ -21,6 +21,8 @@ import {
 } from "@/lib/cameras";
 import { addToWall, openWallWindow, readWall, writeWall } from "@/lib/cameraWall";
 import { fmtCelsius, fmtMetersPerSec, fmtKm, fmtMeters, subscribeUnits } from "@/lib/units";
+
+const ICON = { size: 16, strokeWidth: 1.75, "aria-hidden": true } as const;
 
 // the layers panel and the map controls are never covered (Standing UI Law); other
 // floating panels are the panel arbiter's job once PR #2000 lands
@@ -262,16 +264,16 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
       data-vt-camera-viewer={cam.id}
       onPointerDown={() => setZ(++zTop) /* bring to front without reordering the DOM (keeps pointer capture) */}>
       <div className="vt-cam-head" onPointerDown={onHeadDown} onPointerMove={onHeadMove} onPointerUp={onHeadUp} onPointerCancel={onHeadUp}>
-        <span className="vt-cam-grip" aria-hidden>⋮⋮</span>
+        <span className="vt-cam-grip" aria-hidden><GripVertical size={14} strokeWidth={1.75} /></span>
         <span className="vt-cam-title" title={cam.name}>{cam.name}</span>
         {wide && (
           <button type="button" className="vt-cam-btn" aria-label="Move to camera wall" title="Move to camera wall"
-            onClick={() => { writeWall(addToWall(readWall(), cam)); closeCameraViewer(cam.id); openWallWindow(); }}>▦</button>
+            onClick={() => { writeWall(addToWall(readWall(), cam)); closeCameraViewer(cam.id); openWallWindow(); }}><LayoutGrid {...ICON} /></button>
         )}
         <button type="button" className="vt-cam-btn" onClick={() => setExpanded((x) => !x)} aria-label={expanded ? "Restore floating viewer" : "Expand to full screen"}>
-          {expanded ? "⤡" : "⤢"}
+          {expanded ? <Minimize2 {...ICON} /> : <Maximize2 {...ICON} />}
         </button>
-        <button type="button" className="vt-cam-btn" onClick={() => closeCameraViewer(cam.id)} aria-label="Close camera viewer"><X size={16} aria-hidden /></button>
+        <button type="button" className="vt-cam-btn" onClick={() => closeCameraViewer(cam.id)} aria-label="Close camera viewer"><X {...ICON} /></button>
       </div>
       <div className="vt-cam-body" onPointerDown={onBodyDown} onPointerMove={onBodyMove} onPointerUp={onBodyUp} onPointerCancel={onBodyUp}>
         <div className="vt-cam-img">
@@ -284,7 +286,7 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
           )}
         </div>
         <div className="vt-cam-age" data-vt-camera-age>
-          {live && canHls ? "Live stream (source-published)" : img ? (
+          {live && canHls ? "Live video" : img ? (
             <>
               <b>Photo · {fmtAge(ageMs)}</b>
               {img.basis === "source" ? " · source time" : img.basis === "fetched" ? " · our fetch time" : ""}
@@ -293,20 +295,19 @@ function CameraViewer({ cam, slot, source }: { cam: Camera; slot: number; source
           ) : null}
           {err && img ? <span className="vt-cam-err"> · {err}</span> : null}
           {canHls && (
-            <button type="button" className="vt-cam-link" onClick={() => setLive((x) => !x)}>{live ? "Show still" : "Live video"}</button>
+            <button type="button" className="vt-cam-link" onClick={() => setLive((x) => !x)}>{live ? "Show photo" : "Play live video"}</button>
           )}
         </div>
         <dl className="vt-cam-facts">
           {!cam.stream_url && (<><dt>Live video</dt><dd>not shared by this source, so this is its newest photo</dd></>)}
           <dt>Camera direction</dt>
-          <dd>{cam.heading_deg == null ? "not published by the source" : `faces ${Math.round(cam.heading_deg)}° (${compass(cam.heading_deg)})`}</dd>
+          <dd>{cam.heading_deg == null ? "not given" : `faces ${Math.round(cam.heading_deg)}° (${compass(cam.heading_deg)})`}</dd>
           {cam.road && (cam.road.ref || cam.road.travel_direction) ? (<>
             <dt>Road</dt>
             <dd>{roadLabel(cam)}{cam.road.travel_direction ? " (direction of travel)" : ""}{cam.road.locality ? ` · near ${cam.road.locality}` : ""}</dd>
           </>) : null}
-          <dt>Placement</dt>
-          <dd>{cam.snapped ? `snapped ${cam.snap_m} m to the road it watches` : "where the source put it (not snapped)"}</dd>
-          {!cam.in_service && (<><dt>Status</dt><dd>out of service per the source</dd></>)}
+          {cam.snapped && (<><dt>Position</dt><dd>{`moved ${fmtMeters(cam.snap_m)} onto the road it watches`}</dd></>)}
+          {!cam.in_service && (<><dt>Status</dt><dd>out of service</dd></>)}
           {cam.sensors.map((s, i) => (
             <span key={i} style={{ display: "contents" }}>
               <dt>{s.label}</dt>

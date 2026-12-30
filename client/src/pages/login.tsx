@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type FormEvent, type ReactNode } from "rea
 import { queryClient } from "@/lib/queryClient";
 import { NAME_MAX, newPasswordProblem, PASSWORD_MIN } from "@/lib/account";
 import { surfacePixelRatio } from "@/lib/deviceTier";
+import { resetAnswer } from "@/lib/signInWords";
 import { coverRect, lampLight, NARROW, WIDE, windowDark, type CityPicture } from "@/lib/nightCity";
 import wideCity from "@/assets/night-city-wide.webp";
 import narrowCity from "@/assets/night-city-narrow.webp";
@@ -130,11 +131,11 @@ export default function LoginPage({ onLogin, notice, intro, create }: LoginProps
         body: JSON.stringify({ email }),
         credentials: "include",
       });
-      const data = await res.json();
-      if (data.ok !== false) {
+      const answer = resetAnswer(res.ok, await res.json());
+      if (answer.sent) {
         setResetSent(true);
       } else {
-        setError(data.error || "Reset failed");
+        setError(answer.error);
       }
     } catch {
       setError("Reset failed");

@@ -5,6 +5,7 @@ import { servingStatsMiddleware } from "./servingStats";
 import { registerBillingRoutes } from "./billing";
 import { registerNewsletterRoutes } from "./newsletter";
 import { serveStatic } from "./static";
+import { apiBadPath, apiNotFound } from "./apiNotFound";
 import { createServer } from "http";
 // ── W6 security-hardening middleware (2026-07-18) ──────────────────────────
 // All mounted BELOW, BEFORE routes register. None edit auth.ts/billing.ts.
@@ -13,6 +14,7 @@ import { requestLog } from "./requestLog";
 import { startVisitHistory } from "./visitHistory";
 import { globalRateLimit, createStrictAuthLimiter } from "./rateLimit";
 import { antiScraping, registerHoneypots } from "./antiScraping";
+import { warmupNoStore } from "./warmupNoStore";
 import { ownerAccess } from "./ownerAccess";
 import { requireOwner } from "./auth";
 import { registerRobots } from "./robots";
@@ -58,6 +60,8 @@ registerTerms(app);
 // (the wxtile PNG proxy stays untouched). Response-side only, so the
 // Stripe webhook's raw-body parsing below is unaffected.
 app.use(compression());
+// Warm-up answers are never cached, whatever cache time a route set first.
+app.use("/api", warmupNoStore);
 const httpServer = createServer(app);
 
 declare module "http" {
@@ -145,6 +149,11 @@ app.use(servingStatsMiddleware());
 
   await registerRoutes(httpServer, app);
   markBootStage("routes_registered");
+
+  // Every route is registered: an /api address nobody answered is a JSON 404,
+  // never the website's page (server/apiNotFound.ts). Before both page fallbacks below.
+  app.use("/api", apiNotFound);
+  app.use("/api", apiBadPath);
 
   app.use((err: any, req: Request, res: Response, next: NextFunction) => {
     const status = err.status || err.statusCode || 500;

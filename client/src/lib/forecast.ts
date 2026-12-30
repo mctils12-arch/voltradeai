@@ -4,6 +4,8 @@
 // strips and the calibration chart's geometry. Kept out of the page so they
 // are tested.
 
+import { dayWords } from "./dayWords";
+
 export interface CalBin { lo: number; hi: number; n: number; mean_p: number | null; freq: number | null }
 export interface ForecastScore {
   id: string; status: "resolved" | "no_price_data"; resolved_date?: string; realized_close?: number;
@@ -87,6 +89,25 @@ export function skillText(skill: number | null | undefined): string {
   return skill > 0.005 ? `${v} better` : skill < -0.005 ? `${v} worse` : `${v} ≈ no skill`;
 }
 
+/** The server's method and caveat texts name study files kept with the code.
+ *  A visitor can't open those, so the file names are left out. */
+export function withoutFileNames(text: string): string {
+  return text.replace(/ ?\((?:research|scripts|docs)\/[^)\s]+\)/g, "").replace(/\bthe repo's\b/g, "our");
+}
+
+export const FORECAST_FAILED = "It may be a short outage.";
+
+/** Said above figures that are still on screen after a refresh failed; null
+ *  when the last refresh worked or there is nothing on screen. */
+export function staleForecastLine(failed: boolean, auth: "unauthorized" | "forbidden" | null, generatedAt: string | undefined, nowMs: number): string | null {
+  if (!failed || !generatedAt) return null;
+  const old = ageText(generatedAt, nowMs);
+  const age = old === "—" ? "These figures are the last ones we got." : `These figures are ${old} old.`;
+  if (auth === "unauthorized") return `You have been signed out, so this page has stopped updating. ${age} Sign in again to get new ones.`;
+  if (auth === "forbidden") return `Your account can no longer read the forecast, so this page has stopped updating. ${age}`;
+  return `The last refresh didn't work. ${age} The page tries again every 5 minutes.`;
+}
+
 // ── calibration chart geometry ──────────────────────────────────────────────
 export interface CalChart {
   w: number; h: number; pad: { l: number; r: number; t: number; b: number };
@@ -148,7 +169,7 @@ export function forecastKpis(rep: ForecastReport | null | undefined): Kpi[] {
     { label: "Direction hit rate", value: resolved ? pct(a.hit_rate, 1) : "—", line: resolved ? `${a.hits} of ${a.n} resolved · base rate ${pct(a.up_rate, 1)}${thin}` : "no resolved calls yet", tone: hitTone },
     { label: "Brier skill vs coin flip", value: resolved && typeof skill === "number" ? `${skill >= 0 ? "+" : ""}${(skill * 100).toFixed(1)}%` : "—", line: resolved ? `Brier ${a.brier ?? "—"} · coin flip 0.25 · ${skillText(skill)}${thin}` : "lower Brier is better · coin flip 0.25", tone: skillTone },
     { label: "Inside the 68% range", value: resolved ? pct(a.in_range_rate, 1) : "—", line: resolved ? `target ${pct(a.in_range_target, 0)} · ${a.in_range} of ${a.n}${thin}` : "no resolved calls yet" },
-    { label: "Next scoring", value: latest ? shortDate(latest.horizon_end) : "—", line: latest ? `after the ${latest.horizon_end} close · ${rep?.open ?? 0} open` : "scored after the horizon's last close" },
+    { label: "Next scoring", value: latest ? shortDate(latest.horizon_end) : "—", line: latest ? `after the ${dayWords(latest.horizon_end)} close · ${rep?.open ?? 0} open` : "scored after the horizon's last close" },
   ];
 }
 
@@ -241,8 +262,8 @@ export function dailyRangeNote(latest: Pick<DailyBatch, "range_sources" | "vix" 
   const s = latest.range_sources ?? {};
   const vix = s["har+vix"] ?? 0, iv = s["har+chain_iv30"] ?? 0, har = s.har ?? 0;
   const parts = [
-    vix ? `SPY blends HAR-RV with VIX (${latest.vix?.value ?? "—"} at the ${latest.vix?.day ?? latest.base_date} close)` : "SPY has no VIX for its base close (HAR only)",
-    `${iv} name${iv === 1 ? "" : "s"} blend with chain IV30${iv && latest.iv_day ? ` (${latest.iv_day})` : ""}`,
+    vix ? `SPY blends HAR-RV with VIX (${latest.vix?.value ?? "—"} at the ${dayWords(latest.vix?.day ?? latest.base_date)} close)` : "SPY has no VIX for its base close (HAR only)",
+    `${iv} name${iv === 1 ? "" : "s"} blend with chain IV30${iv && latest.iv_day ? ` (${dayWords(latest.iv_day)})` : ""}`,
     `${har} use HAR-RV alone`,
   ];
   return `Range = 68% band (fc-range-har-v1: HAR-RV daily/weekly/monthly vol blended with implied vol, quantile-fit walk-forward). ${parts.join("; ")}.`;
@@ -250,7 +271,7 @@ export function dailyRangeNote(latest: Pick<DailyBatch, "range_sources" | "vix" 
 
 /** The live band's status line for the bar above the daily cards. */
 export function dailyLiveNote(d: Pick<DailyReport, "live" | "latest">, nowMs: number): string {
-  if (d.live) return `Live band (display only, never scored): re-centred on the latest Alpaca price each hour of the session with the variance still to come — last refresh ${ageText(d.live.made_at, nowMs)} ago. Implied vol is the base close's; the repo's VIX and chain-IV feeds are end-of-day.`;
+  if (d.live) return `Live band (display only, never scored): re-centred on the latest Alpaca price each hour of the session with the variance still to come — last refresh ${ageText(d.live.made_at, nowMs)} ago. Implied vol stays at the base close's, because we get VIX and option prices once a day.`;
   return "Live band: shown during the session (re-centred hourly on the latest price); outside it the call's own band stands.";
 }
 
@@ -289,6 +310,6 @@ export function dailyKpis(d: DailyReport | null | undefined): Kpi[] {
     { label: "Range skill vs constant band", value: resolved ? signedPct(a?.range_skill_vs_constant) : "—",
       line: resolved ? `interval score ${fixed(a?.interval_score_pct)}% vs ${fixed(a?.interval_score_clim_pct)}% constant${thin}` : `research: ${signedPct(d?.study?.range?.spy_skill_vs_constant)} (SPY, 2019–2026)`, tone: tone(a?.range_skill_vs_constant) },
     { label: "Next scoring", value: latest ? shortDate(latest.session) : "—",
-      line: latest ? `after the ${latest.session} close · ${d?.open ?? 0} open` : "scored after the target session's close" },
+      line: latest ? `after the ${dayWords(latest.session)} close · ${d?.open ?? 0} open` : "scored after the target session's close" },
   ];
 }

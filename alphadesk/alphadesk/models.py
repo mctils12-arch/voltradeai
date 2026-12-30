@@ -22,6 +22,7 @@ class Quote:
     day_volume: Optional[int] = None
     avg_volume_30d: Optional[int] = None
     market_cap: Optional[float] = None
+    traded_at: Optional[str] = None                   # the trade's own time, ISO 8601, as the source gives it
 
 
 @dataclass
@@ -48,7 +49,7 @@ class Fundamentals:
     ev_ebitda: Optional[float] = None
     price_sales: Optional[float] = None
     pe_5y_median: Optional[float] = None              # own history, for mean-reversion
-    sector_pe_median: Optional[float] = None
+    sector_pe: Optional[float] = None                 # its sector fund's trailing P/E
 
 
 @dataclass
@@ -96,6 +97,7 @@ class OptionsSnapshot:
     iv_rank: Optional[float] = None           # 0-100: where IV sits in its ~1y range
     put_call_skew: Optional[float] = None     # 25-delta put IV - call IV, vol points (+ = downside fear)
     expected_move_30d: Optional[float] = None  # ~1-sigma move over 30d, fractional
+    expected_move_basis: Optional[str] = None  # "implied", or "realized" where no option quote gave a volatility
 
 
 @dataclass
@@ -206,7 +208,7 @@ class HorizonView:
 @dataclass
 class ResearchReport:
     ticker: str
-    as_of: str
+    as_of: str                        # the day of the trade behind `price`, in New York; "" when not known
     price: Optional[float]
     verdict: str                      # Strong Buy / Buy / Hold / Sell / Strong Sell
     conviction: float                 # 0-100
@@ -223,6 +225,7 @@ class ResearchReport:
     provider: str
     options: Optional[OptionsView] = None
     catalyst: Optional[CatalystView] = None
+    price_stale: bool = False         # the last trade is more than about a week of trading old
     disclaimer: str = (
         "Research and education only. Not investment advice. Verdicts are model "
         "output, not a recommendation, and do not account for your full situation."

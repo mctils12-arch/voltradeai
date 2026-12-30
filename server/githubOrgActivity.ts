@@ -378,28 +378,38 @@ export function lookupGithubOrgHistory(ticker: string, weeks: number, baseDir?: 
 }
 
 export interface GithubActivityTrendPoint {
-  weekStart: string; weekEnd: string; orgs_reporting: number; total_merged_prs: number; total_commits: number;
+  weekStart: string; weekEnd: string; orgs_reporting: number;
+  /** how many orgs have a row in any of the weeks returned: a total covers all of them or is null */
+  orgs_expected: number;
+  total_merged_prs: number | null; total_commits: number | null;
 }
 
 /** Watchlist-wide trend: per archived week, how many orgs reported at
  *  least one non-null field and the summed merged-PR/commit counts across
- *  them (nulls excluded from the sums, never coerced to zero) — ascending
- *  by weekStart. */
+ *  them — ascending by weekStart. A total is null unless every org of the
+ *  returned weeks has its figure, so a missing one never reads as a fall. */
 export function readGithubActivityAggregateHistory(weeks: number, baseDir?: string): GithubActivityTrendPoint[] {
   const byWeek = new Map<string, GithubActivityRecord[]>();
   for (const r of readArchivedGithubActivity(baseDir)) {
     if (!byWeek.has(r.weekStart)) byWeek.set(r.weekStart, []);
     byWeek.get(r.weekStart)!.push(r);
   }
-  const out = [...byWeek.entries()].map(([weekStart, rows]) => ({
+  const shown = [...byWeek.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .slice(-Math.max(1, weeks));
+  const expected = new Set(shown.flatMap(([, rows]) => rows.map((r) => r.org))).size;
+  const total = (values: Array<number | null>): number | null => {
+    const have = values.filter((v): v is number => v !== null);
+    return have.length === expected ? have.reduce((s, v) => s + v, 0) : null;
+  };
+  return shown.map(([weekStart, rows]) => ({
     weekStart,
     weekEnd: rows[0].weekEnd,
     orgs_reporting: rows.filter((r) => r.mergedPRs !== null || r.commits !== null).length,
-    total_merged_prs: rows.reduce((s, r) => s + (r.mergedPRs ?? 0), 0),
-    total_commits: rows.reduce((s, r) => s + (r.commits ?? 0), 0),
+    orgs_expected: expected,
+    total_merged_prs: total(rows.map((r) => r.mergedPRs)),
+    total_commits: total(rows.map((r) => r.commits)),
   }));
-  out.sort((a, b) => (a.weekStart < b.weekStart ? -1 : a.weekStart > b.weekStart ? 1 : 0));
-  return out.slice(-Math.max(1, weeks));
 }
 
 // ── cache + poll ─────────────────────────────────────────────────────────────

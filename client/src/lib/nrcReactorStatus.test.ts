@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { statusRank, sortPlantsByStatus, statusCounts } from "./nrcReactorStatus";
+import { UNIT_OUT_PCT, plantStatusText, statusRank, sortPlantsByStatus, statusCounts } from "./nrcReactorStatus";
+import { OUTAGE_THRESHOLD } from "../../../server/nrcReactorStatus";
 
 test("statusRank orders worst-first: outage < reduced < unknown < full", () => {
   assert.ok(statusRank("outage") < statusRank("reduced"));
@@ -65,4 +66,16 @@ test("statusCounts tallies each status bucket and folds any unrecognized status 
 
 test("statusCounts on an empty list returns all-zero buckets", () => {
   assert.deepEqual(statusCounts([]), { outage: 0, reduced: 0, unknown: 0, full: 0 });
+});
+
+test("one unit out and one at full power counts, sorts and reads as an outage of that unit", () => {
+  const u = (...powers: Array<number | null>) => powers.map((power, i) => ({ unit: `U${i + 1}`, power }));
+  const half = { name: "Half", status: "reduced", avgPower: 50, units: u(100, 0) };
+  const slow = { name: "Slow", status: "reduced", avgPower: 40, units: u(40, 40) };
+  const down = { name: "Down", status: "outage", avgPower: 0, units: u(0, 0) };
+  const full = { name: "Full", status: "full", avgPower: 100, units: u(100, null) };
+  assert.equal(UNIT_OUT_PCT, OUTAGE_THRESHOLD, "one limit on both sides");
+  assert.deepEqual([half, slow, down, full].map(plantStatusText), ["1 of 2 units out", "Reduced", "Outage", "Full power"]);
+  assert.deepEqual(statusCounts([half, slow, down, full]), { outage: 2, reduced: 1, unknown: 0, full: 1 });
+  assert.deepEqual(sortPlantsByStatus([full, slow, half, down]).map((p) => p.name), ["Down", "Half", "Slow", "Full"]);
 });

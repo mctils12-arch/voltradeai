@@ -5,6 +5,7 @@ import sys
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "alphadesk"))
 from alphadesk.tax_engine import TAX_YEAR, TaxProfile, Trade, estimate  # noqa: E402
+from alphadesk.planner import build_plan  # noqa: E402
 
 
 def st(gain, sym="AAA"):
@@ -144,3 +145,11 @@ def test_wages_use_up_the_social_security_base():
     assert estimate(TaxProfile(w2_income=250_000, income_1099=20_000), []).se_tax == 535.63
     assert estimate(TaxProfile(income_1099=20_000), []).se_tax == 2825.91
     assert estimate(TaxProfile(income_1099=400), []).se_tax == 0
+
+
+def test_a_target_on_the_losing_side_is_refused():
+    p = build_plan("AAA", 100, 10_000, 0.01, stop=95, target_price=90)
+    assert all(t.price > 100 for t in p.targets)
+    assert any("would be a loss" in w for w in p.warnings)
+    q = build_plan("AAA", 100, 10_000, 0.01, stop=105, target_price=90, direction="short")
+    assert any(t.price == 90 for t in q.targets)

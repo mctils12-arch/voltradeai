@@ -7,8 +7,8 @@ This module uses the SAME data sources the bot uses for trading decisions:
   Price history & current prices  → Alpaca Market Data API (SIP feed, adjusted)
                                     Batch endpoints supported (up to ~50 symbols).
   Per-holding company metadata    → Polygon /v3/reference/tickers/{T}
-                                    (sector via SIC, industry, list_date, market
-                                    cap, shares outstanding, description, etc.)
+                                    (industry from SIC, list_date, market cap,
+                                    shares outstanding, description, etc.)
   P/E, beta, dividend yield, 52w  → Finnhub /stock/metric?metric=all
   Ticker classification           → Polygon `type` field (ETF/CS/REIT/FUND/ETN)
                                     Authoritative — no string matching needed.
@@ -31,9 +31,10 @@ import json
 import time
 import tempfile
 import math
+import re
 import requests
 from concurrent.futures import ThreadPoolExecutor, as_completed
-from datetime import datetime, timezone, timedelta
+from datetime import date, datetime, timezone, timedelta
 from alpaca_feed import data_feed, bars_feed  # [REPAIR 2026-07-06/2026-07-18] central feed w/ SIP-403 + bars-endpoint fallback
 
 
@@ -219,15 +220,19 @@ _PERIODS = ["1mo", "3mo", "6mo", "ytd", "1y", "5y"]
 _PERIOD_DAYS = {"1mo": 30, "3mo": 91, "6mo": 182, "1y": 365, "5y": 1825}
 
 
-def returns_from_history(history):
+_START_SLACK_DAYS = 7  # a holiday week; a later first price belongs to a shorter period
+
+
+def returns_from_history(history, now=None):
     """Slice a single bar history into period returns.
 
     Args:
       history: list of [date_str, close_float] sorted ascending (Alpaca shape).
 
     Returns:
-      dict {"1mo": 0.05, "3mo": 0.12, ...} with None where there isn't
-      enough data for the period.
+      dict {"1mo": 0.05, "3mo": 0.12, ...} with None where the history doesn't
+      reach back to the period's start (a stock listed two years ago has no
+      5-year return). YTD counts from the last close of the year before.
     """
     if not history or len(history) < 2:
         return {p: None for p in _PERIODS}
@@ -236,16 +241,18 @@ def returns_from_history(history):
     if last_close <= 0:
         return {p: None for p in _PERIODS}
 
-    now = datetime.now(timezone.utc)
+    today = (now or datetime.now(timezone.utc)).date()
     out = {}
     for p in _PERIODS:
         if p == "ytd":
-            year = now.year
-            sliced = [row for row in history if row[0].startswith(str(year))]
+            start = today.replace(year=today.year - 1, month=12, day=31)
+            before = [row for row in history if row[0] <= start.isoformat()]
+            this_year = history[len(before):]
+            sliced = before[-1:] + this_year if before and this_year else []
         else:
-            cutoff = (now - timedelta(days=_PERIOD_DAYS[p])).strftime("%Y-%m-%d")
-            sliced = [row for row in history if row[0] >= cutoff]
-        if not sliced or len(sliced) < 2:
+            start = today - timedelta(days=_PERIOD_DAYS[p])
+            sliced = [row for row in history if row[0] >= start.isoformat()]
+        if len(sliced) < 2 or abs((date.fromisoformat(sliced[0][0]) - start).days) > _START_SLACK_DAYS:
             out[p] = None
             continue
         first_close = sliced[0][1]
@@ -364,7 +371,7 @@ def fetch_metrics_finnhub(symbol: str) -> dict | None:
         return None
 
     symbol = symbol.upper().strip()
-    cache_key = f"finn_metric_{symbol}"
+    cache_key = f"finn_metric_v2_{symbol}"
     cached = _cache_get(cache_key, ttl_seconds=6 * 3600)
     if cached is not None:
         return cached if cached else None
@@ -384,7 +391,8 @@ def fetch_metrics_finnhub(symbol: str) -> dict | None:
             return None
         out = {
             "trailing_pe": _safe_float(m.get("peTTM") or m.get("peNormalizedAnnual")),
-            "forward_pe": _safe_float(m.get("peExclExtraTTM")),
+            # peExclExtraTTM, used here before, is the last 12 months too
+            "forward_pe": _safe_float(m.get("forwardPE")),
             "beta": _safe_float(m.get("beta")),
             "dividend_yield": _safe_float(m.get("dividendYieldIndicatedAnnual")),
             "52w_high": _safe_float(m.get("52WeekHigh")),
@@ -410,7 +418,6 @@ def fetch_holding_metadata(symbol: str) -> dict:
         "symbol": symbol.upper(),
         "name": None,
         "type": None,
-        "sector": None,
         "industry": None,
         "country": None,
         "exchange": None,
@@ -452,13 +459,9 @@ def fetch_holding_metadata(symbol: str) -> dict:
         out["headquarters"] = poly.get("headquarters") or out["headquarters"]
         out["website"] = poly.get("website") or out["website"]
         out["long_business_summary"] = poly.get("description") or out["long_business_summary"]
-        # Map SIC to GICS-ish sector. Polygon provides sic_description but
-        # not GICS sector directly. The SIC description is usable as industry,
-        # and we can heuristically map to a coarser sector grouping.
-        sic_desc = poly.get("sic_description")
-        if sic_desc:
-            out["industry"] = sic_desc
-            out["sector"] = _sic_to_sector(poly.get("sic_code"), sic_desc)
+        # The SEC's industry line as it is. It carries no sector: a table from its
+        # code called NVIDIA (3674, semiconductors) an industrial company.
+        out["industry"] = poly.get("sic_description") or None
 
     finn = fetch_metrics_finnhub(symbol)
     if finn:
@@ -470,65 +473,6 @@ def fetch_holding_metadata(symbol: str) -> dict:
             out["market_cap"] = finn["market_cap"]
 
     return out
-
-
-# ─── SIC → coarse sector mapping ────────────────────────────────────────────
-# Polygon returns the SEC's SIC code + description. We use the SIC's first
-# digit to assign a GICS-style sector bucket. Coarse but consistent and free.
-
-_SIC_FIRST_DIGIT = {
-    "0": "Consumer Defensive",      # Agriculture, forestry, fishing
-    "1": "Energy",                  # Mining + construction
-    "2": "Industrials",             # Manufacturing
-    "3": "Industrials",             # Manufacturing (continued)
-    "4": "Communication Services",  # Transport + comms + utilities
-    "5": "Consumer Cyclical",       # Wholesale + retail
-    "6": "Financial Services",      # Finance + insurance + real estate
-    "7": "Technology",              # Services
-    "8": "Healthcare",              # Health, legal, education
-    "9": "Other",                   # Public administration
-}
-
-# Sub-overrides where the first-digit bucket is wrong. Ordered most-specific
-# first so narrow ranges (e.g. 2830-2836 pharma) win over wider ones (2800-2899
-# chemicals).
-_SIC_RANGE_OVERRIDES = [
-    (("2830", "2836"), "Healthcare"),       # pharma (subset of 2800-2899 chemicals)
-    (("1311", "1389"), "Energy"),           # oil/gas extraction
-    (("2900", "2999"), "Energy"),           # petroleum refining
-    (("2800", "2899"), "Basic Materials"),  # chemicals (excludes pharma above)
-    (("4812", "4813", "4899"), "Communication Services"),  # wireless / telecom
-    (("4911", "4924", "4931", "4961"), "Utilities"),
-    (("6020", "6099"), "Financial Services"),  # banks
-    (("6311", "6411"), "Financial Services"),  # insurance
-    (("6798", "6799"), "Real Estate"),         # REITs (more specific than 6500-6599 below)
-    (("6500", "6599"), "Real Estate"),
-    (("7370", "7389"), "Technology"),       # computer services
-    (("8000", "8099"), "Healthcare"),
-    (("5411", "5499"), "Consumer Defensive"),  # food stores
-    (("5810", "5829"), "Consumer Cyclical"),   # restaurants
-]
-
-
-def _sic_to_sector(sic_code, sic_description):
-    """Map a SIC code to a coarse sector. Falls back to first-digit bucketing."""
-    if not sic_code:
-        return None
-    sic_str = str(sic_code).strip()
-    if not sic_str:
-        return None
-
-    # Range overrides
-    for codes, sector in _SIC_RANGE_OVERRIDES:
-        if len(codes) == 2:
-            lo, hi = codes
-            if lo <= sic_str <= hi:
-                return sector
-        elif sic_str in codes:
-            return sector
-
-    # First-digit bucket
-    return _SIC_FIRST_DIGIT.get(sic_str[0], None)
 
 
 # ─── Static inception-date table (used only when Polygon list_date is empty) ─
@@ -567,6 +511,22 @@ ETF_INCEPTION = {
 
 # ─── NASDAQ holdings API (public, no key) ────────────────────────────────────
 
+def _raw_weight(row):
+    return row.get("holdingsPercent") or row.get("weight") or row.get("percent")
+
+
+def _weight_figure(raw):
+    return _safe_float(str(raw).replace("%", "").replace(",", "").strip()) if raw is not None else None
+
+
+def _weights_in_percent(rows) -> bool:
+    """Whether the weights without a "%" sign are percentages. The whole list says
+    (it adds up to about 100, or to about 1); one small weight can't, and 0.45%
+    read as a fraction becomes 45%."""
+    bare = [_weight_figure(_raw_weight(r)) for r in rows if isinstance(r, dict) and "%" not in str(_raw_weight(r))]
+    return sum(v for v in bare if v is not None) > 5
+
+
 def fetch_full_holdings_nasdaq(ticker: str):
     """Fetch the full holdings list for an ETF via NASDAQ's public website API.
 
@@ -579,7 +539,7 @@ def fetch_full_holdings_nasdaq(ticker: str):
     Cached 6h.
     """
     ticker = ticker.upper()
-    cache_key = f"nasdaq_holdings_{ticker}"
+    cache_key = f"nasdaq_holdings_v2_{ticker}"
     cached = _cache_get(cache_key, ttl_seconds=6 * 3600)
     if cached is not None:
         return cached if cached else None
@@ -616,19 +576,17 @@ def fetch_full_holdings_nasdaq(ticker: str):
         return None
 
     out = []
+    percents = _weights_in_percent(rows)
     for row in rows:
         try:
             sym = str(row.get("symbol") or row.get("ticker") or "").strip().upper()
             if not sym or sym in ("N/A", "—", "-"):
                 continue
-            pct_raw = row.get("holdingsPercent") or row.get("weight") or row.get("percent")
-            if pct_raw is None:
-                continue
-            pct_str = str(pct_raw).replace("%", "").replace(",", "").strip()
-            pct = _safe_float(pct_str)
+            pct_raw = _raw_weight(row)
+            pct = _weight_figure(pct_raw)
             if pct is None:
                 continue
-            weight = pct / 100.0 if pct > 1.5 else pct
+            weight = pct / 100.0 if percents or "%" in str(pct_raw) else pct
             name = (row.get("companyName") or row.get("name") or row.get("issuerName") or "").strip() or None
             out.append({"symbol": sym, "weight": weight, "name": name})
         except Exception:
@@ -673,6 +631,16 @@ _POLY_TYPE_LABEL = {
     "RIGHT": "Right",
     "UNIT": "Unit",
 }
+
+
+_MORTGAGE_WORDS = re.compile(r"mortgage (?:reit|real estate|loan|asset|investment|securit|finance)|mortgage-(?:backed|related)|residential mortgage|commercial mortgage", re.I)
+
+
+def _is_mortgage_reit(details: dict) -> bool:
+    """True when a REIT owns mortgages rather than buildings: its name or SIC text
+    says mortgage, or its description says it holds them (AGNC's name doesn't)."""
+    named = f"{details.get('name') or ''} {details.get('sic_description') or ''}".lower()
+    return "mortgage" in named or bool(_MORTGAGE_WORDS.search(details.get("description") or ""))
 
 
 def classify_ticker(symbol: str):
@@ -728,9 +696,9 @@ def classify_ticker(symbol: str):
                     None)
 
         if t == "REIT":
-            # Mortgage REIT vs equity REIT — check SIC range
-            is_mreit = (sic_code.startswith("6798") or "mortgage" in (name or "").lower()
-                        or "mortgage" in sic_desc)
+            # SIC 6798 covers every REIT, so it can't tell a mortgage REIT from one
+            # that owns buildings; the name or the company's own description can.
+            is_mreit = _is_mortgage_reit(poly)
             if is_mreit:
                 return ("mreit",
                         f"{name} is a mortgage REIT (mREIT) — it's an individual company "
@@ -767,7 +735,7 @@ def classify_ticker(symbol: str):
             # SIC-based REIT detection in case Polygon classified it as CS
             # (some REITs come through as CS — Polygon's tagging isn't perfect).
             if sic_code.startswith("6798") or "real estate investment trust" in sic_desc:
-                is_mreit = "mortgage" in sic_desc or "mortgage" in (name or "").lower()
+                is_mreit = _is_mortgage_reit(poly)
                 if is_mreit:
                     return ("mreit",
                             f"{name} is a mortgage REIT (mREIT) — an individual company that "
@@ -780,10 +748,8 @@ def classify_ticker(symbol: str):
                         f"For an ETF of REITs, try VNQ.",
                         "VNQ")
 
-            sector = _sic_to_sector(sic_code, sic_desc) or ""
-            sector_clause = f" — a {sector.lower()} company" if sector else ""
             return ("stock",
-                    f"{name} is an individual stock{sector_clause}, not a fund. "
+                    f"{name} is an individual stock, not a fund. "
                     f"Use Options & Volatility, Smart Money, or Structure for "
                     f"company-level analysis.",
                     None)

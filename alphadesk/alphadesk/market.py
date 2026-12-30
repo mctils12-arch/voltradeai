@@ -22,7 +22,7 @@ import json
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
-from typing import List, Optional
+from typing import Dict, List, Optional
 
 from .config import Keys
 from .models import Quote, PriceBar
@@ -61,7 +61,9 @@ class MarketAdapter:
                 prev = float(blist[-1]["c"])
         except Exception:
             pass
-        return Quote(ticker=t, price=round(price, 2), prev_close=prev)
+        # A price under $1 is quoted to four decimals: two would read $0.0853 as $0.09.
+        return Quote(ticker=t, price=round(price, 4 if price < 1 else 2), prev_close=prev,
+                     traded_at=latest["trade"].get("t"))
 
     def price_history(self, ticker: str, days: int = 365) -> List[PriceBar]:
         t = ticker.upper()
@@ -70,17 +72,39 @@ class MarketAdapter:
         out: List[PriceBar] = []
         page_token = None
         for _ in range(6):  # paginate, capped
-            q = {"timeframe": "1Day", "start": start, "limit": "1000", "feed": "iex"}
+            # Split-adjusted: a raw 10-for-1 split reads as a 90% one-day fall in the
+            # realized volatility, the 50- and 200-day averages and the breadth.
+            q = {"timeframe": "1Day", "start": start, "limit": "1000", "feed": "iex", "adjustment": "split"}
             if page_token:
                 q["page_token"] = page_token
             url = f"{base}/v2/stocks/{t}/bars?{urllib.parse.urlencode(q)}"
             data = _get_json(url, headers=self._alpaca_headers())
-            for b in data.get("bars", []):
+            for b in data.get("bars") or []:
                 out.append(PriceBar(date=b["t"][:10], close=float(b["c"])))
             page_token = data.get("next_page_token")
             if not page_token:
                 break
         return out[-days:] if out else out
+
+    def price_histories(self, tickers: List[str], days: int) -> Dict[str, List[float]]:
+        """Daily closes of several symbols in one request. The bot trades on the same
+        key and the same requests-a-minute limit, so a report must not spend one each."""
+        base = self.k.alpaca_data_url.rstrip("/")
+        start = (datetime.now(timezone.utc) - timedelta(days=int(days * 1.5))).strftime("%Y-%m-%d")
+        out: Dict[str, List[float]] = {}
+        page_token = None
+        for _ in range(4):  # paginate, capped
+            q = {"symbols": ",".join(tickers), "timeframe": "1Day", "start": start,
+                 "limit": "10000", "feed": "iex", "adjustment": "split"}
+            if page_token:
+                q["page_token"] = page_token
+            data = _get_json(f"{base}/v2/stocks/bars?{urllib.parse.urlencode(q)}", headers=self._alpaca_headers())
+            for symbol, bars in (data.get("bars") or {}).items():
+                out.setdefault(symbol, []).extend(float(b["c"]) for b in bars)
+            page_token = data.get("next_page_token")
+            if not page_token:
+                break
+        return out
 
     # ---- Polygon ---------------------------------------------------------- #
     def polygon_reference(self, ticker: str) -> dict:

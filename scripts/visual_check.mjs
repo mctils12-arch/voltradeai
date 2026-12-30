@@ -1044,15 +1044,18 @@ const PAGES = {
   analyze: { route: "/app#/analyze/options", map: false },
   // the loaded cockpit: every panel's endpoint answered with a real capture, so
   // the render shows content, not nine "loading" frames
-  analyzeloaded: { route: "/app#/analyze/options/SPY", map: false, fixtures: TRADE_LOADED },
-  analyzeowner: { route: "/app#/analyze/options/SPY", map: false, fixtures: { "/api/auth/me": OWNER_ME, ...TRADE_LOADED } },
+  // (view: "panels" = the ten-panel view, one press from the page that opens)
+  analyzeloaded: { route: "/app#/analyze/options/SPY", map: false, tradeView: "panels", fixtures: TRADE_LOADED },
+  // the page a visitor gets (2026-12-27): one stock on top, one section at a time
+  tradepage: { route: "/app#/analyze/options/SPY", map: false, fixtures: TRADE_LOADED },
+  analyzeowner: { route: "/app#/analyze/options/SPY", map: false, tradeView: "panels", fixtures: { "/api/auth/me": OWNER_ME, ...TRADE_LOADED } },
   // the stock page (client/src/stock, 2026-12-29): the owner's view with prices, and a member's, which asks for none
   stock: { route: "/app#/stock/CEG", map: false, fixtures: () => stockFixtures("CEG", true) },
   stockmember: { route: "/app#/stock/DUK", map: false, fixtures: () => stockFixtures("DUK", false) },
   scanner: { route: "/app#/scanner", map: false, fixtures: { "/api/market/scanner": tradeFx("trade_scanner.json") } },
   news: { route: "/app#/news", map: false, fixtures: { "/api/market/news": tradeFx("trade_news.json") } },
   // the Research tab: the harness types SPY into the look-up box (real captures answer it)
-  research: { route: "/app#/research", map: false, fixtures: TRADE_LOADED },
+  research: { route: "/app#/research", map: false, tradeView: "panels", fixtures: TRADE_LOADED },
   watchlist: { route: "/app#/watchlist", map: false },
   planner: { route: "/app#/planner", map: false },
   taxes: { route: "/app#/taxes", map: false },
@@ -5295,6 +5298,7 @@ async function main() {
         await ctx.addInitScript(skewClock, LATE_MS);
         console.log(`  [late] ${name} ${vp.w}px: the page's clock runs ${LATE_MS / 1000} s ahead of the harness's`);
       }
+      if (cfg.tradeView) await ctx.addInitScript((v) => { try { localStorage.setItem("vt-trade-view", v); } catch {} }, cfg.tradeView);
       const page = await ctx.newPage();
       // Full determinism: only the fixture server is reachable. External
       // requests (tile CDN, fonts) abort instantly — layouts and overlays are
@@ -5418,10 +5422,10 @@ async function main() {
         const byFiled = name === "filingspaged" || name === "filings13fpaged";
         const is13f = name === "filings13fpaged";
         const want = is13f
-          ? { before: /2026-11-16 → 2026-11-18 · 3 of the 45 days asked for/, after: /2026-10-05 → 2026-11-18 · all 45 days/, next: /history\?filed_from=2026-10-05&filed_to=2026-11-13$/ }
+          ? { before: /2026-11-16 → 2026-11-18 · 3 of 45 days loaded/, after: /2026-10-05 → 2026-11-18 · all 45 days/, next: /history\?filed_from=2026-10-05&filed_to=2026-11-13$/ }
           : byFiled
-          ? { before: /2026-11-16 → 2026-11-18 · 3 of the 30 days asked for/, after: /2026-10-20 → 2026-11-18 · all 30 days/, next: /history\?filed_from=2026-10-20&filed_to=2026-11-13$/ }
-          : { before: /2026-11-14 → 2026-11-15 · 2 of the 30 days asked for/, after: /2026-10-17 → 2026-11-15 · all 30 days/, next: /history\?from=2026-10-17&to=2026-11-13$/ };
+          ? { before: /2026-11-16 → 2026-11-18 · 3 of 30 days loaded/, after: /2026-10-20 → 2026-11-18 · all 30 days/, next: /history\?filed_from=2026-10-20&filed_to=2026-11-13$/ }
+          : { before: /2026-11-14 → 2026-11-15 · 2 of 30 days loaded/, after: /2026-10-17 → 2026-11-15 · all 30 days/, next: /history\?from=2026-10-17&to=2026-11-13$/ };
         const cov = page.locator("[data-vt-coverage]");
         const before = (await cov.count()) ? await cov.first().innerText() : "";
         if (!want.before.test(before)) fail(`header does not state the loaded days ("${before}")`);
@@ -5435,13 +5439,13 @@ async function main() {
           if (!/\(days filed\)/.test(await page.locator(".vt-filings-sub").first().innerText())) fail("header does not say its days are filed days");
           const sum = page.locator("[data-vt-filed-summary]");
           const sumText = (await sum.count()) ? await sum.first().innerText() : "";
-          if (sumText !== "1 of 3 filed days complete against EDGAR's index · 1 partial · 1 not yet checked") fail(`filed-day summary reads "${sumText}"`);
+          if (sumText !== "1 of 3 days has every filing the SEC lists · 1 is missing some · 1 may be missing some") fail(`filed-day summary reads "${sumText}"`);
           const lines = await dayLines();
           // a Form 4 day holds transaction rows beside its filings; a 13F row IS a filing, so its line counts once
           const expect = [
-            ["2026-11-18", "sample", "Filed 2026-11-18 · 1 filing · sample · not yet checked against EDGAR's index · 1 row"],
-            ["2026-11-17", "complete", "Filed 2026-11-17 · 1 filing · complete · all 1 on EDGAR's index · 1 row"],
-            ["2026-11-16", "partial", "Filed 2026-11-16 · 1 filing · partial · 1 of the 624 on EDGAR's index · 1 row"],
+            ["2026-11-18", "sample", "Filed 2026-11-18 · 1 filing · may be missing some filings · 1 row"],
+            ["2026-11-17", "complete", "Filed 2026-11-17 · 1 filing · the one filing the SEC lists · 1 row"],
+            ["2026-11-16", "partial", "Filed 2026-11-16 · 1 filing · 1 of the 624 filings the SEC lists · 1 row"],
           ].map(([d, st, t]) => [d, st, is13f ? t.replace(/ · 1 row$/, "") : t]);
           // only the newest day starts open; the other two open from their own line
           const openNow = await page.locator(".vt-filings-dayrow").evaluateAll((els) => els.map((el) => el.getAttribute("data-open")).join(""));
@@ -5483,7 +5487,7 @@ async function main() {
             const all = "2026-11-18:sample 2026-11-17:complete 2026-11-16:partial 2026-11-13:complete 2026-11-06:partial 2026-10-20:sample";
             if (got !== all) fail(`after loading older days the filed-day lines are "${got}"`);
             const sumAfter = await page.locator("[data-vt-filed-summary]").first().innerText().catch(() => "");
-            if (sumAfter !== "2 of 6 filed days complete against EDGAR's index · 2 partial · 2 not yet checked") fail(`after loading older days the summary reads "${sumAfter}"`);
+            if (sumAfter !== "2 of 6 days have every filing the SEC lists · 2 are missing some · 2 may be missing some") fail(`after loading older days the summary reads "${sumAfter}"`);
           }
           if (!apiLog.some((u) => want.next.test(u))) fail(`the older page was not fetched through the server's next query (${apiLog.filter((u) => u.includes("history")).join(" , ")})`);
           await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-older.png`) });
@@ -5537,7 +5541,7 @@ async function main() {
         if (l1 !== "2026-11-18:0 2026-11-17:0 2026-11-16:1") fail(`after closing the newest day and opening the oldest the lines are "${l1}"`);
         if ((await rowCount()) !== 25) fail(`the oldest day opened with ${await rowCount()} rows, expected its first 25`);
         // a filter keeps every day's line and says what matched
-        await page.locator('.vt-filings-filter[role="tab"]', { hasText: "Buys" }).first().click();
+        await page.locator('.vt-filings-filter[aria-pressed]', { hasText: "Buys" }).first().click();
         await page.waitForTimeout(200);
         const l2 = await lines();
         if (l2.length !== 3) fail(`a filter left ${l2.length} day lines, expected 3`);
@@ -5596,12 +5600,12 @@ async function main() {
           // served and its first warning ends 95 minutes after. The page must say those, by its own clock: one text
           // on a prompt run (it was `[45] min`, a number widened by hand for slow runs).
           const puaServed = SERVED.get("/api/data/plants-under-alerts");
-          const wantAge = shownSince(puaServed, (late) => `warnings read ${panelAgeWords(4 * MIN + late)}`);
+          const wantAge = shownSince(puaServed, (late) => `Warnings read ${panelAgeWords(4 * MIN + late)}.`);
           if (!wantAge.includes(age)) fail(`age reads "${age}" (warnings read 4 minutes before the fixture was served: ${orTexts(wantAge)})`);
           const scope = await page.locator("[data-vt-pua-scope]").innerText();
-          if (!/10 warnings with a polygon checked against 14,428 US plants · 2 cover at least one plant · 421 alerts are issued for a forecast zone with no polygon and could not be checked/.test(scope)) fail(`scope line reads "${scope}"`);
+          if (!/We checked 10 warnings with a mapped area against 14,428 US plants\. 2 cover at least one plant\. 421 more name only a forecast zone, without a mapped area, so we could not check them\./.test(scope)) fail(`scope line reads "${scope}"`);
           const sum = await blocks.nth(0).locator("[data-vt-pua-sum]").innerText();
-          if (sum !== "10 plants inside the polygon · 3,341 MW nameplate · gas 3,241 MW · solar 85.7 MW · other 14.4 MW") fail(`first summary reads "${sum}"`);
+          if (sum !== "10 plants inside the warning area · 3,341 MW at full output · gas 3,241 MW · solar 85.7 MW · other 14.4 MW") fail(`first summary reads "${sum}"`);
           const meta = await blocks.nth(0).locator(".vt-pua-alert-meta").innerText();
           const wantEnd = shownSince(puaServed, (late) => `Severe · ${panelEndsWords(95 * MIN - late)}`);
           if (!wantEnd.includes(meta)) fail(`first warning's end reads "${meta}" (it ends 95 minutes after the fixture was served: ${orTexts(wantEnd)})`);
@@ -5621,7 +5625,7 @@ async function main() {
           if (wraps.some((w) => w.sh > w.ch + 1)) fail(`a plant table is clipped vertically: ${JSON.stringify(wraps)}`);
           if (vp.w < 640) {
             const lbl = await blocks.nth(0).locator("tbody tr td:last-child").first().evaluate((td) => getComputedStyle(td, "::before").content);
-            if (!/Nameplate capacity/.test(lbl)) fail(`on a phone the capacity cell's label reads ${lbl}`);
+            if (!/Full output/.test(lbl)) fail(`on a phone the capacity cell's label reads ${lbl}`);
           }
           if ((await blocks.nth(1).locator("[data-vt-pua-more]").count()) !== 0) fail("a two-plant warning offers a more control");
           await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-opened.png`), fullPage: true });
@@ -5832,9 +5836,9 @@ async function main() {
             over: w ? Math.round(w.getBoundingClientRect().right - window.innerWidth) : 0,
           };
         });
-        if (!/^Forecast strain\s*Withheld\s*the archive keeps the first day-ahead forecast received/.test(g.withheld)) fail(`the strain tile reads "${g.withheld.slice(0, 120)}"`);
+        if (!/^Forecast strain\s*Withheld\s*The forecast we hold for an hour can be the first one published/.test(g.withheld)) fail(`the strain tile reads "${g.withheld.slice(0, 120)}"`);
         if (/[+-]\d[\d,.]*%/.test(g.withheld)) fail("the withheld strain tile still shows a percentage");
-        if (g.basis !== "equal-weighted mean of demand + weather; forecast strain not used") fail(`the composite basis reads "${g.basis}"`);
+        if (g.basis !== "The average of demand and weather, each counting the same. Forecast strain is not used.") fail(`the composite basis reads "${g.basis}"`);
         if (!/78th percentile/.test(g.body)) fail("the composite of demand (82nd) and weather (74th) is not the 78th percentile");
         if (/NaN|undefined|\bnull\b/.test(g.body)) fail("a bare NaN / undefined / null on the page");
         if (g.over > 1) fail("the withheld tile runs past the window");
@@ -5852,7 +5856,7 @@ async function main() {
         });
         if (!w) fail("no building line on the 503 + Retry-After answer");
         else {
-          if (!/^Building the fleet series from the aircraft archive after a server restart — asked at \d{1,2}:\d{2}( ?[AP]M)?; asking again in 5 s\.$/.test(w.text)) fail(`the building line reads "${w.text}"`);
+          if (!/^The site restarted and is adding up these flights again\. We last checked at \d{1,2}:\d{2}( ?[AP]M)? and will check again in 5 seconds\.$/.test(w.text)) fail(`the building line reads "${w.text}"`);
           if (w.left < 0 || w.right > w.vw + 0.5) fail(`the building line runs outside the window (${Math.round(w.left)}..${Math.round(w.right)} of ${w.vw})`);
           if (w.over > 1) fail(`the page scrolls sideways by ${w.over}px while building`);
           if (w.table) fail("a table is drawn while the server is building");
@@ -5877,10 +5881,10 @@ async function main() {
           if (!cov) fail("no coverage note above the table (fl1)");
           else {
             if (cov.kind !== "break") fail(`coverage note kind ${cov.kind}, expected break`);
-            if (!/week of 2026-08-11 \(2\.8×\)/.test(cov.text) || !/do not compare/.test(cov.text)) fail(`coverage note reads "${cov.text}"`);
+            if (!/^We see more flights since Aug 11(?:, 2026)?, so hours before and after don't compare\./.test(cov.text)) fail(`coverage note reads "${cov.text}"`);
             if (cov.left < 0 || cov.right > cov.vw + 0.5) fail(`coverage note runs outside the window (${Math.round(cov.left)}..${Math.round(cov.right)} of ${cov.vw})`);
             if (cov.over > 1) fail(`the page scrolls sideways by ${cov.over}px with the coverage column`);
-            if (!cov.head.includes("Hours since 2026-08-11")) fail(`no "Hours since 2026-08-11" column (${cov.head.join(" | ")})`);
+            if (!cov.head.some((h) => /^Hours since Aug 11(?:, 2026)?$/.test(h))) fail(`no "Hours since Aug 11" column (${cov.head.join(" | ")})`);
             if (JSON.stringify(cov.since) !== JSON.stringify(["11.8", "4.5"])) fail(`since column reads ${JSON.stringify(cov.since)}, expected ["11.8","4.5"]`);
           }
           await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-table.png`) });
@@ -5947,7 +5951,7 @@ async function main() {
         const total = await page.locator("[data-vt-rail-total]").innerText().catch(() => "");
         if (total !== "741,292") fail(`system total reads "${total}"`);
         const age = await page.locator("[data-vt-rail-age]").innerText().catch(() => "");
-        if (!/^Newest week in our archive: 2026-10-28 \(\d+ weeks? ago\) · archive rebuilt 2026-11-02 · 501 weeks held · 6 railroads reported this week\. The archive is rebuilt/.test(age)) fail(`age line reads "${age}"`);
+        if (!/^The newest week we hold is Oct 28(?:, 2026)? \(\d+ weeks? ago\)\. Our copy was last updated on Nov 2(?:, 2026)?\. It holds 501 weeks\. 6 railroads reported this week\. The regulator publishes a new file once a week\./.test(age)) fail(`age line reads "${age}"`);
         const cells = await page.$$eval("[data-vt-rail-commodities] tbody tr", (trs) => trs.map((tr) => [...tr.querySelectorAll("td")].map((td) => td.textContent)));
         if (cells.length !== 4) fail(`${cells.length} commodity rows, expected 4`);
         else {
@@ -5967,7 +5971,7 @@ async function main() {
         const rr = await page.locator("[data-vt-rail-railroads] tbody tr").count();
         if (rr !== 6) fail(`${rr} railroad rows, expected 6`);
         const txt = await page.evaluate(() => document.body.innerText);
-        if (!/GATE 2 \(signal\) REJECTED/.test(txt)) fail("the rejected signal test is not stated on the page");
+        if (!/predicts transport stocks over the next five days\. It did not \(September 2026\)/.test(txt)) fail("the rejected signal test is not stated on the page");
       }
       if (name === "signin" || name === "signup") {
         const fail = (m) => checks.failures.push(`${name}: ` + m);
@@ -6113,6 +6117,41 @@ async function main() {
           fail(`driver error — ${String(e?.message || e).replace(/\s+/g, " ").slice(0, 300)}`);
         }
       }
+      // ── TRADE PAGE (2026-12-27): price and read on top, every section in one
+      // row, one section at a time; the same one-fetch rule as the panels, and
+      // the panel view offered only where there is width for it.
+      if (name === "tradepage") {
+        const fail = (m) => checks.failures.push("trade-page: " + m);
+        const press = (l) => (vp.touch ? l.tap() : l.click());
+        const n = (p) => apiLog.filter((x) => x === p).length;
+        try {
+          for (let i = 0; i < 40 && !(await page.locator('[data-testid="trade-stats"]').count()); i++) await page.waitForTimeout(100);
+          if ((await page.locator('[data-testid="trade-stats"]').count()) !== 1) fail("the loaded look-up shows no figures");
+          if ((await page.locator('.vt-t-search input').count()) !== 1) fail("expected exactly one look-up box");
+          const tabs = await page.$$eval(".vt-t-tabs [role='tab']", (els) => els.map((e) => (e.textContent || "").trim()));
+          const want = "Options,Fundamentals,Earnings,Research,Smart money,Structure,ETF,News,Plan,Taxes,Screener,Watchlist";
+          if (tabs.join(",") !== want) fail(`the sections read [${tabs.join(", ")}]`);
+          if (n("/api/analyze/SPY") !== 1) fail(`the look-up fetched /api/analyze/SPY ${n("/api/analyze/SPY")} times, expected once`);
+          for (const p of ["/api/research/", "/api/insights/", "/api/etf/"]) if (apiLog.some((x) => x.startsWith(p))) fail(`the look-up alone fetched ${p} (it must wait for its press)`);
+          const cut = await page.evaluate(() => [...document.querySelectorAll(".vt-t-hero h1, .vt-t-read h2, .vt-t-stat dd")].filter((e) => e.getBoundingClientRect().right > innerWidth + 1).length);
+          if (cut) fail(`${cut} headline figure(s) leave the ${vp.w}px window`);
+          for (const [label, sel] of [["Fundamentals", '[data-testid="section-live-price"]'], ["Smart money", '[data-load="insights"] button'], ["Research", '[data-load="research"] button']]) {
+            await press(page.locator(".vt-t-tabs [role='tab']", { hasText: new RegExp(`^${label}$`) }).first());
+            let ok = false;
+            for (let i = 0; i < 30 && !ok; i++) { ok = (await page.locator(`.vt-t-main ${sel}`).count()) > 0; if (!ok) await page.waitForTimeout(100); }
+            if (!ok) fail(`${label} did not open its section`);
+          }
+          await page.screenshot({ path: path.join(OUT, `${name}-research-${vp.w}.png`), animations: "disabled" });
+          await press(page.locator('.vt-t-main [data-load="research"] button').first());
+          for (let i = 0; i < 40 && !n("/api/research/SPY"); i++) await page.waitForTimeout(100);
+          if (n("/api/research/SPY") !== 1) fail(`the press fetched /api/research/SPY ${n("/api/research/SPY")} times, expected once`);
+          const panels = await page.locator("button", { hasText: "All panels" }).count();
+          if (vp.w >= 1440 && panels !== 1) fail("no way to the panel view on a wide screen");
+          if (vp.w < 640 && panels) fail("a phone is offered the panel view");
+        } catch (e) {
+          fail(`driver error — ${String(e?.message || e).replace(/\s+/g, " ").slice(0, 300)}`);
+        }
+      }
       // ── AI ENGINE MENU (2026-11-06, the port of PR #1556's nav): the owner
       // reaches the bot page, Dossier, Forecast and Brain through one drop-down
       // beside Trade and Data — no direct owner buttons left in the desktop
@@ -6127,7 +6166,7 @@ async function main() {
           else {
             await btn.hover();
             await page.waitForTimeout(150);
-            const items = await page.$$eval(".nav-dropdown-menu [role='menuitem'] .analyze-dropdown-label", (els) => els.map((e) => (e.textContent || "").trim()));
+            const items = await page.$$eval(".nav-dropdown-menu .analyze-dropdown-item .analyze-dropdown-label", (els) => els.map((e) => (e.textContent || "").trim()));
             if (items.join(",") !== "Bot,Dossier,Forecast,Brain") fail(`the AI Engine menu reads [${items.join(", ")}]`);
             const inside = await page.evaluate(() => { const m = document.querySelector(".nav-dropdown-menu"); if (!m) return false; const r = m.getBoundingClientRect(); return r.left >= 0 && r.right <= innerWidth && r.bottom <= innerHeight; });
             if (!inside) fail("the AI Engine menu leaves the viewport");

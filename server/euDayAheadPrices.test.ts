@@ -11,9 +11,9 @@ import os from "node:os";
 import path from "node:path";
 import {
   euDayAheadPricesEnabled, ZONES, PRICE_ZONES, periodStamp, priceUrl, parseAck, parsePrices,
-  fetchPrices, archivePrices, refreshPrices, latestPrices, seedFileInWindow,
+  fetchPrices, archivePrices, refreshPrices, latestPrices, currentPrices, seedFileInWindow,
   SEED_WINDOW_DAYS, HOURS_BEFORE, HOURS_AFTER,
-  readRecentArchivedPrices, _resetEuDayAheadPricesForTests,
+  oneAuctionOnly, readRecentArchivedPrices, _resetEuDayAheadPricesForTests,
 } from "./euDayAheadPrices";
 
 // Mirrors the ENTSO-E Publication_MarketDocument shape (A44 price
@@ -248,4 +248,49 @@ test("price sweep asks bidding zones only: never Italy's or Sweden's country cod
   assert.equal(asked.length, 17);
   assert.deepEqual(new Set(rows.map((r) => r.zone)), new Set(Object.keys(PRICE_ZONES)), "each zone reported as itself");
   assert.equal(Object.keys(ZONES).length, 8, "load and generation keep the shared country-level map");
+});
+
+test("the price in force now is served beside the last published one, and never filled in where it is missing", async () => {
+  const o = (zone: string, ts: string, price: number | null, res = "PT60M") => ({ zone, ts, price, currency: "EUR", unit: "MWH", res, rt: "2026-07-06" });
+  const now = Date.parse("2026-07-06T11:20:00Z");
+  const cur = currentPrices([
+    o("FR", "2026-07-06T10:00", 40), o("FR", "2026-07-06T11:00", 45), o("FR", "2026-07-07T21:00", 90),
+    o("DE_LU", "2026-07-06T11:00", 30), o("DE_LU", "2026-07-06T11:15", 33, "PT15M"), o("DE_LU", "2026-07-06T11:30", 36, "PT15M"),
+    o("ES", "2026-07-06T09:00", 12), o("NL", "2026-07-06T11:00", null),
+  ], now);
+  assert.deepEqual(cur.get("FR"), { current_ts: "2026-07-06T11:00", current_price: 45, current_resolution: "PT60M" });
+  assert.deepEqual(cur.get("DE_LU"), { current_ts: "2026-07-06T11:15", current_price: 33, current_resolution: "PT15M" }, "the finer resolution wins");
+  assert.equal(cur.has("ES"), false, "an hour the zone did not publish stays missing");
+  assert.equal(cur.has("NL"), false, "a published blank is not a price");
+
+  _resetEuDayAheadPricesForTests();
+  const base = fs.mkdtempSync(path.join(os.tmpdir(), "euprices-now-"));
+  const fake = async () => ({ ok: true, status: 200, text: async () => PUB(SERIES("EUR", "MWH", PERIOD("2026-07-06T10:00Z", "PT60M", [[1, "40"], [2, "45"], [3, "50"]]))) });
+  await refreshPrices(fake as any, { ENTSOE_API_KEY: "k" } as any, now, base, 0);
+  const fr = latestPrices(now)!.stats.find((s) => s.zone === "FR")!;
+  assert.deepEqual([fr.current_price, fr.latest_price], [45, 50]);
+  const later = latestPrices(Date.parse("2026-07-06T14:00:00Z"))!.stats.find((s) => s.zone === "FR")!;
+  assert.deepEqual([later.current_price, later.current_ts, later.latest_price], [null, null, 50], "past the published hours there is no current price");
+});
+
+test("only the main day-ahead auction is read when an answer holds several for the same hour", () => {
+  const T0 = "2026-12-28T00:00Z";
+  const s = (price: string, extra: string) => SERIES("EUR", "MWH", PERIOD(T0, "PT60M", [[1, price]])).replace("<TimeSeries>", `<TimeSeries>${extra}`);
+  const type = (t: string) => `<contract_MarketAgreement.type>${t}</contract_MarketAgreement.type>`;
+  const pos = (n: number) => `<classificationSequence_AttributeInstanceComponent.position>${n}</classificationSequence_AttributeInstanceComponent.position>`;
+  // Germany: the main auction is 1, the second exchange 2, whichever comes last
+  assert.deepEqual(parsePrices(PUB(s("88.25", type("A01") + pos(1)) + s("136.21", type("A01") + pos(2))), "DE_LU", "x").map((o) => o.price), [88.25]);
+  assert.deepEqual(parsePrices(PUB(s("136.21", type("A01") + pos(2)) + s("88.25", type("A01") + pos(1))), "DE_LU", "x").map((o) => o.price), [88.25]);
+  // Spain: intraday auctions beside the day-ahead one
+  assert.deepEqual(parsePrices(PUB(s("3.30", type("A01")) + s("-0.81", type("A07") + pos(1))), "ES", "x").map((o) => o.price), [3.3]);
+  // a zone that marks nothing, and one whose only series carries another number, are read as before
+  assert.deepEqual(parsePrices(PUB(s("5", "")), "FR", "x").map((o) => o.price), [5]);
+  assert.deepEqual(parsePrices(PUB(s("6", type("A01") + pos(3))), "FR", "x").map((o) => o.price), [6]);
+  assert.match(priceUrl("Z", "k", 0, 1), /contract_MarketAgreement\.type=A01/);
+});
+
+test("saved prices from before the auctions were told apart are shown only where they agree", () => {
+  const o = (zone: string, price: number, auction?: "day-ahead") => ({ zone, ts: "2026-12-28T00:00", price, currency: "EUR", unit: "MWH", res: "PT60M", rt: "x", ...(auction ? { auction } : {}) });
+  assert.deepEqual(oneAuctionOnly([o("DE_LU", 88.25), o("DE_LU", 136.21), o("FR", 5)]).map((r) => [r.zone, r.price]), [["FR", 5]]);
+  assert.deepEqual(oneAuctionOnly([o("DE_LU", 136.21), o("DE_LU", 88.25, "day-ahead"), o("DE_LU", 88.5, "day-ahead")]).map((r) => r.price), [88.5]);
 });

@@ -125,6 +125,7 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
    a phone the search field does not lie over it */
 .vt-layer-panel > .vt-layer-panel-head { position: sticky; top: -6px; z-index: 3; background: var(--bg-secondary); }
 .vt-layer-namebtn { text-align: left; }
+.vt-layer-namebtn > svg { flex: none; }
 @media (max-width: 639px) {
   .vt-map-page[data-vt-panel-open="true"]:not([data-vt-search-open="true"]) .vt-map-search { display: none; }
 }
@@ -144,6 +145,7 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
 
 /* What a tap picks (hooks/useTapPick.tsx): the ring, the name under the mouse, the list. */
 .vt-tap-pick { position: absolute; inset: 0; z-index: 11; overflow: hidden; pointer-events: none; }
+.vt-tap-pick:has(.vt-pick-menu) { z-index: 30; } /* a question waits for its answer: over the legend and the panels */
 .vt-pick-ring { position: absolute; left: 0; top: 0; width: 0; height: 0; }
 .vt-pick-ring::before {
   content: ""; position: absolute; left: -17px; top: -17px; width: 34px; height: 34px; border-radius: 50%;
@@ -172,3 +174,10 @@ body.vt-map-fullscreen .vt-banner-tab { display: none; }
 .vt-pick-menu b, .vt-pick-menu span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .vt-pick-menu b { font-size: 14px; font-weight: 600; }
 .vt-pick-menu span { font-size: 11.5px; color: var(--text-secondary); }
+/* a note with a link in it is a sentence, not three columns; a card's name takes a second line before it is cut */
+.vt-legend-note:has(> a) { display: block; line-height: 1.45; }
+.vt-legend-note.vt-layer-owner-note { display: block; padding: 2px 12px 8px 40px; }
+.vt-map-page .vt-site-card-title .vt-card-name { min-width: 0; overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow-wrap: anywhere; }
+/* 2D/3D and Reset view are buttons that are also panels: the button's glassy fill hid the panel's, and light ground washed the words out */
+.vt-nav-btn.vt-nav-card { background: var(--flight-panel); border-color: var(--flight-panel-border); color: var(--flight-ink); }
+.vt-nav-btn.vt-nav-card:hover { background: linear-gradient(var(--flight-accent-soft), var(--flight-accent-soft)), var(--flight-panel); }

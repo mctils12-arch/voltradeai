@@ -9,7 +9,8 @@ def render_text(r: ResearchReport) -> str:
     L.append("=" * 64)
     L.append(f"  {r.ticker}   {r.verdict.upper()}   ({r.composite_score:.0f}/100, "
              f"conviction {r.conviction:.0f})")
-    L.append(f"  price ${r.price:,.2f}   as of {r.as_of}   provider: {r.provider}")
+    L.append(f"  price ${r.price:,.2f}   {'last trade ' + r.as_of if r.as_of else 'date of the price not known'}"
+             f"{' (old)' if r.price_stale else ''}   provider: {r.provider}")
     L.append("=" * 64)
     L.append("")
     if r.catalyst and r.catalyst.catalyst.kind == "pending_acquisition":
@@ -56,7 +57,8 @@ def render_text(r: ResearchReport) -> str:
         if snap.iv_rank is not None:
             bits.append(f"IV rank {snap.iv_rank:.0f}")
         if snap.expected_move_30d is not None:
-            bits.append(f"~{snap.expected_move_30d:.0%} 30d expected move")
+            bits.append(f"~{snap.expected_move_30d:.0%} 30d expected move"
+                        + (" (from past moves)" if snap.expected_move_basis == "realized" else ""))
         if snap.hv_30d is not None:
             bits.append(f"HV {snap.hv_30d:.0%}")
         if bits:

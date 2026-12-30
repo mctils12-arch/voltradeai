@@ -24,6 +24,10 @@ const MAG_TYPE: Readonly<Record<string, string>> = {
 /** "mww" -> "moment magnitude"; one we have no words for stays as the source wrote it. */
 export const magnitudeTypeWords = (t: unknown): string | null => { const s = str(t); return s && (MAG_TYPE[s.toLowerCase()] ?? s); };
 
+/** "17 km NNE of Parral, Mexico" in the reader's own units; a place with no distance as written. */
+export const quakePlace = (place: unknown, units: UnitSystem = getUnits()): string =>
+  (str(place) ?? "").replace(/^(\d+(?:\.\d+)?) ?km (?=[NSEW]{1,3} of )/i, (_m, km: string) => `${fmtKm(Number(km), 0, units)} `);
+
 export interface QuakeCard { title: string; subtitle: string; stats: KV[]; body: string; links: { label: string; href: string }[]; sourceTag: string }
 export function quakeCard(p: Props, units: UnitSystem = getUnits(), clock: ClockOpts = {}): QuakeCard {
   const mag = num(p.mag), depth = num(p.depth), ocean = yes(p.tsunami);
@@ -33,7 +37,7 @@ export function quakeCard(p: Props, units: UnitSystem = getUnits(), clock: Clock
   if (str(p.status)) stats.push({ label: "Status", value: str(p.status)! });
   const url = str(p.url), kind = str(p.type), measure = magnitudeTypeWords(p.magType);
   return {
-    title: `M${mag == null ? "?" : mag.toFixed(1)}, ${str(p.place) || "location not stated"}`,
+    title: `M${mag == null ? "?" : mag.toFixed(1)}, ${quakePlace(p.place, units) || "location not stated"}`,
     subtitle: cardTime(p.time, clock) ?? "time not stated",
     stats,
     body: [

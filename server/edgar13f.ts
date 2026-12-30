@@ -62,6 +62,8 @@ export interface Parsed13FPrimary {
   entryTotal: number | null;       // summaryPage tableEntryTotal
   valueTotal: number | null;       // summaryPage tableValueTotal (USD)
   otherManagersCount: number | null;
+  /** amendments only: "NEW HOLDINGS" (adds to an earlier filing) or "RESTATEMENT" (replaces it) */
+  amendmentType?: string | null;
 }
 
 export interface Filing13F extends Parsed13FPrimary {
@@ -79,6 +81,8 @@ export interface Filing13F extends Parsed13FPrimary {
   /** Only on recovered rows: ISO time the pass fetched it. The row sits in
    *  that night's day file; filedAt is the index's filing date. */
   backfilledAt?: string;
+  /** set only where `holdings` was cut to the largest: how many there were */
+  holdingsTotal?: number;
 }
 
 // ── Namespace-tolerant XML helpers ──────────────────────────────────────────
@@ -140,6 +144,7 @@ export function parse13FPrimaryDoc(xml: string): Parsed13FPrimary {
     entryTotal: toNum(nsTag(summaryBlock, "tableEntryTotal")),
     valueTotal: toNum(nsTag(summaryBlock, "tableValueTotal")),
     otherManagersCount: toNum(nsTag(summaryBlock, "otherIncludedManagersCount")),
+    amendmentType: nsTag(xml, "amendmentType"),
   };
 }
 
@@ -522,7 +527,7 @@ export function read13FHistory(
 export function trimHoldings(f: Filing13F, top = 25): Filing13F {
   if (!f.holdings || f.holdings.length <= top) return f;
   const sorted = [...f.holdings].sort((a, b) => (b.value ?? 0) - (a.value ?? 0));
-  return { ...f, holdings: sorted.slice(0, top) };
+  return { ...f, holdings: sorted.slice(0, top), holdingsTotal: f.holdingsTotal ?? f.holdings.length };
 }
 
 // ── Windowed + paged history (2026-11-12) — the honest reader behind

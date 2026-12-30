@@ -14,7 +14,7 @@ not personalized investment advice; it's a risk-management calculator.
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from math import sqrt, floor
+from math import floor, isfinite, sqrt
 from typing import List, Optional, Sequence
 
 TRADING_DAYS = 252
@@ -27,6 +27,7 @@ class Target:
     gain_per_share: float
     total_gain: float       # over the planned share count
     gain_pct: float
+    own: bool = False       # the price the visitor typed, not a multiple of the risk
 
 
 @dataclass
@@ -37,7 +38,7 @@ class TradePlan:
     stop: float
     stop_pct: float         # signed, vs entry
     per_share_risk: float
-    risk_amount: float      # dollars at risk if stopped out
+    risk_amount: float      # dollars lost if stopped out: shares x per_share_risk, never more than the budget
     risk_pct: float
     shares: int
     position_value: float
@@ -47,6 +48,65 @@ class TradePlan:
     daily_vol_pct: Optional[float] = None
     notes: List[str] = field(default_factory=list)
     warnings: List[str] = field(default_factory=list)
+
+
+def tick(price: float) -> float:
+    """A price as it is quoted: to the cent, and to four decimals under $1."""
+    return round(price, 4 if abs(price) < 1 else 2)
+
+
+def money(price: float) -> str:
+    return f"${price:,.4f}" if 0 < price < 1 and round(price, 2) != price else f"${price:,.2f}"
+
+
+def number(value) -> Optional[float]:
+    """What was typed, as a number; None when it is not one."""
+    try:
+        n = float(value)
+    except (TypeError, ValueError):
+        return None
+    return n if isfinite(n) else None
+
+
+def input_problem(payload: dict) -> Optional[str]:
+    """The first thing that makes these inputs unusable, in one line, or None.
+    Needs no price, so it is checked before one is fetched."""
+    account = number(payload.get("account_value"))
+    if account is None or account <= 0:
+        return "Enter your account value, above $0."
+    risk = number(payload.get("risk_pct", 0.01))
+    if risk is None or not 0 < risk <= 1:
+        return "Risk per trade must be more than 0% and no more than 100%."
+    for key, name in (("entry", "entry price"), ("stop", "stop"), ("target_price", "target")):
+        value = payload.get(key)
+        if value not in (None, "") and (number(value) or 0) <= 0:
+            return f"The {name} must be a price above $0."
+    moves = payload.get("stop_atr_mult")
+    if payload.get("stop") in (None, "") and moves not in (None, "") and (number(moves) or 0) <= 0:
+        return "The auto stop must be more than 0 daily moves."
+    return None
+
+
+def stop_problem(entry: float, stop: float, direction: str) -> Optional[str]:
+    """Why this stop can't protect this entry, or None."""
+    short = str(direction).lower() == "short"
+    if stop <= 0:
+        return f"{money(entry)} is too close to $0 for this automatic stop. Type a stop, or use fewer daily moves."
+    if stop == entry:
+        return f"The stop is too close to the entry price of {money(entry)}. Set it further away."
+    if (stop <= entry) if short else (stop >= entry):
+        return (f"A {'short' if short else 'long'} trade needs its stop {'above' if short else 'below'} "
+                f"the entry price of {money(entry)}. Yours is {money(stop)}.")
+    return None
+
+
+def size_problem(plan: "TradePlan", account_value: float, risk_pct: float) -> Optional[str]:
+    """Why the plan holds no share, or None."""
+    if plan.shares > 0:
+        return None
+    return (f"{plan.ticker} is too expensive for that risk. One share could lose {money(plan.per_share_risk)} at the stop, "
+            f"and {round(risk_pct * 100, 4):g}% of your account is {money(round(account_value * risk_pct, 2))}. "
+            "It takes a closer stop or a higher risk to fit one share.")
 
 
 def daily_vol_from_annual(hv_annual: Optional[float]) -> Optional[float]:
@@ -60,7 +120,7 @@ def suggest_stop(entry: float, daily_vol_pct: float, atr_mult: float = 2.0,
                  direction: str = "long") -> float:
     """Volatility-based stop: `atr_mult` daily moves away from entry."""
     dist = entry * daily_vol_pct * atr_mult
-    return round(entry - dist if direction == "long" else entry + dist, 2)
+    return tick(entry - dist if direction == "long" else entry + dist)
 
 
 def build_plan(ticker: str, entry: float, account_value: float, risk_pct: float, *,
@@ -79,18 +139,20 @@ def build_plan(ticker: str, entry: float, account_value: float, risk_pct: float,
             notes.append(f"Stop suggested at {stop_atr_mult:.1f}x the ~{daily_vol_pct*100:.1f}% "
                          f"daily move (volatility-based). Adjust to your own plan.")
         else:
-            stop = round(entry * (0.92 if direction == "long" else 1.08), 2)
+            stop = tick(entry * (0.92 if direction == "long" else 1.08))
             notes.append("No volatility data available — used a default 8% stop. Set your own.")
 
-    per_share_risk = round(abs(entry - stop), 2)
+    per_share_risk = round(abs(entry - stop), 4)
     valid_stop = per_share_risk > 0 and (
         (direction == "long" and stop < entry) or (direction == "short" and stop > entry))
     if not valid_stop:
         warnings.append("Stop is on the wrong side of entry (or equal) — fix the stop to size the trade.")
 
     # 2) Position size from risk budget.
-    risk_amount = round(account_value * risk_pct, 2)
-    shares = int(floor(risk_amount / per_share_risk)) if per_share_risk > 0 else 0
+    budget = round(account_value * risk_pct, 2)
+    shares = int(floor(round(budget / per_share_risk, 6))) if per_share_risk > 0 else 0
+    # Whole shares rarely use the whole budget: this is what the stop would really cost.
+    risk_amount = round(shares * per_share_risk, 2)
     position_value = round(shares * entry, 2)
     account_pct = round(position_value / account_value, 4) if account_value > 0 else 0.0
     if account_value > 0 and position_value > account_value:
@@ -101,20 +163,32 @@ def build_plan(ticker: str, entry: float, account_value: float, risk_pct: float,
     targets: List[Target] = []
 
     def make_target(r: float) -> Target:
-        price = round(entry + (per_share_risk * r if direction == "long" else -per_share_risk * r), 2)
-        gps = round(abs(price - entry), 2)
+        price = tick(entry + (per_share_risk * r if direction == "long" else -per_share_risk * r))
+        gps = round(abs(price - entry), 4)
         return Target(r=round(r, 2), price=price, gain_per_share=gps,
                       total_gain=round(gps * shares, 2),
                       gain_pct=round((price - entry) / entry, 4) if entry else 0.0)
 
+    left_out = []
     for r in r_multiples:
-        targets.append(make_target(r))
+        t = make_target(r)
+        if t.price > 0:
+            targets.append(t)
+        else:
+            left_out.append(f"{r:g}R")
+    if left_out:
+        notes.append(f"Left out {', '.join(left_out)}: the price would have to fall to $0 or below.")
 
     reward_risk: Optional[float] = None
+    # A target on the losing side is not a target: it used to be shown as a gain.
+    if target_price is not None and (target_price - entry) * (1 if direction == "long" else -1) <= 0:
+        warnings.append(f"Your target is {'below' if direction == 'long' else 'above'} the entry price, "
+                        "so it would be a loss. It was left out of the plan.")
+        target_price = None
     if target_price is not None and per_share_risk > 0:
         r = round(abs(target_price - entry) / per_share_risk, 2)
-        gps = round(abs(target_price - entry), 2)
-        targets.append(Target(r=r, price=round(target_price, 2), gain_per_share=gps,
+        gps = round(abs(target_price - entry), 4)
+        targets.append(Target(own=True, r=r, price=tick(target_price), gain_per_share=gps,
                               total_gain=round(gps * shares, 2),
                               gain_pct=round((target_price - entry) / entry, 4) if entry else 0.0))
         reward_risk = r
@@ -124,8 +198,8 @@ def build_plan(ticker: str, entry: float, account_value: float, risk_pct: float,
         reward_risk = twoR.r if twoR else (targets[0].r if targets else None)
 
     return TradePlan(
-        ticker=ticker.upper(), direction=direction, entry=round(entry, 2),
-        stop=round(stop, 2), stop_pct=stop_pct, per_share_risk=per_share_risk,
+        ticker=ticker.upper(), direction=direction, entry=tick(entry),
+        stop=tick(stop), stop_pct=stop_pct, per_share_risk=per_share_risk,
         risk_amount=risk_amount, risk_pct=round(risk_pct, 4), shares=shares,
         position_value=position_value, account_pct=account_pct, reward_risk=reward_risk,
         targets=targets, daily_vol_pct=round(daily_vol_pct, 4) if daily_vol_pct else None,
@@ -141,6 +215,6 @@ def plan_to_dict(p: TradePlan) -> dict:
         "position_value": p.position_value, "account_pct": p.account_pct,
         "reward_risk": p.reward_risk, "daily_vol_pct": p.daily_vol_pct,
         "targets": [{"r": t.r, "price": t.price, "gain_per_share": t.gain_per_share,
-                     "total_gain": t.total_gain, "gain_pct": t.gain_pct} for t in p.targets],
+                     "total_gain": t.total_gain, "gain_pct": t.gain_pct, "own": t.own} for t in p.targets],
         "notes": p.notes, "warnings": p.warnings,
     }

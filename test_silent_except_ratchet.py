@@ -81,8 +81,6 @@ BASELINE = {
     "system_config.py": 1,
     "tiered_strategy.py": 3,
     "voltrade_daemon.py": 9,
-    "alphadesk/alphadesk/analysis.py": 1,
-    "alphadesk/alphadesk/edgar.py": 1,
     "alphadesk/alphadesk/llm_reader.py": 1,
     "alphadesk/alphadesk/market.py": 1,
 }

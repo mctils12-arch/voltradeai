@@ -1,11 +1,17 @@
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { apiRequest } from "@/lib/queryClient";
 import { LIVE_SCANNER } from "@/lib/liveRefresh";
-import { Search, RefreshCw, TrendingUp, TrendingDown, BarChart2, ChevronUp, ChevronDown } from "lucide-react";
+import { filterLine, passesFilter, scannerGapLine, type ScannerFilter, type ScannerGap } from "@/lib/scannerWords";
+import { staleLine } from "@/lib/refreshWords";
+import { Search, RefreshCw, ChevronUp, ChevronDown, ChevronsUpDown } from "lucide-react";
 import SectorHeatmap from "@/components/SectorHeatmap";
+import { Button, Figure, Group, Meter, Notice, Segmented } from "@/components/house";
+import "@/house.market.css";
+import { pressRow } from "@/lib/pressRow";
+import { dayWords } from "@/lib/dayWords";
 
-// ── Types ─────────────────────────────────────────────────────────────────────
+// Types
 
 interface StockData {
   ticker: string;
@@ -14,7 +20,8 @@ interface StockData {
   high: number;
   low: number;
   volume: number;
-  change_pct: number;
+  /** null when the feed sent no close for the day before */
+  change_pct: number | null;
   vwap: number;
 }
 
@@ -24,15 +31,17 @@ type MarketTicker = StockData;
 interface MarketSnapshotResponse {
   results: StockData[];
   date: string;
+  /** what the server could not read, so a short list never passes for the whole market */
+  missing?: ScannerGap[];
   feed?: string; // which Alpaca feed served this (sip | delayed_sip | iex)
 }
 
 type SortKey = "ticker" | "close" | "change_pct" | "volume" | "vwap";
 type SortDir = "asc" | "desc";
-type FilterMode = "all" | "gainers" | "losers" | "high_volume";
+type FilterMode = ScannerFilter;
 type ViewMode = "table" | "heatmap";
 
-// ── Helpers ───────────────────────────────────────────────────────────────────
+// Helpers
 
 function fmtVol(n: number) {
   if (n >= 1e9) return `${(n / 1e9).toFixed(1)}B`;
@@ -42,30 +51,39 @@ function fmtVol(n: number) {
 }
 
 function fmtPct(n: number | undefined | null) {
-  if (n == null) return "N/A";
+  if (n == null) return "n/a";
   return `${n >= 0 ? "+" : ""}${n.toFixed(2)}%`;
 }
 
-function getHeatColor(change: number): string {
-  if (change >= 5) return "rgba(48, 209, 88, 0.85)";
-  if (change >= 3) return "rgba(48, 209, 88, 0.65)";
-  if (change >= 1.5) return "rgba(48, 209, 88, 0.45)";
-  if (change >= 0.5) return "rgba(48, 209, 88, 0.25)";
-  if (change >= 0) return "rgba(48, 209, 88, 0.1)";
-  if (change >= -0.5) return "rgba(255, 69, 58, 0.1)";
-  if (change >= -1.5) return "rgba(255, 69, 58, 0.25)";
-  if (change >= -3) return "rgba(255, 69, 58, 0.45)";
-  if (change >= -5) return "rgba(255, 69, 58, 0.65)";
-  return "rgba(255, 69, 58, 0.85)";
+/** Strength of a cell's fill; the side (up or down) picks the colour. Same steps as before, muted. */
+function heatStrength(change: number | null): string {
+  if (change === null) return "6%";
+  const a = Math.abs(change);
+  if (change >= 0) return a >= 5 ? "38%" : a >= 3 ? "29%" : a >= 1.5 ? "21%" : a >= 0.5 ? "13%" : "6%";
+  return a <= 0.5 ? "6%" : a <= 1.5 ? "13%" : a <= 3 ? "21%" : a <= 5 ? "29%" : "38%";
 }
 
-function getTextColor(change: number): string {
-  if (change >= 0.5) return "#30d158";
-  if (change <= -0.5) return "#ff453a";
-  return "#7a8ba0";
-}
+const FILTERS: { id: FilterMode; label: string }[] = [
+  { id: "all", label: "All" },
+  { id: "gainers", label: "Gainers" },
+  { id: "losers", label: "Losers" },
+  { id: "high_volume", label: "High volume" },
+];
 
-// ── Scanner Body ──────────────────────────────────────────────────────────────
+const VIEWS: { id: ViewMode; label: string }[] = [
+  { id: "table", label: "Table" },
+  { id: "heatmap", label: "Heatmap" },
+];
+
+const COLUMNS: { key: SortKey; label: string }[] = [
+  { key: "ticker", label: "Ticker" },
+  { key: "close", label: "Price" },
+  { key: "change_pct", label: "Change" },
+  { key: "volume", label: "Volume" },
+  { key: "vwap", label: "VWAP" },
+];
+
+// Scanner Body
 // 2026-10-29: everything below the page header is its own component so the
 // cockpit can place it in a panel. The body owns the fetch, so the row count,
 // data date, age and Refresh live in its status row; `compact` drops the
@@ -76,6 +94,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
   const [filter, setFilter] = useState<FilterMode>("all");
   const [sortKey, setSortKey] = useState<SortKey>("volume");
   const [sortDir, setSortDir] = useState<SortDir>("desc");
+  const [reload, setReload] = useState(0);
   const [viewMode, setViewMode] = useState<ViewMode>("table");
 
   const { data, isLoading, isError, refetch, isFetching, dataUpdatedAt } = useQuery<MarketSnapshotResponse>({
@@ -98,23 +117,20 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
   };
 
   const SortIcon = ({ col }: { col: SortKey }) => {
-    if (sortKey !== col) return <span style={{ opacity: 0.3 }}>↕</span>;
-    return sortDir === "asc" ? <ChevronUp size={12} /> : <ChevronDown size={12} />;
+    // the narrow table has no room for five idle arrows; the sorted column keeps its own
+    if (sortKey !== col) return compact ? null : <ChevronsUpDown size={14} strokeWidth={1.75} aria-hidden="true" />;
+    const Icon = sortDir === "asc" ? ChevronUp : ChevronDown;
+    return <Icon size={14} strokeWidth={1.75} aria-hidden="true" />;
   };
 
   const tickers = data?.results ?? [];
+  const gap = tickers.length > 0 ? scannerGapLine(data?.missing) : null;
   const lastUpdate = dataUpdatedAt ? new Date(dataUpdatedAt).toLocaleTimeString() : null;
 
   // Apply filter
   const filtered = tickers.filter(t => {
     if (search && !t.ticker.toLowerCase().includes(search.toLowerCase())) return false;
-    if (filter === "gainers") return t.change_pct > 1;
-    if (filter === "losers") return t.change_pct < -1;
-    if (filter === "high_volume") {
-      const median = 2_000_000;
-      return t.volume > median;
-    }
-    return true;
+    return passesFilter(filter, t);
   });
 
   // Apply sort
@@ -128,534 +144,159 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
         ? (va as string).localeCompare(vb as string)
         : (vb as string).localeCompare(va as string);
     }
+    // a figure nobody sent goes last either way
+    if (va === null || vb === null) return va === vb ? 0 : va === null ? 1 : -1;
     return sortDir === "asc"
       ? (va as number) - (vb as number)
       : (vb as number) - (va as number);
   });
 
+  const status = [
+    tickers.length > 0 ? `${tickers.length.toLocaleString()} stocks` : "",
+    data?.date ? `trading day ${dayWords(data.date)}` : data ? "" : isError ? "not loaded" : "loading market data",
+    lastUpdate ? `updated ${lastUpdate}` : "",
+  ].filter(Boolean).join(", ");
+
+  // Loading, failed and empty read the same in both views.
+  const state = isLoading || (isFetching && tickers.length === 0) ? (
+    <div role="status"><Notice title="Loading market data">The first load can take a few seconds.</Notice></div>
+  ) : isError && tickers.length === 0 ? (
+    <Notice tone="bad" title="The market data could not be loaded" action={<Button onClick={() => refetch()}>Try again</Button>} />
+  ) : tickers.length === 0 ? (
+    // No data AT ALL is a feed/state problem, not the user's filter —
+    // saying "no tickers match filter" here blamed the user for a dead
+    // feed (2026-07-20 audit finding).
+    <Notice title="The screener feed returned no stocks" action={<Button onClick={() => refetch()}>Try again</Button>}>
+      This is usual before the first prices of the session. Try again in a minute.
+    </Notice>
+  ) : sorted.length === 0 ? (
+    <Notice title="No stock matches">{tickers.length} are loaded, but the search or the filter leaves none.</Notice>
+  ) : null;
+
   return (
-    <div>
-      {/* Status + refresh */}
-      <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
-        <p style={{ flex: 1, fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
-          {tickers.length > 0 ? `${tickers.length.toLocaleString()} stocks • ` : ''}
-          {data?.date ? `Data for ${data.date}` : 'Loading market data…'}
-          {lastUpdate && ` • Updated ${lastUpdate}`}
-        </p>
-        <button
-          onClick={() => refetch()}
-          disabled={isFetching}
-          style={{
-            display: 'flex',
-            alignItems: 'center',
-            gap: '0.4rem',
-            padding: '0.4rem 0.875rem',
-            background: 'var(--bg-card)',
-            border: '1px solid var(--border)',
-            borderRadius: '8px',
-            fontSize: '0.8rem',
-            color: 'var(--text-secondary)',
-            cursor: isFetching ? 'not-allowed' : 'pointer',
-          }}
-        >
-          <RefreshCw size={13} className={isFetching ? "animate-spin" : ""} />
-          {isFetching ? "Refreshing…" : "Refresh"}
-        </button>
+    <div className="vt-h-screen" data-compact={compact ? "true" : undefined}>
+      <div className="vt-h-status">
+        <p className="vt-h-note">{status.charAt(0).toUpperCase() + status.slice(1)}</p>
+        <Button kind="bare" onClick={() => { setReload(n => n + 1); void refetch(); }} disabled={isFetching}>
+          <RefreshCw size={14} strokeWidth={1.75} className={isFetching ? "animate-spin" : undefined} aria-hidden="true" />
+          {isFetching ? "Refreshing" : "Refresh"}
+        </Button>
       </div>
 
-      {/* Sector Heatmap — the one block a compact panel drops */}
+      {/* Sector heatmap: the one block a compact panel drops */}
       {!compact && (
-        <div style={{
-          marginBottom: "1.5rem",
-          background: "rgba(0, 8, 20, 0.6)",
-          border: "1px solid rgba(77, 159, 255, 0.1)",
-          borderRadius: 8,
-          padding: "1rem",
-        }}>
-          <SectorHeatmap />
-        </div>
+        <SectorHeatmap reload={reload} />
       )}
 
-      {/* View toggle */}
-      <div style={{ display: "flex", gap: "8px", marginBottom: "1rem", alignItems: "center" }}>
-        <span style={{
-          fontSize: 10, color: "#4a5c70", fontFamily: "'JetBrains Mono', monospace",
-          letterSpacing: "0.08em", marginRight: 4,
-        }}>VIEW:</span>
-        <button
-          onClick={() => setViewMode("table")}
-          style={{
-            padding: "6px 14px", borderRadius: 4, fontSize: 11, fontWeight: 600,
-            fontFamily: "'JetBrains Mono', monospace", letterSpacing: "0.08em",
-            textTransform: "uppercase", cursor: "pointer",
-            background: viewMode === "table" ? "rgba(77, 159, 255, 0.15)" : "transparent",
-            border: `1px solid ${viewMode === "table" ? "#4d9fff" : "rgba(77, 159, 255, 0.15)"}`,
-            color: viewMode === "table" ? "#4d9fff" : "#4a5c70",
-            transition: "all 150ms ease",
-          }}
-        >
-          TABLE
-        </button>
-        <button
-          onClick={() => setViewMode("heatmap")}
-          style={{
-            padding: "6px 14px", borderRadius: 4, fontSize: 11, fontWeight: 600,
-            fontFamily: "'JetBrains Mono', monospace", letterSpacing: "0.08em",
-            textTransform: "uppercase", cursor: "pointer",
-            background: viewMode === "heatmap" ? "rgba(77, 159, 255, 0.15)" : "transparent",
-            border: `1px solid ${viewMode === "heatmap" ? "#4d9fff" : "rgba(77, 159, 255, 0.15)"}`,
-            color: viewMode === "heatmap" ? "#4d9fff" : "#4a5c70",
-            transition: "all 150ms ease",
-          }}
-        >
-          HEATMAP
-        </button>
-      </div>
-
-      {/* Search + filter row */}
-      <div style={{ display: 'flex', gap: '0.75rem', marginBottom: '0.875rem', flexWrap: 'wrap', alignItems: 'center' }}>
-        <div style={{ position: 'relative', flex: '1 1 200px', minWidth: 0 }}>
-          <Search
-            size={15}
-            style={{
-              position: 'absolute',
-              left: '0.75rem',
-              top: '50%',
-              transform: 'translateY(-50%)',
-              color: 'var(--text-tertiary)',
-              pointerEvents: 'none'
-            }}
-          />
-          <input
-            type="text"
-            value={search}
-            onChange={e => setSearch(e.target.value.toUpperCase())}
-            placeholder="Filter by ticker…"
-            style={{
-              width: '100%',
-              height: '40px',
-              padding: '0 0.875rem 0 2.25rem',
-              background: 'rgba(0, 8, 20, 0.8)',
-              border: '1px solid rgba(77, 159, 255, 0.15)',
-              borderRadius: '6px',
-              color: 'var(--text-primary)',
-              fontSize: '0.85rem',
-              fontFamily: "'JetBrains Mono', monospace",
-              outline: 'none',
-            }}
-          />
+      <Group>
+        <div className="vt-h-bar">
+          <label className="vt-h-search vt-h-grow">
+            <Search size={14} strokeWidth={1.75} aria-hidden="true" />
+            <input
+              type="text"
+              className="vt-h-input"
+              value={search}
+              onChange={e => setSearch(e.target.value.toUpperCase())}
+              placeholder="Filter by ticker"
+              aria-label="Filter by ticker"
+            />
+          </label>
+          <Segmented value={viewMode} onChange={setViewMode} items={VIEWS} label="View" />
+          <Segmented value={filter} onChange={setFilter} items={FILTERS} label="Filter" />
         </div>
-        {/* Sector filter chips — tactical style */}
-        <div style={{ display: "flex", gap: "6px", flexWrap: "wrap" }}>
-          {(["all", "gainers", "losers", "high_volume"] as FilterMode[]).map(f => {
-            const labels: Record<FilterMode, string> = {
-              all: "ALL", gainers: "GAINERS", losers: "LOSERS", high_volume: "HIGH VOL"
-            };
-            const active = filter === f;
-            return (
-              <button
-                key={f}
-                onClick={() => setFilter(f)}
-                style={{
-                  padding: "5px 12px",
-                  borderRadius: 4,
-                  fontSize: 10,
-                  fontWeight: 600,
-                  fontFamily: "'JetBrains Mono', monospace",
-                  letterSpacing: "0.08em",
-                  textTransform: "uppercase",
-                  cursor: "pointer",
-                  background: active ? "rgba(77, 159, 255, 0.12)" : "transparent",
-                  border: `1px solid ${active ? "rgba(77, 159, 255, 0.5)" : "rgba(77, 159, 255, 0.12)"}`,
-                  color: active ? "#4d9fff" : "#4a5c70",
-                  transition: "all 150ms ease",
-                }}
-              >
-                {labels[f]}
-              </button>
-            );
-          })}
-        </div>
-      </div>
 
-      {/* Heatmap view */}
-      {viewMode === "heatmap" && (
-        <div style={{
-          background: "rgba(0, 8, 20, 0.6)",
-          border: "1px solid rgba(77, 159, 255, 0.1)",
-          borderRadius: 8,
-          padding: "1rem",
-        }}>
-          <div style={{
-            display: "flex", justifyContent: "space-between", alignItems: "center",
-            marginBottom: "0.75rem",
-          }}>
-            <h3 style={{
-              fontSize: 13, fontWeight: 700, color: "#c8d6e5", margin: 0,
-              fontFamily: "'JetBrains Mono', monospace", letterSpacing: "0.1em",
-              textTransform: "uppercase",
-            }}>
-              STOCK HEATMAP
-            </h3>
-            <span style={{ fontSize: 10, color: "#4a5c70", fontFamily: "'JetBrains Mono', monospace" }}>
-              {sorted.length.toLocaleString()} TICKERS
-            </span>
-          </div>
-          {isLoading || (isFetching && tickers.length === 0) ? (
-            <div style={{ padding: "2rem", textAlign: "center", color: "#4a5c70", fontFamily: "'JetBrains Mono', monospace", fontSize: 12 }}>
-              LOADING MARKET DATA...
-            </div>
-          ) : isError ? (
-            <div style={{ padding: "2rem", textAlign: "center" }}>
-              <p style={{ color: "#ff453a", fontSize: "0.88rem", marginBottom: "0.75rem", fontFamily: "'JetBrains Mono', monospace" }}>
-                FAILED TO LOAD MARKET DATA
-              </p>
-              <button
-                onClick={() => refetch()}
-                style={{
-                  padding: "0.4rem 1rem",
-                  background: "rgba(0, 8, 20, 0.8)",
-                  border: "1px solid rgba(77, 159, 255, 0.2)",
-                  borderRadius: "6px",
-                  color: "#4d9fff",
-                  fontSize: "0.82rem",
-                  fontFamily: "'JetBrains Mono', monospace",
-                  cursor: "pointer",
-                }}
-              >
-                TRY AGAIN
-              </button>
-            </div>
-          ) : (
-            <div style={{ display: "flex", flexWrap: "wrap", gap: 2 }}>
+        {filterLine(filter) && <p className="vt-h-note" style={{ marginBottom: 12 }}>{filterLine(filter)}</p>}
+        {isError && tickers.length > 0 && <Notice tone="warn">{staleLine(dataUpdatedAt)}</Notice>}
+        {state}
+        {gap && <Notice tone="warn">{gap}</Notice>}
+
+        {!state && viewMode === "heatmap" && (
+          <>
+            <header className="vt-h-head">
+              <h3 className="vt-h-title">Stock heatmap</h3>
+              <span className="vt-h-meta">{sorted.length > 200 ? `First 200 of ${sorted.length.toLocaleString()} stocks` : `${sorted.length} ${sorted.length === 1 ? "stock" : "stocks"}`}</span>
+            </header>
+            <div className="vt-h-heatgrid">
               {sorted.slice(0, 200).map(stock => (
                 <div
                   key={stock.ticker}
                   role="button"
                   tabIndex={0}
+                  className="vt-h-heat"
+                  data-side={stock.change_pct === null ? undefined : stock.change_pct >= 0 ? "up" : "down"}
+                  style={{ "--heat": heatStrength(stock.change_pct) } as CSSProperties}
                   onClick={() => onSelectTicker(stock.ticker)}
                   onKeyDown={e => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onSelectTicker(stock.ticker); } }}
-                  style={{
-                    flex: "0 0 calc(5% - 2px)",
-                    minWidth: "64px",
-                    height: "60px",
-                    background: getHeatColor(stock.change_pct),
-                    border: "1px solid rgba(77, 159, 255, 0.06)",
-                    borderRadius: 4,
-                    display: "flex",
-                    flexDirection: "column",
-                    alignItems: "center",
-                    justifyContent: "center",
-                    padding: "4px 2px",
-                    cursor: "pointer",
-                    transition: "transform 120ms ease, box-shadow 120ms ease",
-                  }}
-                  onMouseOver={e => {
-                    (e.currentTarget as HTMLElement).style.transform = "scale(1.06)";
-                    (e.currentTarget as HTMLElement).style.boxShadow = "0 0 10px rgba(77, 159, 255, 0.2)";
-                    (e.currentTarget as HTMLElement).style.zIndex = "10";
-                  }}
-                  onMouseOut={e => {
-                    (e.currentTarget as HTMLElement).style.transform = "scale(1)";
-                    (e.currentTarget as HTMLElement).style.boxShadow = "none";
-                    (e.currentTarget as HTMLElement).style.zIndex = "1";
-                  }}
                 >
-                  <div style={{
-                    fontSize: 9, fontWeight: 700, color: "#c8d6e5",
-                    fontFamily: "'JetBrains Mono', monospace",
-                    letterSpacing: "0.04em",
-                  }}>
-                    {stock.ticker}
-                  </div>
-                  <div style={{
-                    fontSize: 9, fontWeight: 600,
-                    color: getTextColor(stock.change_pct),
-                    fontFamily: "'JetBrains Mono', monospace",
-                    marginTop: 2,
-                  }}>
-                    {fmtPct(stock.change_pct)}
-                  </div>
+                  <b>{stock.ticker}</b>
+                  <span>{fmtPct(stock.change_pct)}</span>
                 </div>
               ))}
             </div>
-          )}
-        </div>
-      )}
+          </>
+        )}
 
-      {/* Table view */}
-      {viewMode === "table" && (
-        <div style={{
-          background: 'rgba(0, 8, 20, 0.6)',
-          border: '1px solid rgba(77, 159, 255, 0.1)',
-          borderRadius: '8px',
-          overflow: 'hidden',
-          backdropFilter: 'blur(20px)',
-        }}>
-          {isLoading || (isFetching && tickers.length === 0) ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)' }}>
-              <RefreshCw size={24} className="animate-spin" style={{ margin: '0 auto 0.75rem' }} />
-              <p style={{ fontSize: '0.88rem', fontFamily: "'JetBrains Mono', monospace" }}>LOADING MARKET DATA...</p>
-              <p style={{ fontSize: '0.75rem', color: 'var(--text-tertiary)', marginTop: '0.5rem', fontFamily: "'JetBrains Mono', monospace" }}>
-                This may take a few seconds on first load.
-              </p>
-            </div>
-          ) : isError ? (
-            <div style={{ padding: '2rem', textAlign: 'center' }}>
-              <p style={{ color: '#ff453a', fontSize: '0.88rem', marginBottom: '0.75rem', fontFamily: "'JetBrains Mono', monospace" }}>
-                FAILED TO LOAD MARKET DATA
-              </p>
-              <button
-                onClick={() => refetch()}
-                style={{
-                  padding: '0.4rem 1rem',
-                  background: 'rgba(0, 8, 20, 0.8)',
-                  border: '1px solid rgba(77, 159, 255, 0.2)',
-                  borderRadius: '6px',
-                  color: '#4d9fff',
-                  fontSize: '0.82rem',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  cursor: 'pointer',
-                }}
-              >
-                TRY AGAIN
-              </button>
-            </div>
-          ) : tickers.length === 0 ? (
-            // No data AT ALL is a feed/state problem, not the user's filter —
-            // saying "no tickers match filter" here blamed the user for a dead
-            // feed (2026-07-20 audit finding).
-            <div style={{ padding: '2rem', textAlign: 'center' }}>
-              <p style={{ color: 'var(--text-secondary)', fontSize: '0.88rem', marginBottom: '0.35rem', fontFamily: "'JetBrains Mono', monospace" }}>
-                SCANNER FEED RETURNED NO ROWS
-              </p>
-              <p style={{ color: 'var(--text-tertiary)', fontSize: '0.75rem', marginBottom: '0.75rem', fontFamily: "'JetBrains Mono', monospace" }}>
-                Usual before the first snapshots of the session — retry in a minute.
-              </p>
-              <button
-                onClick={() => refetch()}
-                style={{
-                  padding: '0.4rem 1rem',
-                  background: 'rgba(0, 8, 20, 0.8)',
-                  border: '1px solid rgba(77, 159, 255, 0.2)',
-                  borderRadius: '6px',
-                  color: '#4d9fff',
-                  fontSize: '0.82rem',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  cursor: 'pointer',
-                }}
-              >
-                RETRY
-              </button>
-            </div>
-          ) : sorted.length === 0 ? (
-            <div style={{ padding: '2rem', textAlign: 'center', color: 'var(--text-secondary)', fontSize: '0.88rem', fontFamily: "'JetBrains Mono', monospace" }}>
-              NO TICKERS MATCH FILTER — {tickers.length} LOADED, FILTER OR SEARCH EXCLUDES ALL
-            </div>
-          ) : (
-            <div style={{ overflowX: 'auto' }}>
-              <table style={{
-                minWidth: '540px',
-                width: '100%',
-                borderCollapse: 'collapse',
-                fontFamily: "'JetBrains Mono', monospace",
-              }}>
-                <thead>
-                  <tr style={{ borderBottom: "1px solid rgba(77, 159, 255, 0.12)" }}>
-                    {([
-                      { key: "ticker", label: "TICKER" },
-                      { key: "close", label: "PRICE" },
-                      { key: "change_pct", label: "CHANGE %" },
-                      { key: "volume", label: "VOLUME" },
-                      { key: "vwap", label: "VWAP" },
-                    ] as { key: SortKey; label: string }[]).map(col => (
-                      <th
-                        key={col.key}
-                        onClick={() => handleSort(col.key)}
-                        style={{
-                          padding: "10px 14px",
-                          textAlign: "left",
-                          fontSize: 10,
-                          fontWeight: 700,
-                          color: sortKey === col.key ? "#4d9fff" : "#4a5c70",
-                          letterSpacing: "0.1em",
-                          cursor: "pointer",
-                          userSelect: "none",
-                          background: sortKey === col.key ? "rgba(77, 159, 255, 0.04)" : "transparent",
-                          whiteSpace: "nowrap",
-                          borderBottom: sortKey === col.key ? "2px solid rgba(77, 159, 255, 0.3)" : "2px solid transparent",
-                        }}
-                      >
-                        <span style={{ display: "inline-flex", alignItems: "center", gap: 4 }}>
-                          {col.label} <SortIcon col={col.key} />
-                        </span>
-                      </th>
-                    ))}
-                    <th style={{
-                      padding: "10px 14px",
-                      textAlign: "left",
-                      fontSize: 10,
-                      fontWeight: 700,
-                      color: "#4a5c70",
-                      letterSpacing: "0.1em",
-                    }}>
-                      BAR
+        {!state && viewMode === "table" && (
+          <div className="vt-h-scroll">
+            <table className="vt-h-table vt-h-tight vt-h-screen-t">
+              <thead>
+                <tr>
+                  {COLUMNS.map(col => (
+                    <th key={col.key} scope="col" aria-sort={sortKey === col.key ? (sortDir === "asc" ? "ascending" : "descending") : undefined}>
+                      <button type="button" onClick={() => handleSort(col.key)}>
+                        <span>{col.label}</span>
+                        <SortIcon col={col.key} />
+                      </button>
                     </th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {sorted.slice(0, 500).map((row) => {
-                    const isUp = row.change_pct >= 0;
-                    return (
-                      <tr
-                        key={row.ticker}
-                        onClick={() => onSelectTicker(row.ticker)}
-                        style={{
-                          cursor: 'pointer',
-                          borderBottom: "1px solid rgba(77, 159, 255, 0.04)",
-                          transition: "background 120ms ease",
-                        }}
-                        onMouseOver={e => {
-                          (e.currentTarget as HTMLElement).style.background = "rgba(77, 159, 255, 0.04)";
-                        }}
-                        onMouseOut={e => {
-                          (e.currentTarget as HTMLElement).style.background = "transparent";
-                        }}
-                      >
-                        <td style={{ padding: "9px 14px" }}>
-                          <span style={{
-                            fontFamily: "'JetBrains Mono', monospace",
-                            fontWeight: 700,
-                            fontSize: '0.88rem',
-                            color: '#4d9fff',
-                            letterSpacing: "0.04em",
-                          }}>
-                            {row.ticker}
-                          </span>
-                        </td>
-                        <td style={{ padding: "9px 14px" }}>
-                          <span style={{
-                            fontFamily: "'JetBrains Mono', monospace",
-                            fontWeight: 600,
-                            color: '#c8d6e5',
-                            fontSize: "0.85rem",
-                          }}>
-                            ${Number(row.close ?? 0).toFixed(2)}
-                          </span>
-                        </td>
-                        <td style={{ padding: "9px 14px" }}>
-                          <span style={{
-                            fontFamily: "'JetBrains Mono', monospace",
-                            fontWeight: 600,
-                            fontSize: "0.85rem",
-                            color: isUp ? '#30d158' : '#ff453a',
-                            display: 'inline-flex',
-                            alignItems: 'center',
-                            gap: '0.2rem',
-                          }}>
-                            {isUp ? <TrendingUp size={12} /> : <TrendingDown size={12} />}
-                            {fmtPct(row.change_pct)}
-                          </span>
-                        </td>
-                        <td style={{ padding: "9px 14px" }}>
-                          <span style={{
-                            fontFamily: "'JetBrains Mono', monospace",
-                            color: '#7a8ba0',
-                            fontSize: "0.82rem",
-                          }}>
-                            {fmtVol(row.volume)}
-                          </span>
-                        </td>
-                        <td style={{ padding: "9px 14px" }}>
-                          <span style={{
-                            fontFamily: "'JetBrains Mono', monospace",
-                            color: '#7a8ba0',
-                            fontSize: "0.82rem",
-                          }}>
-                            ${Number(row.vwap ?? 0).toFixed(2)}
-                          </span>
-                        </td>
-                        <td style={{ padding: "9px 14px" }}>
-                          {/* Mini change bar */}
-                          <div style={{
-                            width: "40px",
-                            height: "4px",
-                            borderRadius: 2,
-                            background: isUp ? "#30d158" : "#ff453a",
-                            opacity: Math.min(Math.abs(row.change_pct) / 5, 1),
-                          }} />
-                        </td>
-                      </tr>
-                    );
-                  })}
-                </tbody>
-              </table>
-              {sorted.length > 200 && (
-                <div style={{
-                  padding: '0.625rem',
-                  textAlign: 'center',
-                  fontSize: '0.72rem',
-                  color: '#4a5c70',
-                  borderTop: '1px solid rgba(77, 159, 255, 0.06)',
-                  fontFamily: "'JetBrains Mono', monospace",
-                  letterSpacing: "0.04em",
-                }}>
-                  SHOWING TOP 500 OF {sorted.length.toLocaleString()} RESULTS · USE SEARCH OR FILTERS TO NARROW
-                </div>
-              )}
-            </div>
-          )}
-        </div>
-      )}
+                  ))}
+                  <th scope="col" className="vt-h-roomy" title="Size of the change; full at 5% or more">Size</th>
+                </tr>
+              </thead>
+              <tbody>
+                {sorted.slice(0, 500).map((row) => {
+                  const tone = (row.change_pct ?? 0) > 0 ? "up" : (row.change_pct ?? 0) < 0 ? "down" : undefined;
+                  return (
+                    <tr key={row.ticker} data-press="" {...pressRow(() => onSelectTicker(row.ticker))}>
+                      <td className="sym">{row.ticker}</td>
+                      <td>${Number(row.close ?? 0).toFixed(2)}</td>
+                      <td><Figure tone={tone}>{fmtPct(row.change_pct)}</Figure></td>
+                      <td>{fmtVol(row.volume)}</td>
+                      <td>${Number(row.vwap ?? 0).toFixed(2)}</td>
+                      <td className="vt-h-roomy"><Meter pct={Math.min(Math.abs(row.change_pct ?? 0) / 5, 1) * 100} tone={tone} /></td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
+        {!state && viewMode === "table" && sorted.length > 500 && (
+          <p className="vt-h-note" style={{ marginTop: 10 }}>
+            Showing the top 500 of {sorted.length.toLocaleString()} results. Search or filter to narrow them.
+          </p>
+        )}
+      </Group>
 
-      <p style={{
-        fontSize: '0.72rem',
-        color: '#4a5c70',
-        marginTop: '0.875rem',
-        textAlign: 'center',
-        fontFamily: "'JetBrains Mono', monospace",
-        letterSpacing: "0.04em",
-      }}>
+      <p className="vt-h-legal">
         {/* Honesty: the served feed decides the freshness claim — never say
             "real-time" for the delayed consolidated feed (v1.0.444 repair). */}
-        DATA: ALPACA MARKETS · {data?.feed === "sip" ? "REAL-TIME" : "15-MIN DELAYED"} SNAPSHOTS · US STOCKS $1+ · 50K+ DAILY VOL · CLICK ROW TO ANALYZE
+        Data from Alpaca Markets: {data?.feed === "sip" ? "real-time" : data?.feed === "iex" ? "real-time, one-exchange (IEX)" : "15-minute delayed"} snapshots of the most traded stocks and the biggest movers. Select a stock to analyze it.
       </p>
     </div>
   );
 }
 
-// ── Scanner Page ──────────────────────────────────────────────────────────────
+// Scanner Page
 
 export default function ScannerPage({ onSelectTicker }: { onSelectTicker: (ticker: string) => void }) {
   return (
     <div>
-      {/* Page header */}
-      <div className="scanner-page-header">
-        <div style={{ flex: 1 }}>
-          <div style={{ display: "flex", alignItems: "center", gap: "0.75rem", marginBottom: "0.25rem" }}>
-            <h1 style={{
-              fontSize: '1.4rem',
-              fontWeight: 700,
-              letterSpacing: '-0.02em',
-              color: 'var(--text-primary)',
-              margin: 0,
-            }}>
-              Market Scanner
-            </h1>
-            <span style={{
-              fontSize: 9, padding: "3px 8px", borderRadius: 3,
-              background: "rgba(77, 159, 255, 0.1)", border: "1px solid rgba(77, 159, 255, 0.2)",
-              color: "#4d9fff", fontFamily: "'JetBrains Mono', monospace",
-              letterSpacing: "0.12em", textTransform: "uppercase", fontWeight: 600,
-            }}>
-              TERMINAL
-            </span>
-          </div>
-          <p style={{ fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
-            Every US stock over $1 with 50K+ daily volume — sort, filter, click a row to analyze.
-          </p>
-        </div>
-      </div>
+      <header className="vt-h-pagehead">
+        <h1>Market scanner</h1>
+        <p className="vt-h-note">
+          The day's most traded US stocks and biggest movers, over $1 and 50,000 shares. Click a row to analyze it.
+        </p>
+      </header>
       <ScannerBody onSelectTicker={onSelectTicker} />
     </div>
   );

@@ -160,6 +160,9 @@ test("refreshFailures: cold cache backfills from the on-disk archive when the li
   assert.ok(hit, "cache must be populated from the archive, not left null, despite the live poll returning zero rows");
   assert.equal(hit!.failures.length, 1);
   assert.equal(hit!.failures[0].name, "ARCHIVED BANK", "backfilled from the archive, not fabricated");
+  assert.equal(hit!.fromSaved, true, "the page must not call this moment a reading");
+  await refreshFailures((async () => ({ ok: true, status: 200, text: async () => JSON.stringify(ENVELOPE([WRAP("READ BANK", 56, "7/2/2026", 1)])) })) as any, t0 + 120_000, base);
+  assert.equal(latestFailures()!.fromSaved, false, "a real read clears it");
   _resetFailuresCacheForTests();
 });
 

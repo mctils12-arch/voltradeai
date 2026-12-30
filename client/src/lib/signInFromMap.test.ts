@@ -61,11 +61,11 @@ test("wiring: the shell answers, both panels link, and signing out forgets the c
   const home = read("../pages/home.tsx"), pane = read("../components/AnalystPane.tsx"), page = read("../pages/datamap.tsx");
   assert.match(home, /useEffect\(\(\) => onAskSignIn\(/);
   assert.match(home, /const handleLoginSuccess = \(\) => \{[\s\S]{0,700}announceSignedIn\(\);/);
-  assert.match(home, /const handleLogout = async \(\) => \{[\s\S]{0,200}forgetChat\(\);/);
+  assert.match(home, /const handleLogout = async \(\) => \{[\s\S]{0,450}forgetChat\(\);/);
   assert.match(pane, /\{\.\.\.signInLinkProps\}/);
   assert.match(pane, /keepChat\(next\)/);
   const box = page.slice(page.indexOf("function TrackedPlanesPanel("), page.indexOf("function ServiceLegend("));
-  assert.equal((box.match(/\{\.\.\.signInLinkProps\}/g) || []).length, 2, "in the owner-only line and beside a refused change");
+  assert.equal((box.match(/\{\.\.\.signInLinkProps\}/g) || []).length, 1, "beside a refused change; everyone on the map is signed in, so the owner-only line offers none");
   assert.match(box, /setProblem\(trackedProblem\("remove", tail,/);
   assert.match(box, /onSignedIn\(\(\) => \{ setProblem\(null\); void load\(\); \}\)/);
 });

@@ -16,16 +16,18 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { ArrowLeft, FileSearch, RefreshCw, Search } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
+import { extractErrorMessage } from "@/lib/errorText";
 import { LIVE_ANALYSIS, ON_FOCUS } from "@/lib/liveRefresh";
 import {
   type Dossier, type RangeH, type LayerMeta, type Plan, type Trend, type EventItem,
   fmtPx, fmtPct, fmtRate, parseSymbol, symbolFromHash, bandGeometry, ladderGeometry, positionSize, decileFor, decileLine,
-  coverageLine, ledgerRangeLine, ledgerPlanLine, directionHeadline, trackRecordLine, layerGaps, ageText, pushRecent, historyLine, insiderCluster, dossierKpis,
+  coverageLine, ledgerRangeLine, ledgerPlanLine, directionHeadline, trackRecordLine, layerGaps, ageText, pushRecent, historyLine, insiderCluster, dossierKpis, regimeWords,
   DOSSIER_RECENT_KEY, TIER_SHORT,
 } from "@/lib/tickerDossier";
 import { LookupCard } from "@/bot/panels";
 import type { LookupResult, LedgerReport } from "@/bot/lookup";
 import { KpiStrip, KpiTile, Panel } from "./cockpit";
+import { dayWords } from "@/lib/dayWords";
 
 async function getJson<T>(url: string, timeoutMs: number): Promise<T> {
   const r = await apiRequest("GET", url, undefined, { timeoutMs });
@@ -51,7 +53,7 @@ function Status({ l }: { l?: LayerMeta | null }) {
 }
 function Prov({ l, now }: { l?: LayerMeta | null; now: number }) {
   if (!l) return null;
-  return <p className="vt-ds-prov">{l.source}{l.as_of ? ` · as of ${l.as_of.length === 10 ? l.as_of : ageText(l.as_of, now)}` : ""}</p>;
+  return <p className="vt-ds-prov">{l.source}{l.as_of ? ` · as of ${l.as_of.length === 10 ? dayWords(l.as_of) : ageText(l.as_of, now)}` : ""}</p>;
 }
 function Kv({ k, v, tone }: { k: string; v: string; tone?: "g" | "r" | "o" }) {
   return <div className="vt-ds-kv"><span>{k}</span><b data-tone={tone}>{v}</b></div>;
@@ -156,7 +158,7 @@ function EventRow({ e }: { e: EventItem }) {
     <li className="vt-ds-ev" data-kind={e.kind}>
       <div className="vt-ds-evtop">
         <span className="vt-ds-tier" data-tier={e.tier} title={`credibility tier ${e.tier}`}>T{e.tier} · {TIER_SHORT[e.tier] ?? "unverified"}</span>
-        <span className="vt-ds-meta vt-ds-m">{e.date}{e.form ? ` · ${e.form}` : ""} · {e.source}</span>
+        <span className="vt-ds-meta vt-ds-m">{dayWords(e.date)}{e.form ? ` · ${e.form}` : ""} · {e.source}</span>
       </div>
       {e.url ? <a href={e.url} target="_blank" rel="noopener noreferrer" className="vt-ds-evt">{e.title || "(untitled)"}</a> : <span className="vt-ds-evt">{e.title || "(untitled)"}</span>}
       {hist ? <span className="vt-ds-react" data-history="true"><i>history</i> {hist}</span> : null}
@@ -218,13 +220,13 @@ export default function TickerDossierPage() {
         <form className="vt-ds-search" role="search" onSubmit={(e) => { e.preventDefault(); go(input); }}>
           <Search size={14} aria-hidden="true" />
           <input ref={inputRef} value={input} onChange={(e) => setInput(e.target.value)} placeholder="Symbol, e.g. RKLB" aria-label="Look up a stock or option" spellCheck={false} autoComplete="off" maxLength={21} />
-          <button type="submit" className="vt-ds-btn" disabled={!parseSymbol(input) || q.isFetching}>{q.isFetching ? "building…" : "Open"}</button>
+          <button type="submit" className="vt-ds-btn" disabled={!parseSymbol(input)}>{q.isLoading ? "building…" : "Open"}</button>
         </form>
         {recent.length ? <div className="vt-ds-recent">{recent.filter((s) => s !== sym).map((s) => <button key={s} type="button" className="vt-ds-btn" data-small="true" onClick={() => go(s)}>{s}</button>)}</div> : null}
         {d && !q.isLoading ? (
           <div className="vt-ck-fresh">
             <span>built <b>{ageText(d.generated_at, now)}</b>{d.cached ? " (cached)" : ""}</span>
-            {st?.base_date ? <span>last close <b>{st.base_date}</b></span> : null}
+            {st?.base_date ? <span>last close <b>{dayWords(st.base_date)}</b></span> : null}
             {st?.price_day ? <span>price <b>{st.price_is_partial_session ? `${st.price_day} (session in progress)` : st.price_day}</b></span> : null}
             <button type="button" className="vt-ds-btn" onClick={() => { void q.refetch(); void lk.refetch(); }} disabled={q.isFetching} aria-label="Rebuild the dossier">
               <RefreshCw size={12} aria-hidden="true" className={q.isFetching ? "vt-ds-spin" : undefined} /> {q.isFetching ? "building" : "rebuild"}
@@ -237,9 +239,11 @@ export default function TickerDossierPage() {
       {!sym ? (
         <div className="vt-ds-state"><b>Look up any stock.</b> The dossier reads it like a weather forecast — the market, then the sector, then the stock, its options and its news — and leads with what is genuinely forecastable: how far the price is likely to move. Direction is shown only where a signal has a measured record.</div>
       ) : q.isLoading ? <Skeleton /> : q.isError && !d ? (
-        <div className="vt-ds-state" data-tone="red" role="alert"><b>The dossier could not be built.</b> {String(q.error instanceof Error ? q.error.message : q.error).slice(0, 180)}</div>
+        <div className="vt-ds-state" data-tone="red" role="alert"><b>The dossier could not be built.</b> {extractErrorMessage(q.error, "Try again in a moment.")}</div>
       ) : d && d.errors?.symbol ? (
         <div className="vt-ds-state"><b>{d.symbol || input}</b> is not a symbol the dossier can read: {d.errors.symbol}</div>
+      ) : d && !st && d.errors?.dossier ? (
+        <div className="vt-ds-state" data-tone="red" role="alert"><b>The dossier could not be built.</b> The server's own run failed, so this says nothing about {d.symbol}. Try again in a moment.</div>
       ) : d && st?.status !== "live" ? (
         <div className="vt-ds-state"><b>No price history for {d.symbol}.</b> {st?.reason ?? d.errors?.stock ?? d.errors?.dossier ?? "The symbol may be delisted, an OTC name, or not on Alpaca's feed."}</div>
       ) : d && st ? (
@@ -271,13 +275,13 @@ export default function TickerDossierPage() {
             <div className="vt-ds-side">
             <Panel id="vt-ds-dir" title="Direction" meta={<span className="vt-ds-dirword" data-tone={dir.tone}>{dir.word}</span>}>
               <p className="vt-ds-lead">{d.direction?.status === "call" && d.direction.call
-                ? <>The weekly screen calls <b>{d.direction.call.direction}</b> through {d.direction.call.horizon_end} with P(up) {fmtRate(d.direction.call.p_up)}.</>
+                ? <>The weekly screen calls <b>{d.direction.call.direction}</b> through {dayWords(d.direction.call.horizon_end)} with P(up) {fmtRate(d.direction.call.p_up)}.</>
                 : <>{d.direction?.statement ?? "No validated direction signal for this ticker — near a coin flip."}</>}</p>
               <p className="vt-ds-note">{trackRecordLine(d.direction)}{d.direction?.calibration_bin && d.direction.calibration_bin.n ? ` · calls near ${fmtRate(d.direction.calibration_bin.mean_p)} rose ${fmtRate(d.direction.calibration_bin.freq)} of the time (n=${d.direction.calibration_bin.n})` : ""}</p>
             </Panel>
 
             <Panel id="vt-ds-botread" title="The bot's own read" meta={lk.isLoading ? "scoring…" : botScore !== null ? `deep score ${botScore.toFixed(1)}` : "no score"}>
-              <p className="vt-ds-note">{lk.isLoading ? "the bot is scoring this name through its scan path…" : botScore !== null ? <>deep score <b className="vt-ds-m">{botScore.toFixed(1)}</b>{lk.data?.regime ? ` vs MIN_SCORE ${lk.data.regime.min_score}` : ""} · {lk.data?.decision?.verdict ?? "undecided"}</> : "no bot score (the look-up could not score this name)"}</p>
+              <p className="vt-ds-note">{lk.isLoading ? "the bot is scoring this name through its scan path…" : botScore !== null ? <>deep score <b className="vt-ds-m">{botScore.toFixed(1)}</b>{lk.data?.regime ? ` vs MIN_SCORE ${lk.data.regime.min_score}` : ""} · {lk.data?.decision?.verdict ?? "undecided"}</> : lk.isError ? "the look-up request failed, so there is no score to show" : "no bot score (the look-up could not score this name)"}</p>
               <p className="vt-ds-note"><b>past candidates in this score band</b> {decileLine(dec, d.bot_track?.base)}</p>
               {dec && dec.d20.n ? <p className="vt-ds-note">{decileLine(dec, d.bot_track?.base, "d20")}</p> : null}
               {d.bot_guards ? (
@@ -292,7 +296,7 @@ export default function TickerDossierPage() {
               {d.market?.status === "live" ? (
                 <>
                   <div className="vt-ds-kvs">
-                    <Kv k="regime" v={d.market.composite ?? "—"} />
+                    <Kv k="regime" v={regimeWords(d.market.composite)} />
                     <Kv k="exposure" v={typeof d.market.exposure === "number" ? `${Math.round(d.market.exposure * 100)}%` : "—"} />
                     <Kv k="trend" v={d.market.trend ?? "—"} /><Kv k="volatility" v={d.market.vol ?? "—"} /><Kv k="breadth" v={d.market.breadth ?? "—"} />
                     <Kv k="VIX" v={typeof d.market.stress?.vix === "number" ? (d.market.stress.vix as number).toFixed(1) : "—"} />
@@ -347,12 +351,12 @@ export default function TickerDossierPage() {
                     <Kv k="ATM IV (front)" v={fmtPct(opt.atm_iv, 0)} /><Kv k="ATM IV ~30d" v={fmtPct(opt.atm_iv_30d, 0)} />
                     <Kv k="implied 1-day move" v={`±${fmtPct(opt.implied_move_1d_pct)}`} /><Kv k="model 1-day move" v={`±${fmtPct(opt.model_move_1d_pct)}`} />
                     <Kv k="put − call skew" v={typeof opt.skew_put_minus_call_pts === "number" ? `${opt.skew_put_minus_call_pts > 0 ? "+" : ""}${opt.skew_put_minus_call_pts.toFixed(1)} pts` : "—"} />
-                    <Kv k="front expiry" v={opt.front ? `${opt.front.exp_date} (${opt.front.days_out}d)` : "—"} />
+                    <Kv k="front expiry" v={opt.front ? `${dayWords(opt.front.exp_date)} (${opt.front.days_out}d)` : "—"} />
                   </div>
                   <p className="vt-ds-meta">{opt.skew_strikes}. An earnings date inside the front expiry inflates its IV.</p>
                 </>
               ) : <p className="vt-ds-note">{opt?.reason ?? "unavailable"}</p>}
-              <p className="vt-ds-note"><b>next earnings</b> {opt?.earnings?.status === "live" ? `${opt.earnings.date}${opt.earnings.hour ? ` (${opt.earnings.hour})` : ""} · ${opt.earnings.source}` : opt?.earnings?.reason ?? "unknown"}</p>
+              <p className="vt-ds-note"><b>next earnings</b> {opt?.earnings?.status === "live" ? `${dayWords(opt.earnings.date)}${opt.earnings.hour ? ` (${opt.earnings.hour})` : ""} · ${opt.earnings.source}` : opt?.earnings?.reason ?? "unknown"}</p>
               <Prov l={opt} now={now} />
             </Panel>
 

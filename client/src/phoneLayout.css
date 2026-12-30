@@ -189,7 +189,6 @@
   .vt-layer-panel .vt-layer-name { font-size: 14.5px; gap: 3px; }
   /* as much padding as negative margin: a name on two lines pushes its tag down instead of lying on it */
   .vt-layer-panel .vt-layer-namebtn { min-height: 44px; padding-block: 12.5px; margin-block: -12.5px; padding-right: 12px; }
-  .vt-layer-panel .vt-legend-note { padding: 2px 15px 6px; font-size: 11px; line-height: 1.45; }
   .vt-layer-panel .vt-layer-row { padding-block: 9px; }
 
   /* READING: nothing under 11 px, DESIGN.md's phone floor. The named classes the

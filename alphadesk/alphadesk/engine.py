@@ -9,9 +9,11 @@ without changing anything else.
 """
 from __future__ import annotations
 
+import re
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta
 from typing import Dict, List, Optional, Protocol
+from zoneinfo import ZoneInfo
 
 from . import analysis, options as options_mod, catalyst as catalyst_mod
 from .models import (
@@ -71,6 +73,30 @@ def _verdict(score: float) -> str:
         if score >= thresh:
             return label
     return "Strong Sell"
+
+
+# A last trade more than this many weekdays old is flagged. A holiday counts as one.
+STALE_AFTER_DAYS = 5
+_NEW_YORK = ZoneInfo("America/New_York")
+
+
+def trade_day(traded_at: Optional[str]) -> Optional[date]:
+    """The New York day of a trade from its own time ("2026-12-24T17:59:59.123456789Z").
+    None when the source gave no time that can be read."""
+    text = re.sub(r"\.\d+", "", str(traded_at or "")).replace("Z", "+00:00")
+    try:
+        at = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    return at.astimezone(_NEW_YORK).date() if at.tzinfo else None
+
+
+def is_stale(day: Optional[date], today: date) -> bool:
+    """Is the last trade older than about five trading days?"""
+    if day is None:
+        return False
+    weekdays = sum(1 for i in range(1, min((today - day).days, 60) + 1) if (day + timedelta(days=i)).weekday() < 5)
+    return weekdays > STALE_AFTER_DAYS
 
 
 def _filing_pillar_score(read: Optional[FilingRead]) -> Optional[float]:
@@ -168,15 +194,18 @@ def analyze(
         for f in filings
     ]
     catalyst_view = catalyst_mod.build_view(
-        catalyst_mod.detect_deal(news + _filing_sources), q.price, news)
+        catalyst_mod.detect_deal(news + _filing_sources, q.price, provider.company_names(ticker), ticker.upper()),
+        q.price, news)
     if catalyst_view.catalyst.kind == "pending_acquisition" and catalyst_view.assessment:
         thesis = catalyst_view.assessment + " (Fundamentals view below.) " + thesis
         risks.insert(0, "Outcome hinges on deal completion (regulatory/closing risk), "
                         "not fundamentals — size for the break scenario.")
 
+    traded = trade_day(q.traded_at)
     return ResearchReport(
         ticker=ticker.upper(),
-        as_of=datetime.now(timezone.utc).strftime("%Y-%m-%d"),
+        as_of=traded.isoformat() if traded else "",
+        price_stale=is_stale(traded, datetime.now(_NEW_YORK).date()),
         price=q.price,
         verdict=verdict,
         conviction=conviction,
@@ -200,6 +229,12 @@ def _clamp01_to_100(x: float) -> float:
     return max(0.0, min(100.0, x if x > 1 else x * 100))
 
 
+def _score_of(pillars: List[Pillar], name: str, missing: float = 50) -> float:
+    """A part's score, or `missing` where it has none. A score of 0 is a score."""
+    score = next((p.score for p in pillars if p.name == name), None)
+    return missing if score is None else score
+
+
 def _horizons(composite: float, pillars: List[Pillar], tax: TaxProfile) -> List[HorizonView]:
     """
     Translate the composite into a rough expected pre-tax return for two
@@ -208,8 +243,8 @@ def _horizons(composite: float, pillars: List[Pillar], tax: TaxProfile) -> List[
     scaled differently for a swing vs a core hold.
     """
     edge = (composite - 50) / 50.0   # -1 .. +1
-    val = next((p.score for p in pillars if p.name == "Valuation"), 50) or 50
-    sd = next((p.score for p in pillars if p.name == "Supply / Demand"), 50) or 50
+    val = _score_of(pillars, "Valuation")
+    sd = _score_of(pillars, "Supply / Demand")
 
     # Swing leans on supply/demand + momentum; core leans on value + quality.
     swing_ret = round(edge * 0.18 + (sd - 50) / 50 * 0.06, 4)        # ~ +/-24%
@@ -229,15 +264,14 @@ def _horizons(composite: float, pillars: List[Pillar], tax: TaxProfile) -> List[
 
 
 def _narrative(ticker, price, composite, pillars, fr: FilingRead, m):
-    pscore = {p.name: p.score for p in pillars}
-    bull = pscore.get("Fundamentals", 50) or 50
-    val = pscore.get("Valuation", 50) or 50
+    bull = _score_of(pillars, "Fundamentals")
+    val = _score_of(pillars, "Valuation")
     parts = []
     if bull >= 60:
         parts.append("quality fundamentals")
     if val >= 60:
         parts.append("an undemanding valuation")
-    if (pscore.get("Supply / Demand") or 0) >= 60:
+    if _score_of(pillars, "Supply / Demand") >= 60:
         parts.append("supportive supply/demand")
     if fr and fr.sentiment > 0.2:
         parts.append("constructive filing tone")
@@ -249,7 +283,7 @@ def _narrative(ticker, price, composite, pillars, fr: FilingRead, m):
     risks: List[str] = list(fr.red_flags) if fr else []
     if val < 40:
         risks.append("Valuation is stretched — multiple compression risk if growth slows.")
-    if (pscore.get("Fundamentals") or 100) < 40:
+    if bull < 40:
         risks.append("Weak fundamentals — profitability/leverage need watching.")
     if m.trend_label == "risk_off":
         risks.append("Risk-off market backdrop is a headwind regardless of the name.")

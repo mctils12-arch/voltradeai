@@ -34,6 +34,7 @@ export interface IssuedApiKey { id: number; rawKey: string; label: string; creat
 export interface ApiKeySummary {
   id: number;
   label: string;
+  /** "vt_live_...abcd" (the key's real last 4 characters), or "ID 1a2b3c4d" for a key made before those were kept */
   keyPreview: string;
   createdAt: number;
   lastUsedAt: number | null;
@@ -43,6 +44,7 @@ export interface ApiKeySummary {
 export interface UsageDay { date: string; count: number }
 export interface KeyUsageHistory {
   label: string;
+  /** "vt_live_...abcd" (the key's real last 4 characters), or "ID 1a2b3c4d" for a key made before those were kept */
   keyPreview: string;
   days: number;
   history: UsageDay[];
@@ -101,9 +103,19 @@ function ensureSchema(db: DatabaseType): void {
       label TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       last_used_at INTEGER,
-      revoked_at INTEGER
+      revoked_at INTEGER,
+      key_last4 TEXT
     )
   `).run();
+  // added 2026-12-28; a database made before that has the table without it
+  const columns = db.prepare("PRAGMA table_info(api_keys)").all() as Array<{ name: string }>;
+  if (!columns.some((c) => c.name === "key_last4")) db.prepare("ALTER TABLE api_keys ADD COLUMN key_last4 TEXT").run();
+}
+
+/** How a list names a key: by its real ending, so its owner can match it with the key they saved. A key
+ *  from before the ending was kept has only its ID, which is not part of the key. */
+export function keyPreview(row: { key_hash: string; key_last4: string | null }): string {
+  return row.key_last4 ? `vt_live_...${row.key_last4}` : `ID ${row.key_hash.slice(0, 8)}`;
 }
 
 export function createApiKeyStore(db: DatabaseType, baseDir?: string) {
@@ -121,20 +133,20 @@ export function createApiKeyStore(db: DatabaseType, baseDir?: string) {
     const createdAt = Date.now();
     const cleanLabel = String(label || "").trim().slice(0, 60) || "unlabeled";
     const info = db.prepare(
-      "INSERT INTO api_keys (user_id, key_hash, label, created_at) VALUES (?, ?, ?, ?)"
-    ).run(userId, keyHash, cleanLabel, createdAt);
+      "INSERT INTO api_keys (user_id, key_hash, label, created_at, key_last4) VALUES (?, ?, ?, ?, ?)"
+    ).run(userId, keyHash, cleanLabel, createdAt, rawKey.slice(-4));
     return { id: Number(info.lastInsertRowid), rawKey, label: cleanLabel, createdAt };
   }
 
   function listApiKeys(userId: number): ApiKeySummary[] {
     const rows = db.prepare(
-      "SELECT id, key_hash, label, created_at, last_used_at, revoked_at FROM api_keys WHERE user_id = ? ORDER BY created_at DESC"
-    ).all(userId) as Array<{ id: number; key_hash: string; label: string; created_at: number; last_used_at: number | null; revoked_at: number | null }>;
+      "SELECT id, key_hash, key_last4, label, created_at, last_used_at, revoked_at FROM api_keys WHERE user_id = ? ORDER BY created_at DESC"
+    ).all(userId) as Array<{ id: number; key_hash: string; key_last4: string | null; label: string; created_at: number; last_used_at: number | null; revoked_at: number | null }>;
     const base = baseDir || archiveBaseDir();
     return rows.map((r) => ({
       id: r.id,
       label: r.label,
-      keyPreview: `vt_live_${r.key_hash.slice(0, 8)}…`,
+      keyPreview: keyPreview(r),
       createdAt: r.created_at,
       lastUsedAt: r.last_used_at ?? null,
       revokedAt: r.revoked_at ?? null,
@@ -147,14 +159,14 @@ export function createApiKeyStore(db: DatabaseType, baseDir?: string) {
    *  a bare id is guessable and must not leak another account's usage). */
   function keyUsageHistory(userId: number, id: number, days: number): KeyUsageHistory | null {
     const row = db.prepare(
-      "SELECT key_hash, label FROM api_keys WHERE id = ? AND user_id = ?"
-    ).get(id, userId) as { key_hash: string; label: string } | undefined;
+      "SELECT key_hash, key_last4, label FROM api_keys WHERE id = ? AND user_id = ?"
+    ).get(id, userId) as { key_hash: string; key_last4: string | null; label: string } | undefined;
     if (!row) return null;
     const base = baseDir || archiveBaseDir();
     const history = usageHistoryForKid(row.key_hash.slice(0, 12), base, days);
     return {
       label: row.label,
-      keyPreview: `vt_live_${row.key_hash.slice(0, 8)}…`,
+      keyPreview: keyPreview(row),
       days: history.length,
       history,
       total: history.reduce((sum, d) => sum + d.count, 0),

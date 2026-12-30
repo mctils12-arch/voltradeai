@@ -1,11 +1,14 @@
 import { useState } from "react";
-import { Calculator, Plus, Trash2 } from "lucide-react";
+import { Plus, Trash2 } from "lucide-react";
 import { apiRequest } from "@/lib/queryClient";
 import { extractErrorMessage } from "@/lib/errorText";
 import { STATES, STATE_RATES_AS_OF, stateListWord, stateNote } from "@/lib/stateTax";
 import { countedTrades, incomeToFix, tradesToFix, uncertainTrades } from "@/lib/taxTrades";
+import { stripPictographs } from "@/lib/tradeWords";
+import { Button, Group, Notice, Row } from "@/components/house";
+import "@/house.calc.css";
 
-// ── Types ─────────────────────────────────────────────────────────────────
+// Types
 type Account =
   | "taxable" | "roth_ira" | "traditional_ira" | "roth_401k"
   | "traditional_401k" | "hsa";
@@ -65,7 +68,7 @@ const emptyTrade = (): TradeRow => ({
   symbol: "", account: "taxable", buy_date: "", sell_date: "", proceeds: "", cost_basis: "",
 });
 
-// ── Body ────────────────────────────────────────────────────────────────────
+// Body
 // 2026-10-29: the estimator (profile, trades, result) is its own component so
 // a cockpit panel can mount it without the page header; the page below is
 // header + body. The 1000px cap belongs to the page — the host sizes a body.
@@ -143,219 +146,160 @@ export function TaxesBody() {
     }
   }
 
-  const label: React.CSSProperties = { fontSize: 11, color: "#7e8ca0", marginBottom: 4, display: "block", letterSpacing: "0.02em" };
-  const input: React.CSSProperties = {
-    background: "rgba(255,255,255,0.03)", border: "1px solid rgba(255,255,255,0.1)",
-    borderRadius: 6, padding: "8px 10px", color: "#eef3fb", fontSize: 13, width: "100%",
-    fontFamily: "Geist, sans-serif",
-  };
-
   return (
-    <form noValidate onSubmit={e => { e.preventDefault(); if (!busy) void calculate(); }} style={{ display: "flex", flexDirection: "column", gap: 22 }}>
-      {/* Profile */}
-      <section style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
-        <div style={{ fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 14 }}>Your profile</div>
-        <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 14 }}>
-          <div>
-            <label style={label}>Filing status</label>
-            <select style={input} value={status} onChange={e => setStatus(e.target.value)}>
+    <form className="vt-h-work" noValidate onSubmit={e => { e.preventDefault(); if (!busy) void calculate(); }}>
+      <Group title="Your profile">
+        <div className="vt-h-form vt-h-calc">
+          <label className="vt-h-field vt-h-span">Filing status
+            <select className="vt-h-input" value={status} onChange={e => setStatus(e.target.value)}>
               {FILING.map(f => <option key={f.id} value={f.id}>{f.label}</option>)}
             </select>
-          </div>
-          <div style={{ position: "relative" }}>
-            <label style={label}>State</label>
-            <input
-              style={input}
-              placeholder="Type a state…"
-              value={stateQuery}
-              onChange={e => {
-                const v = e.target.value;
-                setStateQuery(v);
-                setShowStates(true);
-                // Exact code/name match auto-fills the rate as you type.
-                const hit = STATES.find(s => s.code.toLowerCase() === v.trim().toLowerCase()
-                  || s.name.toLowerCase() === v.trim().toLowerCase());
-                if (hit) { setState(hit.code); setStateRate(String(hit.rate)); }
-                else if (state) { setState(""); setStateRate("0"); } // the rate belonged to the state just cleared
-              }}
-              onFocus={() => setShowStates(true)}
-              onBlur={() => setTimeout(() => setShowStates(false), 150)}
-            />
+          </label>
+          {/* the list sits outside the label: a press inside a label would focus the field and open the list again */}
+          <div className="vt-h-combo">
+            <label className="vt-h-field">State
+              <input
+                className="vt-h-input"
+                placeholder="Type a state…"
+                value={stateQuery}
+                onChange={e => {
+                  const v = e.target.value;
+                  setStateQuery(v);
+                  setShowStates(true);
+                  // Exact code/name match auto-fills the rate as you type.
+                  const hit = STATES.find(s => s.code.toLowerCase() === v.trim().toLowerCase()
+                    || s.name.toLowerCase() === v.trim().toLowerCase());
+                  if (hit) { setState(hit.code); setStateRate(String(hit.rate)); }
+                  else if (state) { setState(""); setStateRate("0"); } // half a name is no state, and the rate belonged to the one just cleared
+                }}
+                onFocus={() => setShowStates(true)}
+                onBlur={() => setTimeout(() => setShowStates(false), 150)}
+              />
+            </label>
             {showStates && stateMatches.length > 0 && (
-              <div style={{ position: "absolute", top: "100%", left: 0, right: 0, zIndex: 30, marginTop: 4, background: "#0b1320", border: "1px solid rgba(255,255,255,0.14)", borderRadius: 8, maxHeight: 240, overflowY: "auto", boxShadow: "0 8px 24px rgba(0,0,0,0.5)" }}>
+              <div className="vt-h-combo-list">
                 {stateMatches.map(s => (
-                  <div
-                    key={s.code}
-                    onMouseDown={() => pickState(s)}
-                    style={{ display: "flex", justifyContent: "space-between", padding: "8px 11px", fontSize: 12.5, color: "#cdd8e8", cursor: "pointer", borderBottom: "1px solid rgba(255,255,255,0.04)" }}
-                    onMouseEnter={e => (e.currentTarget.style.background = "rgba(77,159,255,0.12)")}
-                    onMouseLeave={e => (e.currentTarget.style.background = "transparent")}
-                  >
+                  <div key={s.code} onMouseDown={() => pickState(s)}>
                     <span>{s.name} ({s.code})</span>
-                    <span style={{ color: s.rate === 0 ? "#30d158" : "#7e8ca0", fontFamily: "Geist Mono, monospace" }}>
-                      {stateListWord(s)}
-                    </span>
+                    <span>{stateListWord(s)}</span>
                   </div>
                 ))}
               </div>
             )}
           </div>
-          <div>
-            <label style={label}>State rate (%)</label>
-            <input style={input} type="number" value={stateRate} onChange={e => setStateRate(e.target.value)} />
-          </div>
-          <div>
-            <label style={label}>W-2 income ($)</label>
-            <input style={input} type="number" placeholder="0" value={w2} onChange={e => setW2(e.target.value)} />
-          </div>
-          <div>
-            <label style={label}>1099 / self-employed ($)</label>
-            <input style={input} type="number" placeholder="0" value={inc1099} onChange={e => setInc1099(e.target.value)} />
-          </div>
-          <div>
-            <label style={label}>Other income ($)</label>
-            <input style={input} type="number" placeholder="0" value={other} onChange={e => setOther(e.target.value)} />
-          </div>
+          <label className="vt-h-field">State rate (%)
+            <input className="vt-h-input" type="number" value={stateRate} onChange={e => setStateRate(e.target.value)} />
+          </label>
+          <label className="vt-h-field">W-2 income ($)
+            <input className="vt-h-input" type="number" placeholder="0" value={w2} onChange={e => setW2(e.target.value)} />
+          </label>
+          <label className="vt-h-field">1099, self-employed ($)
+            <input className="vt-h-input" type="number" placeholder="0" value={inc1099} onChange={e => setInc1099(e.target.value)} />
+          </label>
+          <label className="vt-h-field">Other income ($)
+            <input className="vt-h-input" type="number" placeholder="0" value={other} onChange={e => setOther(e.target.value)} />
+          </label>
         </div>
-        <p style={{ color: "#7e8ca0", fontSize: 11, lineHeight: 1.5, margin: "12px 0 0" }}>
-          Your income decides the rate on your gains, so fill it in. Picking a state fills in its top rate as of {STATE_RATES_AS_OF}.
-          Most people pay less than the top rate, so change it if you know yours.
-          {stateNote(state) && <> {stateNote(state)}</>}
-        </p>
-      </section>
+        <p className="vt-h-note vt-h-after">Your income decides the rate on your gains, so fill it in. Picking a state fills in its top rate as of {STATE_RATES_AS_OF}. Most people pay less than the top rate, so change it if you know yours.</p>
+        {stateNote(state) && <Notice>{stateNote(state)}</Notice>}
+      </Group>
 
-      {/* Trades */}
-      <section style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
-        <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
-          <div style={{ fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Realized trades</div>
-          <button type="button" onClick={addTrade} style={{ display: "flex", alignItems: "center", gap: 5, background: "rgba(77,159,255,0.12)", color: "#4d9fff", border: "1px solid rgba(77,159,255,0.3)", borderRadius: 6, padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
-            <Plus size={13} /> Add trade
-          </button>
-        </div>
-        <div style={{ overflowX: "auto" }}>
-          <table className="vt-tax-trades" style={{ width: "100%", borderCollapse: "collapse", fontSize: 12.5, minWidth: 720 }}>
-            <thead>
-              <tr style={{ color: "#7e8ca0", textAlign: "left" }}>
-                <th style={{ padding: "4px 6px", fontWeight: 500 }}>Symbol</th>
-                <th style={{ padding: "4px 6px", fontWeight: 500 }}>Account</th>
-                <th style={{ padding: "4px 6px", fontWeight: 500 }}>Buy date</th>
-                <th style={{ padding: "4px 6px", fontWeight: 500 }}>Sell date</th>
-                <th style={{ padding: "4px 6px", fontWeight: 500 }}>Proceeds</th>
-                <th style={{ padding: "4px 6px", fontWeight: 500 }}>Cost basis</th>
-                <th></th>
-              </tr>
-            </thead>
-            <tbody>
-              {trades.map((t, i) => {
-                const cell: React.CSSProperties = { ...input, padding: "6px 8px", fontSize: 12.5 };
-                return (
-                  <tr key={i}>
-                    <td data-label="Symbol" style={{ padding: "3px 4px" }}><input style={{ ...cell, width: 80, textTransform: "uppercase" }} value={t.symbol} onChange={e => setTrade(i, { symbol: e.target.value.toUpperCase() })} /></td>
-                    <td data-label="Account" style={{ padding: "3px 4px" }}>
-                      <select style={{ ...cell, width: 150 }} value={t.account} onChange={e => setTrade(i, { account: e.target.value as Account })}>
-                        {ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
-                      </select>
-                    </td>
-                    <td data-label="Buy date" style={{ padding: "3px 4px" }}><input style={{ ...cell, width: 130 }} type="date" value={t.buy_date} onChange={e => setTrade(i, { buy_date: e.target.value })} /></td>
-                    <td data-label="Sell date" style={{ padding: "3px 4px" }}><input style={{ ...cell, width: 130 }} type="date" value={t.sell_date} onChange={e => setTrade(i, { sell_date: e.target.value })} /></td>
-                    <td data-label="Proceeds" style={{ padding: "3px 4px" }}><input style={{ ...cell, width: 100 }} type="number" placeholder="0" value={t.proceeds} onChange={e => setTrade(i, { proceeds: e.target.value })} /></td>
-                    <td data-label="Cost basis" style={{ padding: "3px 4px" }}><input style={{ ...cell, width: 100 }} type="number" placeholder="0" value={t.cost_basis} onChange={e => setTrade(i, { cost_basis: e.target.value })} /></td>
-                    <td className="vt-tax-remove" style={{ padding: "3px 4px" }}>
-                      {trades.length > 1 && (
-                        <button type="button" onClick={() => removeTrade(i)} aria-label={`Remove trade ${i + 1}`} style={{ background: "none", border: "none", color: "#ff6b5a", cursor: "pointer", padding: 4 }}><Trash2 size={14} /></button>
-                      )}
-                    </td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
-        <p style={{ color: "#5d6b80", fontSize: 11, marginTop: 10 }}>
+      <Group title="Realized trades">
+        <table className="vt-h-table vt-h-trades">
+          <thead>
+            <tr><th>Symbol</th><th>Account</th><th>Buy date</th><th>Sell date</th><th>Proceeds</th><th>Cost basis</th><th></th></tr>
+          </thead>
+          <tbody>
+            {trades.map((t, i) => {
+              const name = (field: string) => `${field}, trade ${i + 1}`;
+              return (
+                <tr key={i}>
+                  <td data-label="Symbol"><input className="vt-h-input" aria-label={name("Symbol")} value={t.symbol} onChange={e => setTrade(i, { symbol: e.target.value.toUpperCase() })} /></td>
+                  <td data-label="Account">
+                    <select className="vt-h-input" aria-label={name("Account")} value={t.account} onChange={e => setTrade(i, { account: e.target.value as Account })}>
+                      {ACCOUNTS.map(a => <option key={a.id} value={a.id}>{a.label}</option>)}
+                    </select>
+                  </td>
+                  <td data-label="Buy date"><input className="vt-h-input" type="date" aria-label={name("Buy date")} value={t.buy_date} onChange={e => setTrade(i, { buy_date: e.target.value })} /></td>
+                  <td data-label="Sell date"><input className="vt-h-input" type="date" aria-label={name("Sell date")} value={t.sell_date} onChange={e => setTrade(i, { sell_date: e.target.value })} /></td>
+                  <td data-label="Proceeds"><input className="vt-h-input" type="number" placeholder="0" aria-label={name("Proceeds")} value={t.proceeds} onChange={e => setTrade(i, { proceeds: e.target.value })} /></td>
+                  <td data-label="Cost basis"><input className="vt-h-input" type="number" placeholder="0" aria-label={name("Cost basis")} value={t.cost_basis} onChange={e => setTrade(i, { cost_basis: e.target.value })} /></td>
+                  <td className="vt-h-remove">
+                    {trades.length > 1 && (
+                      <Button kind="bare" onClick={() => removeTrade(i)} aria-label={`Remove trade ${i + 1}`}>
+                        <Trash2 size={14} strokeWidth={1.75} aria-hidden="true" /><span className="vt-h-remove-word">Remove</span>
+                      </Button>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+        </table>
+        <p className="vt-h-note vt-h-after">
           Only sales in 2026 count. Held more than a year is long-term, at a lower rate. Gains in a Roth, IRA or HSA are not taxed now.
           If you sold at a loss and bought the same stock within 30 days before or after, add that purchase too. For shares you still hold,
           enter the symbol, account and buy date, and leave the rest empty.
         </p>
-      </section>
+        <div className="vt-h-bar vt-h-act">
+          <Button kind="primary" type="submit" disabled={busy}>{busy ? "Calculating…" : "Estimate my taxes"}</Button>
+          <Button onClick={addTrade}><Plus size={14} strokeWidth={1.75} aria-hidden="true" />Add trade</Button>
+        </div>
+        {error && <Notice tone="bad" title="No estimate was made">{error}</Notice>}
+      </Group>
 
-      <button type="submit" disabled={busy} style={{ alignSelf: "flex-start", display: "flex", alignItems: "center", gap: 7, background: "#4d9fff", color: "#050a13", border: "none", borderRadius: 8, padding: "11px 22px", fontSize: 14, fontWeight: 700, cursor: busy ? "default" : "pointer", opacity: busy ? 0.6 : 1 }}>
-        <Calculator size={16} /> {busy ? "Calculating…" : "Estimate my taxes"}
-      </button>
-
-      {error && <div role="alert" style={{ color: "#ff6b5a", fontSize: 13 }}>{error}</div>}
-
-      {/* Result */}
       {result && (
-        <section style={{ display: "flex", flexDirection: "column", gap: 16 }}>
-          {resultFor !== inputs && <div role="status" style={{ color: "#f5c97a", fontSize: 13 }}>You changed something since this estimate. Press Estimate my taxes again.</div>}
-          <div style={{ display: "flex", flexWrap: "wrap", gap: 16 }}>
-            <Stat label="Estimated tax on gains" value={usd(result.total_tax)} accent="#ff6b5a" big />
-            <Stat label="After-tax gain" value={usd(result.after_tax_gain)} accent="#30d158" big />
-            <Stat label="Effective rate on gains" value={pct(result.effective_rate_on_gains)} accent="#f5a623" big />
-          </div>
-
-          <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
-            <div style={{ fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 14 }}>Breakdown</div>
-            <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "10px 28px", fontSize: 13 }}>
-              <Line label={`Short-term gain (top bracket reached: ${pct(result.marginal_rate)})`} value={usd(result.short_term_gain)} />
-              <Line label="Federal tax on short-term" value={usd(result.federal_st_tax)} sub />
-              <Line label="Long-term gain (0/15/20%)" value={usd(result.long_term_gain)} />
-              <Line label="Federal tax on long-term" value={usd(result.federal_lt_tax)} sub />
-              <Line label="NIIT (3.8% surtax)" value={usd(result.niit)} />
-              <Line label={"State tax"} value={usd(result.state_tax)} />
-              {result.sheltered_gain !== 0 && <Line label="Sheltered in Roth/IRA/HSA (untaxed)" value={usd(result.sheltered_gain)} good />}
-              {result.se_tax !== 0 && <Line label="Self-employment tax (1099, est.)" value={usd(result.se_tax)} />}
-              {result.wash_sale_disallowed !== 0 && <Line label="Wash-sale losses not counted when sold" value={usd(result.wash_sale_disallowed)} />}
+        <>
+          <Group title="Estimated tax on gains">
+            <div className="vt-h-verdict">{usd(result.total_tax)}</div>
+            <div className="vt-h-ledger vt-h-after">
+              <Row label="After-tax gain" value={usd(result.after_tax_gain)} tone={result.after_tax_gain > 0 ? "good" : result.after_tax_gain < 0 ? "bad" : undefined} />
+              <Row label="Effective rate on gains" value={pct(result.effective_rate_on_gains)} />
             </div>
-          </div>
+            {resultFor !== inputs && <Notice tone="warn">You changed something since this estimate. Press Estimate my taxes again.</Notice>}
+            {uncertain && <Notice tone="warn">{uncertain}</Notice>}
+            {result.flags.length > 0 && (
+              <Notice tone="warn" title={result.flags.length > 1 ? "Warnings" : "Warning"}>
+                {result.flags.map((f, i) => <div key={i}>{stripPictographs(f)}</div>)}
+              </Notice>
+            )}
+          </Group>
 
-          {uncertain && <div style={{ color: "#f5c97a", fontSize: 12.5 }}>{uncertain}</div>}
-          {(result.flags.length > 0) && (
-            <div style={{ background: "rgba(245,166,35,0.07)", border: "1px solid rgba(245,166,35,0.35)", borderRadius: 8, padding: "12px 16px" }}>
-              {result.flags.map((f, i) => <div key={i} style={{ color: "#f5c97a", fontSize: 12.5, lineHeight: 1.5 }}>{f}</div>)}
+          <Group title="Breakdown">
+            <div className="vt-h-ledger">
+              <Row label={`Short-term gain (top bracket reached: ${pct(result.marginal_rate)})`} value={usd(result.short_term_gain)} />
+              <Row label="Federal tax on short-term" value={usd(result.federal_st_tax)} />
+              <Row label="Long-term gain (0, 15 or 20%)" value={usd(result.long_term_gain)} />
+              <Row label="Federal tax on long-term" value={usd(result.federal_lt_tax)} />
+              <Row label="NIIT (3.8% surtax)" value={usd(result.niit)} />
+              <Row label="State tax" value={usd(result.state_tax)} />
+              {result.sheltered_gain !== 0 && <Row label="Sheltered in Roth, IRA or HSA (untaxed)" value={usd(result.sheltered_gain)} tone={result.sheltered_gain > 0 ? "good" : undefined} />}
+              {result.se_tax !== 0 && <Row label="Self-employment tax (1099, estimated)" value={usd(result.se_tax)} />}
+              {result.wash_sale_disallowed !== 0 && <Row label="Wash-sale losses not counted when sold" value={usd(result.wash_sale_disallowed)} />}
             </div>
-          )}
-          <div style={{ color: "#5d6b80", fontSize: 11, lineHeight: 1.5 }}>
-            {result.notes.map((n, i) => <div key={i}>{n}</div>)}
+          </Group>
+
+          <div className="vt-h-legal">
+            {result.notes.map((n, i) => <div key={i}>{stripPictographs(n)}</div>)}
           </div>
-        </section>
+        </>
       )}
     </form>
   );
 }
 
-// ── Page ────────────────────────────────────────────────────────────────────
+// Page
 export default function TaxesPage() {
   return (
-    <div style={{ display: "flex", flexDirection: "column", gap: 22, maxWidth: 1000 }}>
+    <div style={{ display: "flex", flexDirection: "column", gap: 16, maxWidth: 1000 }}>
       <div>
-        <div style={{ display: "flex", alignItems: "center", gap: 8, color: "#eef3fb", fontSize: 18, fontWeight: 700 }}>
-          <Calculator size={18} /> Tax Estimator
-        </div>
-        <p style={{ color: "#7e8ca0", fontSize: 12.5, margin: "6px 0 0", maxWidth: 720, lineHeight: 1.5 }}>
-          Estimate the tax on the trades you closed in 2026: short-term and long-term gains, the 3.8% surtax, state tax and wash sales.
-          It uses the 2026 federal brackets. This is an estimate for planning, not tax advice.
+        <h2 className="vt-h-title" style={{ fontSize: 18 }}>Tax estimator</h2>
+        <p className="vt-h-body">
+          Estimate the tax on your realized trades: short-term and long-term gains, NIIT, state tax, wash sales, and which
+          gains are sheltered in a Roth, IRA or HSA. It uses 2026 federal brackets. This is an estimate for planning, not tax advice.
         </p>
       </div>
       <TaxesBody />
-    </div>
-  );
-}
-
-function Stat({ label, value, accent, big }: { label: string; value: string; accent: string; big?: boolean }) {
-  return (
-    <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.08)", borderRadius: 10, padding: "14px 20px", minWidth: 180 }}>
-      <div style={{ color: "#7e8ca0", fontSize: 11, marginBottom: 6 }}>{label}</div>
-      <div style={{ color: accent, fontSize: big ? 24 : 16, fontWeight: 700, fontFamily: "Geist Mono, monospace" }}>{value}</div>
-    </div>
-  );
-}
-
-function Line({ label, value, sub, good }: { label: string; value: string; sub?: boolean; good?: boolean }) {
-  return (
-    <div style={{ display: "flex", justifyContent: "space-between", gap: 12, paddingLeft: sub ? 14 : 0 }}>
-      <span style={{ color: sub ? "#7e8ca0" : "#cdd8e8" }}>{label}</span>
-      <span style={{ color: good ? "#30d158" : "#eef3fb", fontFamily: "Geist Mono, monospace" }}>{value}</span>
     </div>
   );
 }

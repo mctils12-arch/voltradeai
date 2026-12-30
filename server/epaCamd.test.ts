@@ -11,7 +11,7 @@ import {
   epaCamdKey, epaCamdUsingDemoKey,
   archiveQuarterRows, quarterSealed, gzipSealedQuarters, pickQuarterToFetch,
   fetchFacilityAttrs, fetchQuarterDaily,
-  readArchivedQuarter, refreshEpaCamd, latestEpaCamd,
+  readArchivedQuarter, refreshEpaCamd, latestEpaCamd, quarterCoverage, replacesShownQuarter,
 } from "./epaCamd";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -255,6 +255,49 @@ test("refreshEpaCamd: restart at steady state (nothing to fetch) restores cache 
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test("a revised unit-day is counted once when a quarter is read back, with its newest value", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "vtepacamd-"));
+  const rows = parseDailyEmissions(DAILY, "2026-07-19", parseFacilityAttrs(FACILITY_ATTRS));
+  archiveQuarterRows(rows, 2026, 2, dir);
+  archiveQuarterRows(rows.map((r) => r.date === "2026-06-01" && r.facilityId === 298 ? { ...r, grossLoad: 1100 } : r), 2026, 2, dir);
+  const back = readArchivedQuarter(2026, 2, dir);
+  assert.equal(back.length, 3);
+  const limestone = aggregateByFacility(back).find((f) => f.facilityId === 298)!;
+  assert.equal(limestone.sumGrossLoad, 1100, "not 2,196");
+  assert.equal(limestone.sumOpTime, 24, "not 48");
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test("a plant that reported no gross load has no figure, and is listed last", () => {
+  const rows = parseDailyEmissions([
+    { facilityId: 1, unitId: "S1", date: "2026-06-01", sumOpTime: 24, grossLoad: null },
+    { facilityId: 2, unitId: "G1", date: "2026-06-01", sumOpTime: 0, grossLoad: 0 },
+  ], "2026-07-18", new Map());
+  const agg = aggregateByFacility(rows);
+  assert.deepEqual(agg.map((f) => [f.facilityId, f.sumGrossLoad, f.sumOpTime]), [[2, 0, 0], [1, null, 24]]);
+});
+
+test("a new quarter takes the page only when it is nearly all there, or when its filing time is over", () => {
+  const make = (year: number, quarter: number, days: number, units: number) => {
+    const begin = Date.parse(quarterBounds(year, quarter).begin);
+    const json = [];
+    for (let d = 0; d < days; d++) for (let u = 0; u < units; u++) {
+      json.push({ facilityId: u, unitId: "1", date: new Date(begin + d * 86_400_000).toISOString().slice(0, 10), grossLoad: 1, sumOpTime: 1 });
+    }
+    return { year, quarter, rows: parseDailyEmissions(json, "2026-10-05", new Map()) };
+  };
+  const shown = make(2026, 2, 91, 10);
+  const soon = Date.parse("2026-10-05T00:00:00Z");
+  assert.deepEqual(quarterCoverage(make(2026, 3, 46, 1).rows, 2026, 3), { from: "2026-07-01", to: "2026-08-15", days: 46, quarterDays: 92 });
+  assert.equal(replacesShownQuarter(make(2026, 3, 46, 10), shown, soon), false, "half of its days");
+  assert.equal(replacesShownQuarter(make(2026, 3, 92, 3), shown, soon), false, "a third of the units");
+  assert.equal(replacesShownQuarter(make(2026, 3, 92, 10), shown, soon), true);
+  assert.equal(replacesShownQuarter(make(2026, 3, 92, 3), shown, Date.parse("2026-11-20T00:00:00Z")), true, "filing time over");
+  assert.equal(replacesShownQuarter(make(2026, 3, 46, 3), null, soon), true, "nothing else to show");
+  assert.equal(replacesShownQuarter({ year: 2026, quarter: 3, rows: [] }, shown, soon), false, "an empty answer clears nothing");
+  assert.equal(replacesShownQuarter(make(2026, 1, 90, 10), shown, soon), false, "never an older quarter");
+});
+
 test("routes.ts boots the EPA CAMD poll and registers /api/data/plant-operations; manifest present", () => {
   const routes = fs.readFileSync(path.join(here, "routes.ts"), "utf8");
   assert.ok(routes.includes("bootEpaCamdPoll()"), "poll must boot eagerly");
@@ -264,4 +307,12 @@ test("routes.ts boots the EPA CAMD poll and registers /api/data/plant-operations
   assert.deepEqual(manifest.geo_fields, ["lat", "lon"]);
   assert.ok(String(manifest.confidence_model).includes("gate-2"), "downstream trading signal stays gated");
   assert.ok(String(manifest.license).toLowerCase().includes("public domain"));
+});
+
+test("a plant's fuel is the one that made most of its output, not its first unit's", () => {
+  const unit = (unitId: string, fuel: string, grossLoad: number | null) => ({ facilityId: 1, facilityName: "P", stateCode: "TX", unitId, date: "2026-07-01", sumOpTime: 24, grossLoad, primaryFuelInfo: fuel, lat: 0, lon: 0, ownerOperator: null });
+  const [p] = aggregateByFacility([unit("G", "Pipeline Natural Gas", 24), unit("C", "Coal", 76)] as never);
+  assert.deepEqual([p.primaryFuelInfo, p.primaryFuelShare], ["Coal", 0.76]);
+  const [none] = aggregateByFacility([unit("G", "Pipeline Natural Gas", null)] as never);
+  assert.deepEqual([none.primaryFuelInfo, none.primaryFuelShare], ["Pipeline Natural Gas", undefined]);
 });

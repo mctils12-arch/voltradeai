@@ -14,13 +14,14 @@ import { fmtAge, fmtPct, fmtMoney, fmtCompact, fmtCountdown, fmtClockET, fmtOcc,
 import type { StageRow, Issue, DayReview } from "./derive";
 import type { DerivedState, AuditRow } from "./pageState";
 import type { Insight, BotPosition, OpenOrder, LastScan, MarketStatus, BotAccount, BotStatus, Performance, Calendar, Benchmark, Sleeves } from "./useBotData";
+import { Check, CornerDownLeft, X } from "lucide-react";
 import { num } from "./useBotData";
 import { optionExitPlan, optionManagement } from "../../../shared/positionLevels";
 import { KILL_CONFIRM, STOP_CONFIRM } from "../../../shared/haltWords";
 import { optionWhatLine, optionExitSegments, stockExitSegments, type PlanSegment } from "./exitPlan";
 import { ShadowChip } from "./shadow";
 import { todayView } from "./today";
-import { gateRows, factorBars, verdictWord, chainLine, lookupErrors, ledgerLine, type LookupResult, type LedgerReport } from "./lookup";
+import { gateRows, factorBars, verdictWord, chainLine, lookupErrors, ledgerLine, parseLookupInput, LOOKUP_HINT, type LookupResult, type LedgerReport } from "./lookup";
 import type { PanelId } from "./zoneModel";
 // the chrome's icon set and the chrome shape are the shared engine's
 // (client/src/cockpit, 2026-10-29); re-exported here so every call site stands
@@ -260,11 +261,18 @@ export function KpiStrip({ perf, account, status, market, calendar, bench, now, 
 }
 
 // ── look-up (2026-10-22, human-asked): the box in the Watch header and the card ────
-export function LookupBox({ value, onChange, onSubmit, busy, inputRef }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; inputRef?: React.Ref<HTMLInputElement> }) {
+/** `reads` says whether the page understands what was typed: the bot's own reader, unless the page brings another. */
+export function LookupBox({ value, onChange, onSubmit, busy, inputRef, reads = parseLookupInput, hint = LOOKUP_HINT }: { value: string; onChange: (v: string) => void; onSubmit: () => void; busy: boolean; inputRef?: React.Ref<HTMLInputElement>; reads?: (v: string) => unknown; hint?: string }) {
   return (
-    <form className="vt-lookup-box" onSubmit={(e) => { e.preventDefault(); onSubmit(); }}>
-      <input ref={inputRef} value={value} onChange={(e) => onChange(e.target.value)} placeholder="look up a symbol…" aria-label="Look up a stock or option" spellCheck={false} autoComplete="off" maxLength={21} />
-      <button type="submit" disabled={busy || !value.trim()} aria-label="Look it up">{busy ? "…" : "↵"}</button>
+    <form className="vt-lookup-box" onSubmit={(e) => {
+      e.preventDefault();
+      const box = e.currentTarget.elements[0] as HTMLInputElement;
+      if (reads(value)) { onSubmit(); return; }
+      box.setCustomValidity(hint);
+      box.reportValidity();
+    }}>
+      <input ref={inputRef} value={value} onChange={(e) => { e.target.setCustomValidity(""); onChange(e.target.value); }} placeholder="look up a symbol…" aria-label="Look up a stock or option" spellCheck={false} autoComplete="off" maxLength={21} />
+      <button type="submit" disabled={!value.trim()} aria-label="Look it up">{busy ? "…" : <CornerDownLeft size={14} strokeWidth={1.75} aria-hidden="true" />}</button>
       <Help k="lookup" />
     </form>
   );
@@ -292,7 +300,7 @@ export function LookupCard({ r, busy, history, onPick, onClear, ledger }: { r: L
       </div>
       {gates.length ? (
         <div className="vt-lookup-gates">
-          {gates.map((g) => <span key={g.gate} data-status={g.status}>{g.status === "pass" ? "✓" : g.status === "fail" ? "✗" : "·"} {g.label}<i>{g.status === "fail" || g.status === "unknown" ? g.why : ""}</i></span>)}
+          {gates.map((g) => <span key={g.gate} data-status={g.status}>{g.status === "pass" ? <Check size={12} strokeWidth={2} aria-hidden="true" /> : g.status === "fail" ? <X size={12} strokeWidth={2} aria-hidden="true" /> : "·"} {g.label}<i>{g.status === "fail" || g.status === "unknown" ? g.why : ""}</i></span>)}
           <Help k="lookupGates" />
         </div>
       ) : null}

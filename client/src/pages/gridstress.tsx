@@ -1,15 +1,12 @@
-// GridStressView — TX/ERCOT grid-stress reading (#/data/grid-stress).
-// GRID VISION A1 gate-2 FAIL path (research/grid_vision_products.md +
-// experiments.md 2026-07-07 v1.0.190): the v0 stress index was gate-2
-// tested against two pre-stated outcome definitions and voided on both.
-// Per the design's own locked FAIL path this ships as a DESCRIPTIVE
-// dashboard surface, not a signal — still a product, honestly framed
-// (Amendment 5c). Every number on this page is explicitly non-predictive;
-// the page leads with that, not buries it in a footnote.
-// DESIGN.md-governed: reuses the .vt-filings-* shell + streams-card idiom,
-// theme tokens only, designed loading/warming/error/insufficient states.
-import { useEffect, useState } from "react";
+// Grid stress, Texas (#/data/grid-stress): how high demand and the weather were
+// against the same month (server/gridStress.ts). A description and not a signal:
+// the index failed both of its tests, and the page says so first. Forecast
+// strain is withheld by the server's rule; its words are in lib/gridWords.ts.
+import { CopyLink } from "@/components/CopyLink";
 import { ArrowLeft, Zap, AlertTriangle, RefreshCw } from "lucide-react";
+import { FeedBody, useFeed } from "@/lib/feed";
+import { STRAIN_WITHHELD_WORDS, noWeatherLine, refreshFailedLine } from "@/lib/gridWords";
+import { dayWords } from "@/lib/dayWords";
 
 interface GridStressReading {
   date: string;
@@ -36,7 +33,6 @@ interface GridStressPayload {
   warming_up?: boolean;
   predictive: false;
   validation_status?: string;
-  note?: string;
   time?: number;
   history_depth_days?: number;
   reading: GridStressReading | null;
@@ -59,7 +55,7 @@ function ordinal(n: number): string {
   }
 }
 function fmtPercentile(v: number | null): string {
-  return v == null ? "n/a — not enough history yet" : `${ordinal(v)} percentile`;
+  return v == null ? "not enough history yet" : `${ordinal(v)} percentile`;
 }
 function barColor(v: number | null): string {
   if (v == null) return "var(--text-tertiary)";
@@ -68,64 +64,53 @@ function barColor(v: number | null): string {
   return "var(--accent-blue, #4d9fff)";
 }
 
-/** A withheld ingredient says so, and why — never a blank or a dash */
+/** A withheld figure says so, and why. Never a blank or a dash. */
 export function WithheldTile({ label, reason }: { label: string; reason: string }) {
   return (
     <div className="vt-gridstress-tile vt-gridstress-tile-withheld" data-vt-gridstress-withheld>
       <div className="vt-gridstress-tile-label">{label}</div>
       <div className="vt-gridstress-tile-value">Withheld</div>
       <div className="vt-gridstress-bar vt-gridstress-bar-withheld" role="img" aria-label={`${label}: withheld`} />
-      <div className="vt-gridstress-tile-sub">{reason.replace(/^withheld: /, "")}</div>
+      <div className="vt-gridstress-tile-sub">{reason}</div>
     </div>
   );
 }
 
-/** What the composite was built from, or what it is missing */
+/** What the combined figure was built from, or what it is missing */
 export function compositeWords(r: Pick<GridStressReading, "composite_percentile" | "composite_ingredients" | "composite_note">): string {
-  const ing = (r.composite_ingredients ?? []).join(" + ");
-  if (r.composite_percentile != null) return `equal-weighted mean of ${ing || "the available ingredients"}; forecast strain not used`;
-  return r.composite_note ? `not computed: ${r.composite_note}` : "not computed";
+  if (r.composite_percentile != null) {
+    return `The average of ${(r.composite_ingredients ?? []).join(" and ") || "the available figures"}, each counting the same. Forecast strain is not used.`;
+  }
+  const have = /available: ([^()]+)/.exec(r.composite_note ?? "")?.[1].trim();
+  return have ? `Not worked out. It needs two figures, and this day has ${have === "none" ? "none" : `only ${have}`}.` : "Not worked out for this day.";
 }
 
-function Tile({ label, value, percentile, sampleDays, sub }: {
-  label: string; value: string; percentile: number | null; sampleDays: number; sub?: string;
+/** `missing` says why there is no figure, in place of the comparison. */
+function Tile({ label, value, percentile, sampleDays, sub, missing }: {
+  label: string; value: string; percentile: number | null; sampleDays: number; sub?: string; missing?: string;
 }) {
   return (
     <div className="vt-gridstress-tile">
       <div className="vt-gridstress-tile-label">{label}</div>
       <div className="vt-gridstress-tile-value">{value}</div>
-      <div className="vt-gridstress-bar" role="img" aria-label={`${label}: ${fmtPercentile(percentile)}`}>
+      <div className="vt-gridstress-bar" role="img" aria-label={`${label}: ${missing ? "no figure" : fmtPercentile(percentile)}`}>
         <div className="vt-gridstress-bar-fill"
              style={{ width: `${percentile ?? 0}%`, background: barColor(percentile) }} />
       </div>
       <div className="vt-gridstress-tile-sub">
-        {fmtPercentile(percentile)}
-        {sub ? ` · ${sub}` : ""}
-        {" · "}{sampleDays} peer day{sampleDays === 1 ? "" : "s"} on file
+        {missing ?? <>
+          {fmtPercentile(percentile)}
+          {sub ? ` · ${sub}` : ""}
+          {" · "}compared with {sampleDays} day{sampleDays === 1 ? "" : "s"}
+        </>}
       </div>
     </div>
   );
 }
 
 export default function GridStressView({ onBack }: { onBack: () => void }) {
-  const [data, setData] = useState<GridStressPayload | null>(null);
-  const [error, setError] = useState(false);
-  const [refreshing, setRefreshing] = useState(false);
-
-  const load = async () => {
-    setRefreshing(true);
-    try {
-      const r = await fetch("/api/data/grid-stress");
-      setData(await r.json());
-      setError(false);
-    } catch {
-      setError(true);
-    } finally {
-      setRefreshing(false);
-    }
-  };
-  useEffect(() => { void load(); }, []);
-
+  const feed = useFeed<GridStressPayload>("/api/data/grid-stress");
+  const data = feed.data;
   const reading = data?.reading ?? null;
 
   return (
@@ -134,18 +119,15 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
         <button className="vt-icon-btn" aria-label="Back to map" onClick={onBack}><ArrowLeft size={17} /></button>
         <Zap size={16} />
         <div>
-          <div className="vt-filings-title">Grid stress (TX/ERCOT)</div>
+          <h1 className="vt-filings-title">Grid stress, Texas (ERCOT)</h1>
           <div className="vt-filings-sub">
-            {data?.enabled === false ? data.reason
-              : data?.warming_up ? "first archive fold in progress — retry shortly"
-              : error ? "reading unavailable — retry below"
-              : reading ? `reading for ${reading.date} · ${data?.history_depth_days ?? 0} archived days total`
-              : "loading…"}
+            {reading ? `Reading for ${dayWords(reading.date)}. We hold ${data?.history_depth_days ?? 0} days in all.` : "How busy the Texas grid is for the time of year."}
           </div>
         </div>
-        <button className="vt-icon-btn" aria-label="Refresh reading" onClick={() => void load()}
-                style={{ marginLeft: "auto" }} disabled={refreshing}>
-          <RefreshCw size={15} className={refreshing ? "vt-spin" : undefined} />
+        <CopyLink />
+        <button className="vt-icon-btn" aria-label="Refresh reading" onClick={feed.retry}
+                style={{ marginLeft: "auto" }} disabled={feed.loading}>
+          <RefreshCw size={15} className={feed.loading ? "vt-spin" : undefined} />
         </button>
       </div>
 
@@ -153,26 +135,18 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
         <div className="vt-gridstress-banner" role="note">
           <AlertTriangle size={15} aria-hidden />
           <div>
-            <b>Descriptive only — not a trading signal.</b> This composite failed gate-2 out-of-sample
-            validation twice (forecast-exceedance and pooled-peak outcome designs, both voided on their
-            own pre-stated spot-validation rules — see the research log). It is shown for transparency,
-            not prediction: nothing here is tradable or sellable.
+            <b>This is a description, not a trading signal.</b> We tested twice whether this reading can warn of a strained
+            grid. Neither test gave a result that we could trust, so don't use it to predict anything.
           </div>
         </div>
 
-        {error && !data && (
-          <div className="vt-filings-state">
-            Could not load the reading. <button type="button" className="vt-graph-example" onClick={() => void load()}>Retry</button>
-          </div>
+        <FeedBody feed={feed}>
+        {refreshFailedLine(feed) && <div className="vt-filings-sub" role="alert">{refreshFailedLine(feed)}</div>}
+        {data && data.enabled === false && (
+          <div className="vt-filings-state">This feed isn't switched on yet.</div>
         )}
-        {data?.enabled === false && (
-          <div className="vt-filings-state">{data.reason}</div>
-        )}
-        {data?.warming_up && (
-          <div className="vt-filings-state">First archive fold is running on the server — refresh in a few seconds.</div>
-        )}
-        {data && data.enabled !== false && !data.warming_up && !reading && (
-          <div className="vt-filings-state">No complete ERCOT day found in the last 5 days of archive — the feed may still be warming up.</div>
+        {data && data.enabled !== false && !reading && (
+          <div className="vt-filings-state">The last five days have no complete day of data for Texas.</div>
         )}
 
         {reading && (
@@ -180,29 +154,34 @@ export default function GridStressView({ onBack }: { onBack: () => void }) {
             <div className="vt-gridstress-grid">
               <Tile label="Demand" value={fmtMw(reading.demand_peak_mw)}
                     percentile={reading.demand_percentile} sampleDays={reading.demand_sample_days}
-                    sub="same-month daily peak" />
+                    sub="highest hour of the day, against the same month" />
               {reading.strain_withheld
-                ? <WithheldTile label="Forecast strain" reason={reading.strain_withheld} />
+                ? <WithheldTile label="Forecast strain" reason={STRAIN_WITHHELD_WORDS} />
                 : <Tile label="Forecast strain" value={fmtPct(reading.forecast_strain_pct)}
                         percentile={reading.strain_percentile} sampleDays={reading.strain_sample_days}
-                        sub="realized vs. day-ahead" />}
-              <Tile label="Weather extremity" value={reading.weather_degree_days == null ? "—" : `${Math.round(reading.weather_degree_days)} HDD+CDD`}
+                        sub="demand against the day-ahead forecast" />}
+              <Tile label="Weather" value={reading.weather_degree_days == null ? "No figure" : `${Math.round(reading.weather_degree_days)} degree days`}
                     percentile={reading.weather_percentile} sampleDays={reading.weather_sample_days}
-                    sub="TX population-weighted" />
+                    sub="heating and cooling need where people live"
+                    missing={reading.weather_degree_days == null ? noWeatherLine(reading.date) : undefined} />
             </div>
             <div className="vt-gridstress-composite">
-              <span className="vt-gridstress-composite-label">Equal-weighted composite</span>
+              <span className="vt-gridstress-composite-label">Combined</span>
               <span className="vt-gridstress-composite-value" style={{ color: barColor(reading.composite_percentile) }}>
-                {reading.composite_percentile == null && reading.composite_note ? "Not computed" : fmtPercentile(reading.composite_percentile)}
+                {reading.composite_percentile == null && reading.composite_note ? "Not worked out" : fmtPercentile(reading.composite_percentile)}
               </span>
             </div>
             <div className="vt-filings-sub" data-vt-gridstress-composite-basis>{compositeWords(reading)}</div>
           </>
         )}
 
-        {data?.note && (
-          <div className="vt-filings-sub vt-streams-foot">{data.note}</div>
+        {reading && (
+          <div className="vt-filings-sub vt-streams-foot">
+            The 80th percentile means higher than on 80 of 100 days of the same month. Source: EIA-930 Hourly Electric Grid
+            Monitor and NOAA Climate Prediction Center.
+          </div>
         )}
+        </FeedBody>
       </div>
     </div>
   );

@@ -62,7 +62,7 @@ export function esriIdentifyUrl(v: ViewForIdentify): string {
 }
 
 export interface CaptureDate {
-  /** ISO date when known, else "date n/a" */
+  /** ISO date when known, else "photo date unknown" */
   label: string;
   known: boolean;
   /** the imagery vendor Esri names for the drawn tile (e.g. "Vantor",
@@ -72,7 +72,7 @@ export interface CaptureDate {
   resM?: number;
 }
 
-export const CAPTURE_UNKNOWN: CaptureDate = { label: "date n/a", known: false };
+export const CAPTURE_UNKNOWN: CaptureDate = { label: "photo date unknown", known: false };
 
 /**
  * The capture date of the imagery Esri DRAWS at `zoom`. Only rows that carry
@@ -82,7 +82,7 @@ export const CAPTURE_UNKNOWN: CaptureDate = { label: "date n/a", known: false };
  * undated 15 m TerraColor mosaic is what is drawn) the map showed a date
  * belonging to imagery it was not showing (measured 2026-12-05 at Cushing:
  * "2022-01-24" at z10). Now: a dated row whose range covers the zoom, else
- * the undated row's source and resolution with "date n/a".
+ * the undated row's source and resolution with "photo date unknown".
  */
 export function pickEsriCapture(body: unknown, zoom: number): CaptureDate {
   const results = (body as { results?: unknown[] } | null)?.results;

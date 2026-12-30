@@ -3,12 +3,13 @@
 // on why that would hang the test runner).
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import Database from "better-sqlite3";
-import { createApiKeyStore, SELF_SERVE_MAX_KEYS, SELF_SERVE_TIER, MAX_USAGE_HISTORY_DAYS } from "./apiKeyAccounts";
-import { keyId, meterUsage } from "./apiProduct";
+import { createApiKeyStore, SELF_SERVE_MAX_KEYS, SELF_SERVE_TIER, MAX_USAGE_HISTORY_DAYS, keyPreview } from "./apiKeyAccounts";
+import { meterUsage } from "./apiProduct";
 
 function freshStore(baseDir?: string) {
   const db = new Database(":memory:");
@@ -84,8 +85,7 @@ test("usageToday reads the same apiusage archive meterUsage() writes, correlated
   meterUsage({ key: "some-other-key-entirely", endpoint: "/api/v1/stats/archive", status: 200, tier: SELF_SERVE_TIER }, base, now);
   const summary = store.listApiKeys(5)[0];
   assert.equal(summary.usageToday, 2, "only this key's own requests count");
-  assert.equal(summary.keyPreview.includes(keyId(issued.rawKey).slice(0, 8)), true,
-    "kid slicing used for correlation must match apiProduct.ts's own keyId()");
+  assert.equal(summary.keyPreview, `vt_live_...${issued.rawKey.slice(-4)}`, "the shown ending is the key's own");
 });
 
 test("usageToday is 0 when no usage archive exists yet (fresh preview key)", () => {
@@ -124,4 +124,24 @@ test("keyUsageHistory refuses another user's key id and clamps days to MAX_USAGE
   assert.equal(store.keyUsageHistory(999, issued.id, 14), null, "wrong user must not see this key's usage");
   const usage = store.keyUsageHistory(9, issued.id, 9999);
   assert.equal(usage!.days, MAX_USAGE_HISTORY_DAYS, "days is clamped to MAX_USAGE_HISTORY_DAYS, not passed through raw");
+});
+
+test("a database from before the key's ending was kept opens, keeps its keys and names them by ID", () => {
+  const db = new Database(":memory:");
+  db.prepare(`CREATE TABLE api_keys (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id INTEGER NOT NULL, key_hash TEXT NOT NULL UNIQUE,
+    label TEXT NOT NULL, created_at INTEGER NOT NULL, last_used_at INTEGER, revoked_at INTEGER)`).run();
+  const rawKey = "vt_live_" + "ab".repeat(24);
+  const hash = crypto.createHash("sha256").update(rawKey).digest("hex");
+  db.prepare("INSERT INTO api_keys (user_id, key_hash, label, created_at) VALUES (1, ?, 'old', 1)").run(hash);
+  createApiKeyStore(db); // adds the column
+  const store = createApiKeyStore(db); // and a second start changes nothing
+  assert.equal(store.listApiKeys(1)[0].keyPreview, `ID ${hash.slice(0, 8)}`);
+  assert.equal(store.resolveApiKeyForAuth(rawKey)?.label, "old", "an old key still works");
+  const fresh = store.createApiKey(1, "new");
+  assert.equal(store.keyUsageHistory(1, fresh.id, 1)?.keyPreview, `vt_live_...${fresh.rawKey.slice(-4)}`);
+});
+
+test("keyPreview shows four characters of the key and no more", () => {
+  assert.equal(keyPreview({ key_hash: "0123456789abcdef", key_last4: "abcd" }), "vt_live_...abcd");
+  assert.equal(keyPreview({ key_hash: "0123456789abcdef", key_last4: null }), "ID 01234567");
 });
