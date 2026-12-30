@@ -42,6 +42,8 @@ export interface XbrlConcept {
 export const XBRL_CONCEPTS: readonly XbrlConcept[] = [
   { taxonomy: "us-gaap", tag: "Revenues", unit: "USD", kind: "duration", label: "Revenue" },
   { taxonomy: "us-gaap", tag: "RevenueFromContractWithCustomerExcludingAssessedTax", unit: "USD", kind: "duration", label: "Revenue from customers" },
+  // added 2026-12-30: how regulated utilities tag their total (Duke Energy, NextEra, DTE); its first night is a backfill
+  { taxonomy: "us-gaap", tag: "RegulatedAndUnregulatedOperatingRevenue", unit: "USD", kind: "duration", label: "Revenue, regulated and not" },
   { taxonomy: "us-gaap", tag: "CostOfRevenue", unit: "USD", kind: "duration", label: "Cost of revenue" },
   { taxonomy: "us-gaap", tag: "GrossProfit", unit: "USD", kind: "duration", label: "Gross profit" },
   { taxonomy: "us-gaap", tag: "OperatingIncomeLoss", unit: "USD", kind: "duration", label: "Operating income" },

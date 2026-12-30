@@ -264,7 +264,7 @@ export interface StatementRow { label: string; cells: Array<number | null>; unit
 export interface Statements { columns: Array<{ period: string; label: string }>; rows: StatementRow[]; filing: string | null }
 
 const LINES: Array<{ label: string; tags: string[]; balance?: boolean }> = [
-  { label: "Sales", tags: ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax"] },
+  { label: "Sales", tags: ["Revenues", "RevenueFromContractWithCustomerExcludingAssessedTax", "RegulatedAndUnregulatedOperatingRevenue"] },
   { label: "Cost of what it sold", tags: ["CostOfRevenue"] },
   { label: "Profit before other costs", tags: ["GrossProfit"] },
   { label: "Profit from the business", tags: ["OperatingIncomeLoss"] },
