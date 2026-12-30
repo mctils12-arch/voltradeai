@@ -4987,6 +4987,7 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
 }
 .vt-flight-grid .val small { font-size: 10px; color: var(--flight-ink-dim); font-weight: 500; }
 .vt-flight-est { grid-column: 1 / -1; font-size: 11.5px; line-height: 1.35; color: var(--flight-ink-dim); }
+.vt-ship-est { padding: 8px 14px 0; }
 .vt-bar-est { color: var(--flight-ink-dim); }
 /* NO SIGNAL: the filed plan in the live readouts' place (NoSignalPlan.tsx).
    Dashed and grey like the filed route on the map: it is a plan, not a fix. */
@@ -6592,6 +6593,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
   .vt-map-page .vt-site-card.vt-card-full .vt-site-card-trail,
   .vt-map-page .vt-site-card.vt-card-full .vt-legend-note { font-size: 12px; }
   .vt-map-page .vt-site-card.vt-card-full .vt-card-fresh { font-size: 12px; }
+  .vt-map-page .vt-site-card.vt-card-full .vt-ship-est { font-size: 12px; }
   .vt-map-page .vt-site-card.vt-card-full .vt-card-srctag { font-size: 11px; }
   /* the full card covers the map (z 45, above the search at 13); the
      satellite follow tools step aside. Focusing the search ("/", Ctrl-K)

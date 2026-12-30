@@ -21,7 +21,7 @@ import type { CardFace } from "./liveCard";
 import type { VesselRow } from "./vesselLayer";
 
 /** a row of GET /api/data/vessels */
-export interface ShipRow extends VesselRow { destination?: string | null }
+export interface ShipRow extends VesselRow { destination?: string | null; /** how old its report was when the server answered, seconds */ age?: number | null }
 
 /** what a tap or a search result knows of a ship before its row is found */
 export interface ShipSeed { mmsi: string; name: string; shiptype?: number | null; lat: number; lon: number }

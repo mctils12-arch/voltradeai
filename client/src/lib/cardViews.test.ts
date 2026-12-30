@@ -1,12 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { glides } from "./vesselLayer.ts";
-import { lonLatToMercator } from "./orbital/satBuffer.ts";
 
 const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf-8");
 const css = readFileSync(new URL("../index.css", import.meta.url), "utf-8");
-const at = (lon: number, lat: number) => { const p = lonLatToMercator(lon, lat); return { mercX: p.x, mercY: p.y }; };
 
 // the owner, 2026-12-29: "it has inspect highlighted and when you switch to the other modes like orbit, and onboard it
 // doesn't change the highlight should it in the ui"
@@ -31,7 +28,10 @@ test("RATCHET: while the rig rides a plane the page does not slide the camera aw
   assert.match(page, /viewPad=\{\(\) => viewPadRef\.current\}/, "the rig takes the middle over itself");
 });
 
-test("the open ship glides to its next report; a leap is taken at once", () => {
-  assert.equal(glides(at(10.6, 59.68), at(10.602, 59.681)), true);
-  assert.equal(glides(at(10.6, 59.68), at(10.8, 59.68)), false);
+// it went to its next report in 0.9 s here; now it sails there and on (lib/vesselMotion), and all that marks it goes with it
+test("RATCHET: the ring, the track's end and the view that holds a ship go with the ship as drawn", () => {
+  assert.match(page, /onSail: \(at\) => \{ if \(map\.getSource\("trail-ship"\)\) ringShip\(at\); keepShipCentred\(\); \},/);
+  assert.match(page, /shipTrail\(\)\.end\(at, !!shipMotionRef\.current\?\.word\(/);
+  assert.match(page, /duration: SHIP_STEP_MS, easing: \(k: number\) => k/);
+  assert.doesNotMatch(page, /SHIP_GLIDE_MS/);
 });

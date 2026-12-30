@@ -128,7 +128,7 @@ import { trackedProblem, type TrackedProblem } from "@/lib/air/trackedChange";
 import { attachFocusPark } from "@/lib/search/searchFocusPark";
 import { summarizeCardVoyage, type CardVoyageSummary } from "@/lib/replay/voyageReplay";
 import { trailFeatures, otherTransmitterSegments, trackSanityCardNote, mmsiCollisionFlag } from "@/lib/vesselTrail";
-import { ShipTrail, shipPoint, TRAIL_LAYERS, TRAIL_LINE_LAYER, TRAIL_SHIP_LAYER } from "@/lib/shipTrail";
+import { ShipTrail, TRAIL_END_LAYER, TRAIL_LAYERS, TRAIL_LINE_LAYER, TRAIL_SHIP_LAYER } from "@/lib/shipTrail";
 import type { TrackFix } from "@/lib/shipTrack";
 import { VoyageReplayRow } from "@/components/VoyageReplayRow";
 import { ShipFeed, shipCardFace, type ShipSeed } from "@/lib/shipCard";
@@ -221,7 +221,8 @@ import { satDesignFor } from "@/lib/models/satDesigns";
 import { airModelLabel, paintedModelFor } from "@/lib/models/airTypes";
 import { freeShortSide, INSPECT_FILL } from "@/lib/models/craftField";
 import { shipModelFor } from "@/lib/models/shipTypes";
-import { VesselLayer, SHIP_GLIDE_MS, symbolHandover } from "@/lib/vesselLayer";
+import { VesselLayer, symbolHandover } from "@/lib/vesselLayer";
+import { SHIP_GAP_SEC, SHIP_GLIDE_MIN_ZOOM, SHIP_LIMIT_SEC, SHIP_MIN_KT, SHIP_STEP_MS, ShipMotion, type LiveShipAnswer, type LiveShipRow } from "@/lib/vesselMotion";
 import { AIRLINE_PRESETS, applyAirlineFilter } from "@/lib/air/airFilter";
 import { AirlineGroupNav } from "@/components/AirlineGroupNav";
 import { MapSearch } from "@/components/MapSearch";
@@ -5573,7 +5574,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // CENTERED, NOT LOCKED (owner 2026-12-27; lib/centreHold.ts): what a click opened is held in the center of the
   // view, a plane by riding along with it, until the first drag. FOLLOW above is the lock, and only its button
   // turns it on.
-  const centredRef = useRef<{ plane: true } | { plane: false; lng: number; lat: number } | null>(null);
+  const centredRef = useRef<{ plane: true; ship?: true } | { plane: false; lng: number; lat: number } | null>(null);
   const [centredKind, setCentredKind] = useState<"plane" | "spot" | null>(null);
   const setCentred = (c: typeof centredRef.current) => {
     centredRef.current = c;
@@ -6023,6 +6024,17 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // INSPECT for the open plane or ship, as a satellite's card has it: the camera moves in until the craft fills what the
   // cards leave free; pressed again it stands back. The craft keeps its real size against the ground (Mike, 2026-12-28)
   const shipLayerRef = useRef<VesselLayer | null>(null);
+  const shipMotionRef = useRef<ShipMotion | null>(null);
+  // the open ship's position is worked out, or old: its card says so (lib/vesselMotion)
+  const [shipNote, setShipNote] = useState<string | null>(null);
+  const openShipId = detail?.kind === "vessel" ? String(detail.trailId ?? "") : "";
+  useEffect(() => {
+    if (!openShipId) { setShipNote(null); return; }
+    const read = () => setShipNote(shipMotionRef.current?.word(openShipId, performance.now()) ?? null);
+    read();
+    const every = window.setInterval(read, 5_000);
+    return () => window.clearInterval(every);
+  }, [openShipId]);
   const inspectRef = useRef<{ id: string; back: number; craftBack?: number; pitch: number } | null>(null);
   const heldGlideRef = useRef<HeldGlide | null>(null);
   const [inspecting, setInspecting] = useState(false);
@@ -6032,23 +6044,28 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   }, [inspecting]);
   const selectedShip = () => (detailRef.current?.kind === "vessel" ? String(detailRef.current.trailId ?? "") || null : null);
   const setInspect = (v: typeof inspectRef.current) => {
+    const was = inspectRef.current?.id;
     inspectRef.current = v;
     setInspecting(!!v);
     if (!v) heldGlideRef.current = null;
+    if (!v && centredRef.current?.plane && centredRef.current.ship) { // the camera gets off; the same ship stays in the middle
+      const p = selectedShip() === was ? shipLayerRef.current?.getSelectedLonLat() : null;
+      setCentred(p ? { plane: false, lng: p.lon, lat: p.lat } : null);
+    }
     shipLayerRef.current?.setSelected(selectedShip());
   };
-  /** A ship held in the middle sails on: the view goes with each report, in step with the ship (lib/vesselLayer glides it
-   *  the same way for the same time), until the first drag. Up close it left the screen within a minute. */
+  /** A ship held in the middle sails on, and the view goes with it, a few pixels at a time at the ship's own pace, until
+   *  the first drag. Under Inspect the camera rides along instead (planeTargetRef). */
   const keepShipCentred = () => {
-    const map = mapRef.current, c = centredRef.current, at = selectedShip() ? shipLayerRef.current?.getSelectedLonLat() ?? selectedLonLat() : null;
+    const map = mapRef.current, c = centredRef.current, at = selectedShip() ? shipLayerRef.current?.getSelectedLonLat(SHIP_STEP_MS) ?? selectedLonLat() : null;
     if (!map || !c || c.plane || !at || map.isEasing() || centreHoldRef.current?.busy()) return;
     const was = map.project([c.lng, c.lat]), now = map.project([at.lon, at.lat]);
     if (Math.hypot(was.x - now.x, was.y - now.y) < SHIP_STEP_PX) return;
     centredRef.current = { plane: false, lng: at.lon, lat: at.lat };
-    map.easeTo({ center: [at.lon, at.lat], duration: SHIP_GLIDE_MS, easing: (k: number) => k });
+    map.easeTo({ center: [at.lon, at.lat], duration: SHIP_STEP_MS, easing: (k: number) => k });
   };
   const toggleInspect = () => {
-    const map = mapRef.current, d = detailRef.current, pos = selectedLonLat() ?? shipLayerRef.current?.getSelectedLonLat();
+    const map = mapRef.current, d = detailRef.current, pos = (d?.kind === "vessel" ? shipLayerRef.current?.getSelectedLonLat(1200) : null) ?? selectedLonLat(); // a ship: where it is when the camera arrives
     if (!map || !d || !pos) return;
     const plane = d.kind === "aircraft", on = inspectRef.current;
     const zoom = map.getZoom(), pitch = Math.max(map.getPitch(), 62), key = `inspect:${d.trailId}:${Date.now()}`;
@@ -6064,19 +6081,19 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         : { fill: INSPECT_FILL, pitch, ms: 1600, done: (g) => { now.craftBack = g.from!.zoom; } };
       return;
     }
-    const ship = () => { const p = shipLayerRef.current?.getSelectedLonLat() ?? pos; return { lng: p.lon, lat: p.lat }; };
+    const ship = () => { const p = shipLayerRef.current?.getSelectedLonLat(1200) ?? pos; return { lng: p.lon, lat: p.lat }; }; // where it is when the camera arrives
     const camPx = (map.transform as { cameraToCenterDistance?: number }).cameraToCenterDistance || 1000;
     pendingFollowRef.current = key;
     const go = () => {
       const at = ship(), near = Math.min(19, Math.max(zoom, zoomAtLength(shipLayerRef.current?.getSelectedLengthM() || 100, freeShortSide(map) * INSPECT_FILL, at.lat, camPx)));
+      if (on && centredRef.current) setCentred(null);
       // flyTo, not easeTo: over many zoom levels an easeTo swings what is off the middle far out of the view first
       map.flyTo({ center: [at.lng, at.lat], zoom: on ? on.back : near, pitch: on ? on.pitch : pitch, duration: 1200, padding: viewPadRef.current });
       map.once("moveend", () => {
         if (on && inspectRef.current === on) setInspect(null);
         if (pendingFollowRef.current !== key) return; // a drag, a close or a new pick took the camera
         pendingFollowRef.current = null;
-        setCentred({ plane: false, ...at });
-        keepShipCentred(); // a report came in on the way
+        setCentred(on ? { plane: false, ...at } : { plane: true, ship: true }); // up close the camera rides along
       });
     };
     // the Legend or the phone's card folds with this press: the flight leaves once, for the middle of what is then free
@@ -6107,6 +6124,10 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const pastSilentRef = useRef(false);
   const planeTargetRef = useRef<() => PlaneTarget | null>(() => null);
   planeTargetRef.current = () => {
+    if (detailRef.current?.kind === "vessel") { // a ship under Inspect: the camera stays with it
+      const s = centredRef.current?.plane && centredRef.current.ship ? shipLayerRef.current?.getSelectedLonLat() : null;
+      return s ? { lng: s.lon, lat: s.lat, lengthM: shipLayerRef.current?.getSelectedLengthM() ?? undefined } : null;
+    }
     // per-frame follow target — the SAME position the marker/tag
     // shows: glided live fix, or the replay sample under the playhead.
     // elevM = display altitude (MSL × active vertical scale): the rig
@@ -6184,6 +6205,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return () => { el.removeEventListener("click", before, { capture: true }); map.off("click", onClick); };
   }, [mapReady]);
   useEffect(() => {
+    if (centredRef.current?.plane && centredRef.current.ship && detail?.kind !== "vessel") setCentred(null);
     if (!detail) { if (centredRef.current && !centredRef.current.plane) setCentred(null); return; }
     const c = clickedRef.current;
     const map = mapRef.current;
@@ -6280,7 +6302,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         map.once("moveend", () => {
           if (pendingFollowRef.current !== back) return; // a drag, a close or a new pick took the camera
           pendingFollowRef.current = null;
-          setCentred({ plane: false, lng: pos.lon, lat: pos.lat });
+          setCentred(inspectRef.current ? { plane: true, ship: true } : { plane: false, lng: pos.lon, lat: pos.lat });
           keepShipCentred();
         });
       }
@@ -6821,8 +6843,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const ringShip = (at: { lon: number; lat: number }) => {
     const map = mapRef.current; if (!map) return;
     const src = map.getSource("trail-ship") as maplibregl.GeoJSONSource | undefined;
-    if (src) { src.setData(shipPoint(at) as never); return; }
-    map.addSource("trail-ship", { type: "geojson", data: shipPoint(at) as never });
+    // the line's last part goes to the ship where it is drawn; carried on through a gap, that part is an estimate
+    const data = shipTrail().end(at, !!shipMotionRef.current?.word(selectedShip() ?? "", performance.now()));
+    if (src) { src.setData(data as never); return; }
+    map.addSource("trail-ship", { type: "geojson", data: data as never });
+    map.addLayer(TRAIL_END_LAYER as never, underShips(map));
     map.addLayer(TRAIL_SHIP_LAYER as never, underShips(map));
   };
   /** the open ship's track, up to the ship (lib/shipTrail) */
@@ -6830,11 +6855,10 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   const [shipTrackNote, setShipTrackNote] = useState<string | null>(null);
   const shipTrail = () => (shipTrailRef.current ??= new ShipTrail({
     ground: (lon, lat, fine) => (fine ? groundElevationFine(lon, lat) : groundElevationSync(lon, lat)),
-    glideMs: SHIP_GLIDE_MS,
     draw: ({ data, ship, note, lastT }) => {
       const map = mapRef.current, d = detailRef.current;
       if (!map || d?.kind !== "vessel") return;
-      try { drawSurfaceTrail(map, data); if (ship) ringShip(ship); } catch (e) { console.warn("[ship track] could not be drawn", e); }
+      try { drawSurfaceTrail(map, data); const at = shipLayerRef.current?.getSelectedLonLat() ?? ship; if (at) ringShip(at); } catch (e) { console.warn("[ship track] could not be drawn", e); }
       surfaceTrailRef.current = { kind: "vessels", id: String(d.trailId) };
       setShipTrackNote(note);
       if (lastT && lastT > (d.trailLastT ?? 0)) setDetail((prev) => (prev && prev.trailId === d.trailId ? { ...prev, trailLastT: Math.max(prev.trailLastT ?? 0, lastT) } : prev));
@@ -8071,7 +8095,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   useEffect(() => {
     if (detail?.kind !== "vessel" || !detail.trailId) { shipTrailRef.current?.close(); setShipTrackNote(null); return; }
     clearTrail(); // a plane's track, tag and camera, if one was open
-    shipTrail().open(String(detail.trailId), detail.where?.() ?? null, Date.now() / 1000);
+    // its report, not the place worked out from it: the line is made of what was heard
+    const id = String(detail.trailId), heard = shipFeedRef.current.row(id);
+    shipTrail().open(id, heard ?? detail.where?.() ?? null, Date.now() / 1000 - (heard?.age ?? 0));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [detailTrailId, detailTrailKind]);
   // A CARD GOES WITH ITS LAYER (lib/cardRules.ts): switched off, its buttons and its live figures have nothing behind them
@@ -13288,12 +13314,27 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const next = symbolHandover(map.getPaintProperty("vessels-sym", "icon-opacity"), all, selected);
         if (next !== null) map.setPaintProperty("vessels-sym", "icon-opacity", next as any);
       },
-      onGlide: (at) => { if (map.getSource("trail-ship")) ringShip(at); },
+      onSail: (at) => { if (map.getSource("trail-ship")) ringShip(at); keepShipCentred(); },
     });
     shipLayerRef.current = shipLayer;
     shipLayer.setSelected(selectedShip());
     try { map.addLayer(shipLayer); } catch (e) { console.warn("[VT] ship models wait for the layer keeper:", e); }
     customLayerRegistryRef.current.set("vessels-3d", shipLayer);
+    // every ship goes on at its own speed and course between reports and through a short gap (lib/vesselMotion)
+    const sailing = new ShipMotion();
+    shipMotionRef.current = sailing;
+    const sail = <D extends LiveShipAnswer>(d: D): D => {
+      if (!d || !Array.isArray(d.vessels)) { sailing.clear(); return d; }
+      const now = Date.now(), meta = { time: Number(d.time) / 1000, recvWallMs: now };
+      try {
+        // the ground ahead of ships in a gap, so that none is carried onto land
+        const c = map.getCenter();
+        if (map.getZoom() >= SHIP_GLIDE_MIN_ZOOM) prefetchElevation(d.vessels.filter((v) => (v.age ?? 0) > SHIP_GAP_SEC / 2 && (v.sog ?? 0) >= SHIP_MIN_KT), { center: { lon: c.lng, lat: c.lat }, max: 6 });
+      } catch (e) { bmark("ship-ground-failed", { err: String(e).slice(0, 80) }); }
+      sailing.take(d.vessels, performance.now(), (v) => (v.age == null ? null : feedRowAgeMs(meta, { seen_pos: v.age }, now)), groundElevationPeek);
+      return d;
+    };
+    const sailed = (rows: LiveShipRow[]) => { const nowMs = performance.now(); sailing.drawn(nowMs); return rows.map((v) => sailing.placed(v, nowMs)); };
     // the map search opens a ship's card through this too (vesselClickRef)
     const openShip = async (s: Pick<ShipSeed, "mmsi" | "name" | "shiptype">, at: { lng: number; lat: number }) => {
       const mmsi = String(s.mmsi), seed: ShipSeed = { ...s, mmsi, lat: at.lat, lon: at.lng }, feed = shipFeedRef.current;
@@ -13303,7 +13344,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       const dossierKey = `vessel:${mmsi}:${Date.now()}`;
       setDetail({
         kind: "vessel", ...face(), refresh: face,
-        where: () => { const r = feed.row(mmsi) ?? seed; return { lon: r.lon, lat: r.lat }; },
+        where: () => { const r = sailing.at(mmsi, performance.now()) ?? feed.row(mmsi) ?? seed; return { lon: r.lon, lat: r.lat }; },
         sourceTag: "AIS",
         // a tapped ship shows its model large (lib/vesselLayer); this moves in on it, and back out
         actions: shipModelFor(row?.shiptype ?? seed.shiptype, seed.name, row?.len) ? [{ label: "Inspect", view: "inspect", run: () => toggleInspect() }] : undefined,
@@ -13324,7 +13365,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const stopWire = wireLivePoints({
       id: "vessels",
       intervalMs: 20_000,
-      toFeatures: (d) => (d.vessels || []).map((v: any) => {
+      transformData: sail,
+      toFeatures: (d) => sailed(d.vessels || []).map((v: any) => {
         const cls = classifyVessel(v.shiptype);
         return {
           type: "Feature",
@@ -13342,13 +13384,14 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         };
       }),
       onData: (d) => {
-        shipLayer.setVessels(d.vessels || []);
+        shipLayer.setVessels(d.vessels || [], sailing);
         shipFeedRef.current.take(d.vessels || []);
         liveCards.tick(); // an open ship's speed and heading, with the report that moved it
         const id = selectedShip(), at = id ? shipFeedRef.current.row(id) : null;
-        if (id && at) { shipTrailRef.current?.heard(id, at, Date.now() / 1000); keepShipCentred(); }
+        if (id && at) { shipTrailRef.current?.heard(id, at, Date.now() / 1000 - (at.age ?? 0)); keepShipCentred(); }
       },
-      toVectors: (d) => (d.vessels || [])
+      glide: { rows: (d) => d.vessels || [], withRows: (d, rows) => ({ ...d, vessels: rows }), velOf: () => null, minZoom: SHIP_GLIDE_MIN_ZOOM, maxSec: SHIP_LIMIT_SEC, stepMs: SHIP_STEP_MS },
+      toVectors: (d) => sailed(d.vessels || [])
         .filter(vesselDrawsHeadingLine)
         .map((v: any) => ({
           type: "Feature",
@@ -13371,6 +13414,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       stopWire();
       vesselClickRef.current = null;
       shipFeedRef.current.take([]);
+      if (shipMotionRef.current === sailing) shipMotionRef.current = null;
       customLayerRegistryRef.current.delete("vessels-3d"); // intentional removal, not a restore case
       try { if (map.getLayer("vessels-3d")) map.removeLayer("vessels-3d"); } catch (e) { console.warn("[VT] ship models removal:", e); }
       shipLayer.dispose();
@@ -20675,7 +20719,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             ) : detail.stats && detail.stats.length > 0 ? (
               <LiveCard card={detail}>{(now) => (
                 <span className="vt-bar-stats">
-                  {(now.stats ?? []).slice(0, 2).map((st) => `${st.label} ${st.value}`).join(" · ")}
+                  {/* a ship worked out, or not heard: that goes before its heading, for which a phone then has no room */}
+                  {(now.stats ?? []).slice(0, detail.kind === "vessel" && shipNote ? 1 : 2).map((st) => `${st.label} ${st.value}`).join(" · ")}
+                  {detail.kind === "vessel" && shipNote && <span className="vt-bar-est"> · {shipNote.startsWith("Last") ? "last known" : "estimated"}</span>}
                 </span>
               )}</LiveCard>
             ) : (
@@ -20925,6 +20971,9 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
               <ArgoFloatPanel key={detail.argoId} wmo={detail.argoId} map={mapRef.current} onShowTrack={() => setDetailMin(true)} />
             </Suspense>
           )}
+          {detail.kind === "vessel" && shipNote && (
+            <div className="vt-flight-est vt-ship-est" data-testid="ship-estimate" title="A ship that is not heard is carried on at the speed and course it last sent, for up to 10 minutes.">{shipNote}</div>
+          )}
           {detail.kind === "vessel" && detail.trailId && (
             <VoyageReplayRow mmsi={String(detail.trailId)} voyage={detail.trailVoyage} onOpened={() => setDetailMin(true)} />
           )}
@@ -21048,7 +21097,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
           {/* live-trail freshness — honesty machinery stays on the COMPACT
               card (PREMIUM EXPERIENCE STANDARD: every number visibly carries
               freshness), never buried behind the expander */}
-          {detail.trailLastT != null && tripReplay == null && !(detail.kind === "aircraft" && planeNote) && (
+          {detail.trailLastT != null && tripReplay == null && !(detail.kind === "aircraft" && planeNote) && !(detail.kind === "vessel" && shipNote) && (
             <p className="vt-card-fresh">
               <span className="vt-trail-freshness" data-testid="trail-freshness" data-tick={freshTick}>
                 last position {formatAge(detail.trailLastT)}
