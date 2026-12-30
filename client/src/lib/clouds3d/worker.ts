@@ -3,7 +3,7 @@
 // newest ask of a kind wins, and a job between two steps looks whether it is
 // still wanted. Free when off: the page closes it with the layer.
 
-import { loadAir, type Ground } from "./air.ts";
+import { loadAir, loadGround, type Ground } from "./air.ts";
 import { baseField, nearestStation, stationsOf, type BaseReport, type Station } from "./bases.ts";
 import type { FetchLike } from "./bytes.ts";
 import { GONE, Line } from "./line.ts";
@@ -11,11 +11,13 @@ import { BASE_FROM } from "./column.ts";
 import { cubeDir, dirOf, frameAt, type Frame } from "./geo.ts";
 import { noiseTexels } from "./noise.ts";
 import { HEIGHTS, buildVolume, echoAt, newestScan, rainField, readSlices, stampMs, type RainField, type Slice } from "./radar.ts";
-import { NO_MOSAIC, Sky, closeColumn, closePicture, goesFor, loadCloseUp, loadMosaic, lowFace, newestGoes, worldFace, type CloseUp, type Look } from "./satellites.ts";
+import { NO_MOSAIC, Sky, closeColumn, closePicture, goesFor, hillsFace, loadCloseUp, loadMosaic, lowFace, newestGoes, worldFace, type CloseUp, type Look } from "./satellites.ts";
 
 export type Ask =
   /** `again`: the graphics chip lost its pictures, tell them all once more */
-  | { type: "world"; atMs: number; n: number; again?: boolean; look?: Look }
+  | { type: "world"; atMs: number; n: number; again?: boolean; look?: Look;
+      /** false: only rain is drawn, so only the hills are asked for */
+      clouds?: boolean }
   | { type: "close"; atMs: number; frame: Frame; lon: number; lat: number; n: number }
   | { type: "rain"; atMs: number; levels: number; wide: { frame: Frame; w: number; h: number }; near: { frame: Frame; n: number } | null }
   | { type: "bases"; report: BaseReport; nowMs: number }
@@ -101,7 +103,15 @@ export class CloudDesk {
     try { await job(); } catch (e) { if ((e as Error)?.message !== GONE) this.tell({ type: "failed", what, why: e instanceof Error ? e.message : String(e) }); }
   }
 
+  /** how high the hills are, when that is all the drawing needs */
+  private async hills(turn: number, atMs: number): Promise<void> {
+    const dots = noiseTexels(), sky = this.sky; this.tell({ type: "noise", dots }, [dots.buffer]);
+    const g = sky ? sky.air.fields.ground : await loadGround(atMs, this.line.at(() => TURN.sketch, () => turn === this.turn.world));
+    for (let face = 0; face < 6 && turn === this.turn.world; face++) { const low = hillsFace(g, face, 64); this.tell({ type: "face", which: "low", face, n: 64, dots: low }, [low.buffer]); }
+  }
+
   private async world(m: Extract<Ask, { type: "world" }>): Promise<void> {
+    if (m.clouds === false) return this.hills(++this.turn.world, m.atMs);
     const turn = ++this.turn.world, old = this.sky, still = (): boolean => turn === this.turn.world, n = roughOf(m.n), at = (t: number) => this.line.at(() => t, still);
     let drawn = Promise.resolve();
     // one picture after the other, each on what is known by then

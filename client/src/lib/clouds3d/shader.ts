@@ -16,6 +16,7 @@ import { GRAIN } from "../beltCloud/beltShader.ts";
 import { TAU_MAX, TOP_KM } from "./column.ts";
 import { EARTH_KM } from "./geo.ts";
 import { ECHO, VOLUME } from "./radar.ts";
+import { PLAIN_LOOK, type RainLook } from "./rainLook.ts";
 
 /** no cloud is walked above this, km */
 export const SHELL_KM = 18.5;
@@ -73,7 +74,7 @@ vec2 between(vec3 rd, float top) {
 }
 `;
 
-export const CLOUD_FRAG = (flat: boolean): string => `#version 300 es
+export const CLOUD_FRAG = (flat: boolean, look: RainLook = PLAIN_LOOK): string => `#version 300 es
 ${flat ? "#define FLAT" : ""}
 precision highp float;
 precision highp sampler3D;
@@ -102,8 +103,14 @@ uniform sampler2D u_sure;    // how sure a base is there
 uniform sampler3D u_rain;    // radar echo over a wide square
 uniform sampler3D u_rainNear;// and over a close one
 uniform sampler3D u_noise;
+uniform float u_clouds;  // 0..1: how much of the clouds is wanted, and of the rain; 0 leaves that part out
+uniform float u_wet;
+uniform float u_classic; // 1: the rain wears the weather radar's own colours
+uniform samplerCube u_radarWorld; // echo from anywhere in the world: strength, and how high it reaches
+uniform sampler2D u_radarClose;   // the same over a square of its own, 2 km dots
+uniform float u_radarOn;          // 1 when there is any, 2 when the close one is there too
 struct Square { vec3 c; vec3 e; vec3 n; vec2 per; float on; };
-uniform Square u_closeAt, u_rainAt, u_rainNearAt;
+uniform Square u_closeAt, u_rainAt, u_rainNearAt, u_radarAt;
 
 vec3 onSquare(Square s, vec3 d) { // u, v, and how much it counts here
   float z = dot(d, s.c);
@@ -122,15 +129,26 @@ vec4 column(vec3 d, float blur, float ragged) {
   if (k > 0.0) w = mix(w, textureLod(u_close, q.xy, blur), k);
   return w * vec4(TOP, TAU, TOP, 1.0);
 }
-float echo(vec3 d, float h) {
+${look.color}
+${look.dense}
+${look.shape}
+float beyond(vec3 d, float h, float dots) { // where the 3D radar of the United States does not look
+  if (u_radarOn < 0.5) return 0.0;
+  vec2 v = textureLod(u_radarWorld, d, max(0.0, dots - 1.0)).rg;
+  if (u_radarOn > 1.5) { vec3 q = onSquare(u_radarAt, d); if (q.z > 0.0) v = mix(v, textureLod(u_radarClose, q.xy, 0.0).rg, q.z); }
+  return shaped(v.r * ${(255 / ECHO.scale).toFixed(2)}, v.g * TOP, h);
+}
+float echo(vec3 d, float h, float dots) {
+  if (u_wet <= 0.0) return 0.0;
   float z = (h - ${VOLUME.z0.toFixed(2)}) / ${(VOLUME.dz * VOLUME.nz).toFixed(2)} + ${(0.5 / VOLUME.nz).toFixed(5)};
-  if (z > 1.0) return 0.0;
+  float far_ = beyond(d, h, dots);
+  if (z > 1.0) return far_;
   z = max(z, ${(0.5 / VOLUME.nz).toFixed(5)});
   vec3 q = onSquare(u_rainNearAt, d);
   float v = 0.0;
   if (q.z < 1.0) { vec3 p = onSquare(u_rainAt, d); if (p.z > 0.0) v = p.z * textureLod(u_rain, vec3(p.xy, z), 0.0).r; }
   if (q.z > 0.0) v = mix(v, textureLod(u_rainNear, vec3(q.xy, z), 0.0).r, q.z);
-  return v * ${(255 / ECHO.scale).toFixed(2)}; // dBZ
+  return max(v * ${(255 / ECHO.scale).toFixed(2)}, far_); // dBZ
 }
 // rain by strength: deep blue, sea green, gold, ember, violet. One hue a step, no traffic lights.
 vec3 rainColor(float dbz) {
@@ -189,12 +207,12 @@ void main() {
     float lo = real(min(here.w, next.w), e.a) - 0.03, hi = real(max(here.w, next.w), e.a) + 0.03;
     float px = max(t * u_pixel, ds * u_grain); // what one sample stands for, km
     float dots = log2(max(1.0, px / 9.0));
-    vec4 c = column(d, dots + 1.0, 0.5);
+    vec4 c = u_clouds > 0.0 ? column(d, dots + 1.0, 0.5) : vec4(0.0);
     // rain first: it hangs under the cloud as well as in it
-    float dbz = p.w < 17.0 ? echo(d, clamp(p.w, lo, hi)) : 0.0;
+    float dbz = p.w < 17.0 ? echo(d, clamp(p.w, lo, hi), dots) : 0.0;
         // only where there can be something: over the top, under the base and beside it nothing more is read
     if ((c.y > 0.01 && lo < c.x + 1.6 && hi > c.z - 2.0) || dbz > 9.0 || (c.a > 0.02 && lo < e.x + 1.0 && hi > e.x - 0.1)) {
-      float core2 = c.y > 0.01 && p.w < 17.0 && u_height > 5.0 ? smoothstep(5.0, 16.0, u_height) * smoothstep(14.0, 32.0, echo(d, 2.6)) : 0.0; // cloud over rain is thinned, so the rain shows through it
+      float core2 = c.y > 0.01 && p.w < 17.0 && u_height > 5.0 ? smoothstep(5.0, 16.0, u_height) * smoothstep(14.0, 32.0, echo(d, 2.6, dots)) : 0.0; // cloud over rain is thinned, so the rain shows through it
       vec3 q = d * (R + high), q1 = TURN * q, q2 = q1.yzx * vec3(1.0, 0.94, 1.07);
       // the billows: big ones about 9 km across, small ones 2; gone where a pixel is wider than they are
       vec3 sq = onSquare(u_closeAt, d);
@@ -208,7 +226,7 @@ void main() {
       float bulge = (0.8 + 2.0 * smoothstep(2.5, 8.0, c.x - c.z)) * max(big, 0.0);
       // outside the close-up a dot is 13 km wide: its edges are as ragged as inside, never more than half a dot off
       vec3 away = ((n1.gba - 0.5) * 2.0 + (n2.gba - 0.5) * 0.8 * small) * bulge + ((n0.gba - 0.5) * 16.0 + (n1.gba - 0.5) * 9.0 * big) * (1.0 - fine) * (1.0 - smoothstep(6.0, 14.0, px));
-      c = column(normalize(q + away - d * dot(away, d)), dots, slow.a);
+      if (u_clouds > 0.0) c = column(normalize(q + away - d * dot(away, d)), dots, slow.a);
       float thick = max(c.x - c.z, 0.25), heap = smoothstep(2.0, 6.5, thick) * smoothstep(0.5, 2.0, c.y); // a tower, not a sheet
       float ice = smoothstep(4.2, 7.5, c.z) * (1.0 - heap); // thin and high: streaks along the wind, not lumps
       if (ice > 0.0 && big > 0.0) { // streaks: long one way, short across, the way turning slowly from place to place
@@ -232,7 +250,8 @@ void main() {
       float under = c.a > 0.02 ? c.a * 0.9 * share(lo, hi, e.x, e.x + 0.7) * smoothstep(0.42, 0.68, puff) * 2.0 : 0.0;
       float wet = dbz > 9.0 ? smoothstep(9.0, 48.0, dbz) : 0.0, streak = 1.0;
       if (wet > 0.0 && small > 0.0 && p.w < base) streak = mix(1.0, 0.45 + 1.1 * textureLod(u_noise, vec3(q.xy * 0.45, q.z * 0.45) + n1.rgb * 0.1, 0.0).b, small);
-      float fall = wet * (0.08 + 0.75 * wet) * streak * (0.6 + 0.8 * puff);
+      cloud *= u_clouds; under *= u_clouds;
+      float fall = (u_classic > 0.5 ? (wet > 0.0 ? classicDense(dbz) : 0.0) : wet * (0.08 + 0.75 * wet)) * streak * (0.6 + 0.8 * puff) * u_wet;
       float near = smoothstep(0.0, 1.0, t / u_nearKm);
       float sig = (cloud + under + fall) * near * (1.0 - smoothstep(mix(0.7, 0.3, smoothstep(8.0, 60.0, u_height)), mix(1.25, 0.95, smoothstep(8.0, 60.0, u_height)), t / u_reach));
       if (sig > 1e-4) {
@@ -240,7 +259,7 @@ void main() {
         // the way to the sun: through the rest of this cloud, and past the taller ones beside it
         float slope = 0.45 + 0.55 * max(mu, 0.0), over = max(0.0, top - p.w) * (c.y / thick) / slope * 0.9;
         vec3 flat_ = u_sun - d * mu;
-        if (day > 0.0) {
+        if (day > 0.0 && u_clouds > 0.0) {
           float reachKm = clamp(px * 2.0, 3.5, 60.0), rise = mu / max(length(flat_), 0.05);
           vec3 s = flat_ / max(length(flat_), 0.05);
           vec4 c1 = column(normalize(q + s * reachKm), dots, slow.a);
@@ -258,7 +277,7 @@ void main() {
         // rain glows through the cloud it falls in, by day and by night
         float wetShare = fall / max(cloud + under + fall, 1e-5);
         float core = clamp(wetShare * 1.3 + wet * 0.5, 0.0, 0.94) * step(9.0, dbz);
-        vec3 drop_ = mix(vec3(0.34, 0.41, 0.52), rainColor(dbz), mix(1.0, 0.15 + 0.30 * smoothstep(8.0, 45.0, t), smoothstep(14.0, 6.0, u_height))); // a shaft right in front of you is grey, not a chart
+        vec3 drop_ = mix(vec3(0.34, 0.41, 0.52), u_classic > 0.5 ? classicColor(dbz) : rainColor(dbz), u_classic > 0.5 ? 1.0 : mix(1.0, 0.15 + 0.30 * smoothstep(8.0, 45.0, t), smoothstep(14.0, 6.0, u_height))); // a shaft right in front of you is grey, not a chart
         col = mix(col, drop_ * (0.62 + 0.34 * day * sunlit + 0.26 * wet), core);
         // far off, air stands between
         float haze = (1.0 - exp(-t / mix(130.0, 420.0, smoothstep(6.0, 40.0, u_height)))) * (1.0 - smoothstep(20.0, 160.0, u_height));

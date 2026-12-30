@@ -19,7 +19,8 @@ import { flatPose, globePose, groundAt, under, type CloudPose } from "./camera.t
 import { EARTH_KM, RAD, dirOf, frameAt, kmBetween, lonLatOf, type Frame, type V3 } from "./geo.ts";
 import { HEIGHTS, GRID } from "./radar.ts";
 import { Pace, type Effort } from "./pace.ts";
-import { BUDGET, CloudRenderer, megabytes, movedKm, type Budget } from "./renderer.ts";
+import { BUDGET, CloudRenderer, megabytes, movedKm, type Budget, type Parts } from "./renderer.ts";
+import type { RainLook } from "./rainLook.ts";
 import type { Look } from "./satellites.ts";
 import type { BaseReport } from "./bases.ts";
 import { RAIN_WIDE, type Ask, type SpotReading, type Told } from "./worker.ts";
@@ -39,6 +40,11 @@ const SUN_MS = 4 * 60_000;
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 export interface WorkerLike { postMessage(m: Ask, t?: Transferable[]): void; terminate(): void; onmessage: ((e: MessageEvent<Told>) => void) | null; onerror: ((e: ErrorEvent) => void) | null }
 
+/** echoes from radars outside this layer's own: n x n dots of two bytes, dBZ x 3 and the height it reaches as a share of 19.1 km */
+export type RadarTold =
+  | { type: "radarFace"; face: number; n: number; dots: Uint8Array }
+  | { type: "radarClose"; frame: Frame; n: number; dots: Uint8Array };
+
 export interface CloudTimes {
   skyMs: number | null; modelMs: number | null;
   close: { name: string; atMs: number } | null;
@@ -56,6 +62,14 @@ export interface CloudViewOptions {
   loadBases?: () => Promise<BaseReport | null>;
   loop?: FrameLoop;
   budget?: Budget;
+  /** the weather radar's own colours and shapes */
+  look?: RainLook;
+  /** what to start with; default: clouds with their own rain */
+  parts?: Parts;
+  /** the graphics chip lost its pictures: radar data has to be handed over once more */
+  onLost?: () => void;
+  /** where one looks at rest, for whoever brings radar data of their own: frame is null from far away */
+  onAim?: (a: { lon: number; lat: number; heightKm: number; frame: Frame | null }) => void;
   /** a phone on mobile data gets fewer radar heights, less often */
   lean?: boolean;
   now?: () => number;
@@ -74,13 +88,15 @@ export class CloudView implements CustomLayerInterface {
   private readonly now: () => number;
   private readonly unregister: Array<() => void> = [];
   private r: CloudRenderer | null = null;
-  private inbox: Told[] = [];
+  private inbox: Array<Told | RadarTold> = [];
   private pose: CloudPose | null = null;
   private w = 1; private h = 1;
   private key = "";
   private movedAt = -1e9; private walkedAt = -1e9; private swapAt = -1e9;
   private sharp = false; private pass = 0; private fresh = false; private changed = false;
   private alpha = 0; private strength = 1;
+  /** what is wanted, each as set; the walk gets their share of the stronger one, laying them down does the rest */
+  private parts: Parts = { clouds: 1, rain: 1, classic: false };
   private sun: V3 = [1, 0, 0]; private sunAt = -1e15;
   private askedAt = -1e15; private rainAskedAt = -1e15;
   private frame: Frame | null = null; private frameAtLonLat: [number, number] = [0, 0];
@@ -93,9 +109,10 @@ export class CloudView implements CustomLayerInterface {
 
   constructor(o: CloudViewOptions) {
     this.o = o; this.map = o.map; this.now = o.now ?? (() => Date.now());
+    if (o.parts) { this.parts = { ...o.parts }; this.strength = Math.max(o.parts.clouds, o.parts.rain); }
     const el = o.map.getContainer();
     this.budget = o.budget ?? BUDGET[Math.min(el.clientWidth, el.clientHeight) < 600 && Math.max(el.clientWidth, el.clientHeight) < 1100 ? "narrow" : "wide"];
-    const canvas = this.map.getCanvas(), again = (): void => { this.r = null; this.error = null; this.fresh = false; this.inbox = []; this.frame = null; this.rainFor = ""; this.sharp = false; this.movedAt = performance.now(); this.ask(true); };
+    const canvas = this.map.getCanvas(), again = (): void => { this.r = null; this.error = null; this.fresh = false; this.inbox = []; this.frame = null; this.rainFor = ""; this.sharp = false; this.movedAt = performance.now(); this.ask(true); this.o.onLost?.(); };
     canvas.addEventListener("webglcontextrestored", again);
     const loop = o.loop ?? frameCore();
     this.unregister.push(
@@ -110,8 +127,26 @@ export class CloudView implements CustomLayerInterface {
 
   state(): Record<string, unknown> { return { alpha: this.alpha, ready: this.r?.ready ?? false, walks: this.r?.walks ?? 0, draws: this.r?.draws ?? 0, drawMs: this.drawMs, sharp: this.sharp, effort: this.pace.level, fresh: this.fresh, waiting: this.inbox.length + (this.due ? 1 : 0), height: this.pose?.heightKm ?? null, times: this.times, error: this.error }; }
 
-  /** 0..1, the row's own slider */
-  setStrength(v: number): void { if (v !== this.strength) { this.strength = v; this.map.triggerRepaint(); } }
+  /** 0..1, the row's own slider, when one row stands for all of it */
+  setStrength(v: number): void { this.show({ clouds: v, rain: v, classic: this.parts.classic }); }
+  /** How much of the clouds and of the rain is wanted, 0..1, and in whose colours the rain is. At 0 a part is neither walked nor fetched. */
+  show(p: Parts): void {
+    const was = this.parts, top = Math.max(p.clouds, p.rain), on = (a: number, b: number): boolean => a > 0 !== b > 0;
+    if (p.clouds === was.clouds && p.rain === was.rain && p.classic === was.classic) return;
+    // the same share of each: only laid down thinner, nothing is walked again
+    const again = p.classic !== was.classic || on(p.clouds, was.clouds) || on(p.rain, was.rain) || Math.abs(p.clouds * Math.max(was.clouds, was.rain) - was.clouds * top) > 1e-6 || Math.abs(p.rain * Math.max(was.clouds, was.rain) - was.rain * top) > 1e-6;
+    this.parts = { ...p }; this.strength = top;
+    if (this.r) this.r.parts = this.shares();
+    if (p.clouds > 0 && !(was.clouds > 0)) this.ask(!this.r?.hasWorld);
+    if (again) this.redraw(); else this.map.triggerRepaint();
+  }
+  private shares(): Parts { const p = this.parts, top = Math.max(p.clouds, p.rain, 1e-6); return { clouds: p.clouds / top, rain: p.rain / top, classic: p.classic }; }
+  /** Radar data from elsewhere, one face of the world or a square; null takes it away. Each picture may be handed over once. */
+  radar(m: RadarTold | null): void {
+    if (this.disposed) return;
+    if (!m) { this.inbox = this.inbox.filter((x) => x.type !== "radarFace" && x.type !== "radarClose"); this.r?.drop("radarWorld"); this.r?.drop("radarClose"); this.redraw(); return; }
+    this.take(m);
+  }
 
   /** what stands over a spot; null when the data isn't there yet */
   spot(lon: number, lat: number): Promise<SpotReading | null> {
@@ -124,13 +159,14 @@ export class CloudView implements CustomLayerInterface {
   private ask(again = false): void {
     const t = this.now();
     this.askedAt = performance.now();
-    this.o.worker.postMessage({ type: "world", atMs: t, n: this.budget.world, again, look: this.look() });
+    this.o.worker.postMessage({ type: "world", atMs: t, n: this.budget.world, again, look: this.look(), ...(this.parts.clouds > 0 ? {} : { clouds: false }) });
+    this.rainFor = ""; if (!(this.parts.clouds > 0)) return;
     void this.o.loadBases?.().then((report) => {
       if (this.disposed || !report) return;
       this.times.basesMs = report.time; this.times.stations = report.rows.length; delete this.times.failed.bases;
       this.o.worker.postMessage({ type: "bases", report, nowMs: t }); this.said();
     }, () => { this.times.failed.bases = "airport reports did not answer"; this.said(); });
-    if (this.frame) this.askClose(); this.rainFor = "";
+    if (this.frame) this.askClose();
   }
   /** where one looks and how far round it one can see: that part is fetched first */
   private look(): Look | undefined {
@@ -142,7 +178,7 @@ export class CloudView implements CustomLayerInterface {
     }
     return { lon, lat, deg: Math.min(80, Math.max(18, Math.acos(EARTH_KM / (EARTH_KM + km)) / RAD + 4)) };
   }
-  private askClose(): void { this.due = true; const [lon, lat] = this.frameAtLonLat; this.o.worker.postMessage({ type: "close", atMs: this.now(), frame: this.frame!, lon, lat, n: this.budget.close }); }
+  private askClose(): void { if (!(this.parts.clouds > 0)) return; this.due = true; const [lon, lat] = this.frameAtLonLat; this.o.worker.postMessage({ type: "close", atMs: this.now(), frame: this.frame!, lon, lat, n: this.budget.close }); }
 
   /** Is another close-up due for where we look? Asked at rest, and now and then on a long drag, so its edge is never reached. */
   private aim(moving = false): void {
@@ -158,7 +194,8 @@ export class CloudView implements CustomLayerInterface {
     if (moving && (!was || this.due || p.heightKm > CLOSE_KM || kmBetween(at, was.c) < halfWas * 0.45)) return;
     if (p.heightKm > CLOSE_KM) { if (was) { this.frame = null; this.r?.drop("close"); this.r?.drop("rainNear"); this.times.close = null; this.redraw(); this.said(); } }
     else if (!was || kmBetween(at, was.c) > halfWas * 0.3 || half > halfWas * 1.5 || half < halfWas * 0.55) { this.frame = frameAt(lon, lat, half); this.frameAtLonLat = [lon, lat]; this.askClose(); }
-    this.aimRain(lon, lat, p.heightKm);
+    if (this.parts.rain > 0) this.aimRain(lon, lat, p.heightKm);
+    this.o.onAim?.({ lon, lat, heightKm: p.heightKm, frame: this.frame });
   }
   private aimRain(lon: number, lat: number, heightKm: number): void {
     const over = lon > GRID.west - 6 && lon < GRID.west + GRID.w * GRID.step + 6 && lat > GRID.north - GRID.h * GRID.step - 5 && lat < GRID.north + 5;
@@ -184,7 +221,10 @@ export class CloudView implements CustomLayerInterface {
       case "rain": if (m.which === "rainNear" && !this.frame) return; this.times.rainMs = m.atMs; this.times.rainLevels = m.levels; delete this.times.failed.rain; this.said(); break;
       default: break;
     }
-    const name = (x: Told): string => (x.type === "face" ? `${x.which}${x.face},${x.n}` : x.type === "rain" ? x.which : x.type), key = name(m);
+    this.take(m);
+  }
+  private take(m: Told | RadarTold): void {
+    const name = (x: Told | RadarTold): string => (x.type === "face" ? `${x.which}${x.face},${x.n}` : x.type === "radarFace" ? `radar${x.face}` : x.type === "rain" ? x.which : x.type), key = name(m);
     this.inbox = this.inbox.filter((x) => name(x) !== key);
     this.inbox.push(m);
     this.map.triggerRepaint();
@@ -197,6 +237,8 @@ export class CloudView implements CustomLayerInterface {
       if (m.type === "noise") r.setNoise(m.dots);
       else if (m.type === "face") { r.setFace(m.which, m.face, m.dots, m.n); if (m.which === "low" || m.n < 512) light -= 0.8; }
       else if (m.type === "close") { r.setClose(m.frame, m.dots, m.sure); this.times.close = m.name && m.atMs ? { name: m.name, atMs: m.atMs } : null; this.said(); light++; }
+      else if (m.type === "radarFace") { r.setRadarFace(m.face, m.dots, m.n); light -= 0.5; }
+      else if (m.type === "radarClose") r.setRadarClose(m.frame, m.dots, m.n);
       else if (m.type === "rain") { r.setRain(m.which, m.frame, m.block); light++; }
       light++;
     }
@@ -224,7 +266,7 @@ export class CloudView implements CustomLayerInterface {
     }
     if (this.error || gl.isContextLost()) return;
     if (!this.r) {
-      if ("texStorage3D" in gl) { this.r = new CloudRenderer(gl, this.budget); this.error = this.r.error; } else this.error = "no WebGL2";
+      if ("texStorage3D" in gl) { this.r = new CloudRenderer(gl, this.budget, this.o.look); this.r.parts = this.shares(); this.error = this.r.error; } else this.error = "no WebGL2";
       if (this.error) { console.warn("[VT] 3D clouds:", this.error); this.said(); return; }
     }
     this.r!.taller = taller; this.r!.low = Math.min(1, Math.max(0, (1 - globe) / 0.04));
@@ -278,7 +320,7 @@ export class CloudView implements CustomLayerInterface {
     if (now - this.swapAt < SWAP_MS + 40) again = true;
     if (!this.sharp && this.pose && now - this.movedAt > SETTLE_MS) { this.sharp = true; this.pass = 0; again = true; this.aim(); }
     else if (!this.sharp && this.pose && this.frame && now - this.aimedAt > DRAG_MS) this.aim(true);
-    if (now - this.askedAt > REFRESH_MS && !this.o.hidden?.()) this.ask();
+    if (this.parts.clouds > 0 && now - this.askedAt > REFRESH_MS && !this.o.hidden?.()) this.ask();
     if (this.sharp && this.pose && this.rainFor === "" && now - this.rainAskedAt > 20_000) this.aim();
     if (this.sharp && this.now() - this.sunAt > SUN_MS) this.redraw();
     if (again && !this.o.hidden?.()) this.map.triggerRepaint();

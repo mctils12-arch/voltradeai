@@ -207,15 +207,24 @@ export function worldFace(sky: Sky, face: number, n: number): Uint8Array {
   mend(out, n, 2);
   return out;
 }
-/** One face of the small cube beside it: where low cloud starts, the ground, the height where it freezes, and how high the hills around reach (the model's ground is a mean: its peaks stand a fifth higher). */
+/** how high the hills around a spot reach, stored: the model's ground is a mean, its peaks stand a fifth higher */
+function peaksAt(ground: Float32Array, lon: number, lat: number, here = sampleGrid(ground, lon, lat)): number {
+  for (const [a, b] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) here = Math.max(here, sampleGrid(ground, lon + a, Math.max(-90, Math.min(90, lat + b))));
+  return Math.min(255, Math.max(0, Math.round((here * 1.2) / M_STEP)));
+}
+/** The small cube of a view without clouds: only the hills count. */
+export function hillsFace(ground: Float32Array, face: number, n: number): Uint8Array {
+  const out = new Uint8Array(n * n * 4);
+  for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o += 4) { const [lon, lat] = lonLatOf(cubeDir(face, ((x + 0.5) / n) * 2 - 1, ((y + 0.5) / n) * 2 - 1)); out[o + 1] = Math.min(255, Math.max(0, Math.round(sampleGrid(ground, lon, lat) / M_STEP))); out[o + 3] = peaksAt(ground, lon, lat); }
+  return out;
+}
+/** One face of the small cube beside it: where low cloud starts, the ground, the height where it freezes, and how high the hills around reach. */
 export function lowFace(sky: Sky, face: number, n: number): Uint8Array {
   const out = new Uint8Array(n * n * 4);
   for (let y = 0, o = 0; y < n; y++) for (let x = 0; x < n; x++, o += 4) {
     const [lon, lat] = lonLatOf(cubeDir(face, ((x + 0.5) / n) * 2 - 1, ((y + 0.5) / n) * 2 - 1)), u = sky.under(lon, lat);
     [u.base, u.ground, sky.heightOf(lon, lat, 273.15)].forEach((v, i) => { out[o + i] = Math.min(255, Math.max(0, Math.round(v / M_STEP))); });
-    let peaks = u.ground;
-    for (const [a, b] of [[1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2]]) peaks = Math.max(peaks, sampleGrid(sky.air.fields.ground, lon + a, Math.max(-90, Math.min(90, lat + b))));
-    out[o + 3] = Math.min(255, Math.round((peaks * 1.2) / M_STEP));
+    out[o + 3] = peaksAt(sky.air.fields.ground, lon, lat, u.ground);
   }
   return out;
 }

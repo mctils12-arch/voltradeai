@@ -86,6 +86,18 @@ async function readRun(runMs: number, fhour: number, get: FetchLike, soon?: Earl
   return { runMs, validMs, t, z: heights(t, up[0]), fields: { ...fields, z500: up[0] } };
 }
 
+/** The height of the ground alone, m: for a view with no clouds in it. */
+export async function loadGround(atMs: number, get: FetchLike, nowMs = Date.now()): Promise<Float32Array> {
+  let last: unknown = null;
+  for (const { runMs, fhour } of gfsRuns(atMs, nowMs)) try {
+    const url = gfsUrl(runMs, fhour), ir = await get(`${url}.idx`);
+    if (!ir.ok) throw new Error(`GFS index: HTTP ${ir.status}`);
+    const r = idxRange(await ir.text(), ...FIELDS.ground);
+    if (r) return decodeGrib2(await readRange(url, r[0], r[1], get)).values;
+  } catch (e) { last = e; }
+  throw last instanceof Error ? last : new Error("NOAA's forecast model did not answer");
+}
+
 /** Height of every pressure level, from the 500 hPa one and the air's own temperature between levels (hydrostatic balance). */
 export function heights(t: readonly Float32Array[], z500: Float32Array): Float32Array[] {
   const mid = AIR_LEVELS.indexOf(500), out = AIR_LEVELS.map(() => new Float32Array(z500.length));

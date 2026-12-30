@@ -12,11 +12,14 @@ import { VOLUME } from "./radar.ts";
 import { EARTH_KM, dirOf, type Frame, type V3 } from "./geo.ts";
 import type { CloudPose } from "./camera.ts";
 import { EFFORT, type Effort } from "./pace.ts";
+import { PLAIN_LOOK, type RainLook } from "./rainLook.ts";
 
 type Gl = WebGL2RenderingContext;
 interface Pass { program: WebGLProgram; at: (name: string) => WebGLUniformLocation | null; checked: boolean }
 
 export interface Budget { pixels: number; moving: number; steps: number; movingSteps: number; world: number; close: number; rain: [number, number]; rainNear: number }
+/** how much is wanted of the clouds and of the rain, 0..1; `classic`: rain in the weather radar's own colours */
+export interface Parts { clouds: number; rain: number; classic: boolean }
 /** what a computer and a phone are given: pixels walked at rest and on the move, steps a pixel, and the pictures' sizes */
 export const BUDGET: Record<"wide" | "narrow", Budget> = {
   wide: { pixels: 200_000, moving: 50_000, steps: 44, movingSteps: 30, world: 768, close: 768, rain: [512, 288], rainNear: 320 },
@@ -51,7 +54,10 @@ export class CloudRenderer {
   private shots!: [Shot, Shot];
   private now = 0;
   private small = { w: 0, h: 0 };
-  private squares: Record<"close" | "rain" | "rainNear", { frame: Frame | null; on: number }> = { close: { frame: null, on: 0 }, rain: { frame: null, on: 0 }, rainNear: { frame: null, on: 0 } };
+  private squares: Record<"close" | "rain" | "rainNear" | "radar", { frame: Frame | null; on: number }> = { close: { frame: null, on: 0 }, rain: { frame: null, on: 0 }, rainNear: { frame: null, on: 0 }, radar: { frame: null, on: 0 } };
+  /** what is wanted of each part, 0..1, and whether the rain wears the weather radar's colours */
+  parts: Parts = { clouds: 1, rain: 1, classic: false };
+  private radarFaces = 0; private radarOn = 0; private readonly look: RainLook;
   private room = new Set<string>();
   /** what the map's own sky looks like where it meets the ground */
   horizon: V3 = [0.725, 0.831, 0.933];
@@ -66,8 +72,8 @@ export class CloudRenderer {
   private fine = false;
   private later: { COMPLETION_STATUS_KHR: number } | null = null;
 
-  constructor(gl: Gl, budget: Budget) {
-    this.gl = gl; this.budget = budget;
+  constructor(gl: Gl, budget: Budget, look: RainLook = PLAIN_LOOK) {
+    this.gl = gl; this.budget = budget; this.look = look;
     try { this.setup(gl); } catch (e) { this.error = String(e); this.dispose(); }
   }
 
@@ -97,7 +103,7 @@ export class CloudRenderer {
   private setup(gl: Gl): void {
     // the flat map and the globe walk differently; both are made at once, beside the page's own work, so neither is waited for later
     this.smooth = this.pass(CLOUD_VERT, SMOOTH);
-    this.walk = [false, true].map((f) => this.pass(CLOUD_VERT, CLOUD_FRAG(f))); this.join = [false, true].map((f) => this.pass(CLOUD_VERT, JOIN(f))); this.air = [false, true].map((f) => this.pass(CLOUD_VERT, AIR(f)));
+    this.walk = [false, true].map((f) => this.pass(CLOUD_VERT, CLOUD_FRAG(f, this.look))); this.join = [false, true].map((f) => this.pass(CLOUD_VERT, JOIN(f))); this.air = [false, true].map((f) => this.pass(CLOUD_VERT, AIR(f)));
     this.later = gl.getExtension("KHR_parallel_shader_compile");
     this.vao = gl.createVertexArray();
     this.fine = !!(gl.getExtension("EXT_color_buffer_float") ?? gl.getExtension("EXT_color_buffer_half_float"));
@@ -109,6 +115,7 @@ export class CloudRenderer {
     gl.texStorage2D(gl.TEXTURE_CUBE_MAP, 1, gl.RGBA8, 64, 64);
     // the close-up and the rain get their room when there is something to put in it, and give it back
     this.make("close", gl.TEXTURE_2D, c, true); this.make("sure", gl.TEXTURE_2D, c); this.make("rain", gl.TEXTURE_3D, c); this.make("rainNear", gl.TEXTURE_3D, c);
+    this.make("radarWorld", gl.TEXTURE_CUBE_MAP, c, true); this.make("radarClose", gl.TEXTURE_2D, c);
     this.make("noise", gl.TEXTURE_3D, gl.REPEAT);
     gl.texStorage3D(gl.TEXTURE_3D, 1, gl.RGBA8, NOISE_SIZE, NOISE_SIZE, NOISE_SIZE);
     const shot = (n: string): Shot => { this.make(`${n}Color`, gl.TEXTURE_2D, c); this.make(`${n}Far`, gl.TEXTURE_2D, c); return { fbo: gl.createFramebuffer()!, color: this.tex[`${n}Color`], far: this.tex[`${n}Far`], pose: null, part: [1, 1] }; };
@@ -152,13 +159,34 @@ export class CloudRenderer {
     gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, w, h, VOLUME.nz, gl.RED, gl.UNSIGNED_BYTE, block);
     this.squares[which] = { frame, on: 1 };
   }
-  drop(which: "close" | "rain" | "rainNear"): void {
-    this.squares[which] = { frame: null, on: 0 };
+  /** Echoes from the world's other radars: a face of n x n, strength (dBZ x 3) and how high it reaches (of 19.1 km). Shown once all six are there. */
+  setRadarFace(face: number, dots: Uint8Array, n: number): void {
+    const gl = this.gl;
+    if (this.radarSize !== n) { this.drop("radarWorld"); this.radarSize = n; }
+    this.unpack(); this.use(0, gl.TEXTURE_CUBE_MAP, this.tex.radarWorld);
+    if (!this.room.has("radarWorld")) { this.room.add("radarWorld"); gl.texStorage2D(gl.TEXTURE_CUBE_MAP, Math.floor(Math.log2(n)) - 1, gl.RG8, n, n); }
+    gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, 0, 0, n, n, gl.RG, gl.UNSIGNED_BYTE, dots);
+    if ((this.radarFaces |= 1 << face) !== 63) return;
+    gl.generateMipmap(gl.TEXTURE_CUBE_MAP); this.radarOn = 1;
+  }
+  setRadarClose(frame: Frame, dots: Uint8Array, n: number): void {
+    const gl = this.gl;
+    if (this.radarNear !== n) { this.drop("radarClose"); this.radarNear = n; }
+    this.unpack(); this.use(0, gl.TEXTURE_2D, this.tex.radarClose);
+    if (!this.room.has("radarClose")) { this.room.add("radarClose"); gl.texStorage2D(gl.TEXTURE_2D, 1, gl.RG8, n, n); }
+    gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, n, n, gl.RG, gl.UNSIGNED_BYTE, dots);
+    this.squares.radar = { frame, on: 1 };
+  }
+  private radarSize = 0; private radarNear = 0;
+  drop(which: "close" | "rain" | "rainNear" | "radarWorld" | "radarClose"): void {
+    if (which === "radarWorld") { this.radarFaces = this.radarOn = 0; } else this.squares[which === "radarClose" ? "radar" : which] = { frame: null, on: 0 };
     if (!this.room.delete(which)) return;
     const gl = this.gl, flat = which === "close";
+    if (which === "radarWorld" || which === "radarClose") { gl.deleteTexture(this.tex[which]); this.make(which, which === "radarWorld" ? gl.TEXTURE_CUBE_MAP : gl.TEXTURE_2D, gl.CLAMP_TO_EDGE, which === "radarWorld"); return; }
     for (const n of flat ? ["close", "sure"] : [which]) { gl.deleteTexture(this.tex[n]); this.make(n, flat ? gl.TEXTURE_2D : gl.TEXTURE_3D, gl.CLAMP_TO_EDGE, n === "close"); }
   }
-  get ready(): boolean { return this.half >= 0; }
+  get hasWorld(): boolean { return this.half >= 0; }
+  get ready(): boolean { return (this.parts.clouds > 0 && this.half >= 0) || ((this.parts.clouds <= 0 || this.parts.classic) && this.parts.rain > 0 && (!!this.squares.rain.frame || !!this.squares.rainNear.frame || this.radarOn > 0)); }
 
   /** Are the programs for this map made? Never waits for them where the browser can tell; sets `error` when one can't be. */
   made(flat: boolean): boolean {
@@ -220,14 +248,14 @@ export class CloudRenderer {
     this.rays(p, { ...wide, fwd: wide.fwd.map((x, i) => x + wide.right[i] * jx + wide.up[i] * jy) as unknown as V3 });
     this.v3(p, "sun", sun); this.v3(p, "sunRay", pose.flat ? sunOnFlat(pose, sun) : sun);
     gl.uniform1i(p.at("steps"), Math.round((sharp ? b.steps : b.movingSteps) * effort.steps));
-    gl.uniform1i(p.at("quick"), sharp ? 0 : 1); gl.uniform1f(p.at("taller"), this.taller); gl.uniform1f(p.at("rough"), Math.max(0, this.half));
+    gl.uniform1i(p.at("quick"), sharp ? 0 : 1); gl.uniform1f(p.at("taller"), this.taller); gl.uniform1f(p.at("clouds"), this.half < 0 ? 0 : this.parts.clouds); gl.uniform1f(p.at("wet"), this.parts.rain); gl.uniform1f(p.at("classic"), this.parts.classic ? 1 : 0); gl.uniform1f(p.at("radarOn"), this.radarOn ? (this.squares.radar.frame ? 2 : 1) : 0); this.square(p, "radarAt", this.squares.radar); gl.uniform1f(p.at("rough"), Math.max(0, this.half));
     gl.uniform1f(p.at("grain"), sharp ? 0.09 : 0.35);
     gl.uniform1f(p.at("pixel"), (2 * Math.hypot(wide.up[0], wide.up[1], wide.up[2])) / ph);
     gl.uniform1f(p.at("nearKm"), Math.min(5, Math.max(0.8, pose.heightKm * 0.8)));
     const over = pose.heightKm; gl.uniform1f(p.at("dense"), 1 + 3.5 * Math.min(1, Math.max(0, (40 - over) / 34))); gl.uniform1f(p.at("rim"), pose.flat ? 0 : 0.42 * Math.min(1, Math.max(0, (over - 80) / 400))); gl.uniform1f(p.at("reach"), over > 400 ? 1e6 : Math.sqrt(12742 * over) + 480);
     gl.uniform1f(p.at("seed"), sharp ? (pass * 0.618034) % 1 : (this.seed = (this.seed + 0.618034) % 1));
     this.square(p, "closeAt", this.squares.close); this.square(p, "rainAt", this.squares.rain); this.square(p, "rainNearAt", this.squares.rainNear);
-    const units: Array<[string, number]> = [["world", gl.TEXTURE_CUBE_MAP], ["low", gl.TEXTURE_CUBE_MAP], ["close", gl.TEXTURE_2D], ["sure", gl.TEXTURE_2D], ["rain", gl.TEXTURE_3D], ["rainNear", gl.TEXTURE_3D], ["noise", gl.TEXTURE_3D]];
+    const units: Array<[string, number]> = [["world", gl.TEXTURE_CUBE_MAP], ["low", gl.TEXTURE_CUBE_MAP], ["close", gl.TEXTURE_2D], ["sure", gl.TEXTURE_2D], ["rain", gl.TEXTURE_3D], ["rainNear", gl.TEXTURE_3D], ["noise", gl.TEXTURE_3D], ["radarWorld", gl.TEXTURE_CUBE_MAP], ["radarClose", gl.TEXTURE_2D]];
     units.forEach(([n, target], i) => { this.use(i, target, this.tex[n]); gl.uniform1i(p.at(n), i); });
     gl.bindFramebuffer(gl.FRAMEBUFFER, this.raw.fbo);
     gl.viewport(0, 0, pw, ph);
