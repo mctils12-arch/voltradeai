@@ -134,7 +134,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
   });
 
   return (
-    <div>
+    <div className="vt-scan">
       {/* Status + refresh */}
       <div style={{ display: 'flex', alignItems: 'center', gap: '0.75rem', marginBottom: '1rem', flexWrap: 'wrap' }}>
         <p style={{ flex: 1, fontSize: '0.82rem', color: 'var(--text-secondary)', margin: 0 }}>
@@ -145,6 +145,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
         <button
           onClick={() => refetch()}
           disabled={isFetching}
+          className="vt-tp-link"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -165,7 +166,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
 
       {/* Sector Heatmap — the one block a compact panel drops */}
       {!compact && (
-        <div style={{
+        <div className="vt-tp-box" style={{
           marginBottom: "1.5rem",
           background: "rgba(0, 8, 20, 0.6)",
           border: "1px solid rgba(77, 159, 255, 0.1)",
@@ -183,6 +184,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
           letterSpacing: "0.08em", marginRight: 4,
         }}>VIEW:</span>
         <button
+          className="vt-tp-choice" aria-pressed={viewMode === "table"}
           onClick={() => setViewMode("table")}
           style={{
             padding: "6px 14px", borderRadius: 4, fontSize: 11, fontWeight: 600,
@@ -197,6 +199,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
           TABLE
         </button>
         <button
+          className="vt-tp-choice" aria-pressed={viewMode === "heatmap"}
           onClick={() => setViewMode("heatmap")}
           style={{
             padding: "6px 14px", borderRadius: 4, fontSize: 11, fontWeight: 600,
@@ -255,6 +258,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
             return (
               <button
                 key={f}
+                className="vt-tp-choice" aria-pressed={active}
                 onClick={() => setFilter(f)}
                 style={{
                   padding: "5px 12px",
@@ -385,7 +389,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
 
       {/* Table view */}
       {viewMode === "table" && (
-        <div style={{
+        <div className="vt-tp-rows" style={{
           background: 'rgba(0, 8, 20, 0.6)',
           border: '1px solid rgba(77, 159, 255, 0.1)',
           borderRadius: '8px',
@@ -471,6 +475,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
                     ] as { key: SortKey; label: string }[]).map(col => (
                       <th
                         key={col.key}
+                        aria-sort={sortKey === col.key ? (sortDir === "asc" ? "ascending" : "descending") : "none"}
                         onClick={() => handleSort(col.key)}
                         style={{
                           padding: "10px 14px",
@@ -608,7 +613,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
         </div>
       )}
 
-      <p style={{
+      <p className="vt-tp-note" style={{
         fontSize: '0.72rem',
         color: '#4a5c70',
         marginTop: '0.875rem',

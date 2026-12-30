@@ -204,7 +204,7 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
   };
 
   return (
-    <div>
+    <div className="vt-wl">
       {/* Sign up reminder */}
       {!isLoggedIn && (
         <div style={{
@@ -334,7 +334,7 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
 
       {/* Table */}
       {tickers.length === 0 ? (
-        <div style={{
+        <div className="vt-tp-box" style={{
           padding: '3rem 1rem',
           textAlign: 'center',
           background: 'var(--bg-card)',
@@ -362,7 +362,7 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
           </p>
         </div>
       ) : (
-        <div style={{
+        <div className="vt-tp-box" style={{
           background: 'var(--bg-card)',
           border: '1px solid var(--border)',
           borderRadius: '16px',
@@ -394,7 +394,7 @@ export function WatchlistBody({ onSelectTicker, authenticated }: { onSelectTicke
         </div>
       )}
 
-      <p style={{
+      <p className="vt-tp-note" style={{
         fontSize: '0.72rem',
         color: 'var(--text-tertiary)',
         marginTop: '1.25rem',

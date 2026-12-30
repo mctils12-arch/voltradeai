@@ -981,7 +981,7 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
           <div className="space-y-3">
 
             {metrics.gex !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
+              <div className="vt-tp-say" style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-semibold text-slate-200">GEX Regime</span>
                   <span className={`text-xs font-bold ${metrics.gex_regime === 'pinned' ? 'text-amber-400' : 'text-blue-400'}`}>
@@ -999,7 +999,7 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
             )}
 
             {metrics.iv_rank !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
+              <div className="vt-tp-say" style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-semibold text-slate-200">IV Rank (1-Year)</span>
                   <span className={`text-xs font-bold ${metrics.iv_rank > 75 ? 'text-rose-400' : metrics.iv_rank < 30 ? 'text-emerald-400' : 'text-amber-400'}`}>
@@ -1018,7 +1018,7 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
             )}
 
             {metrics.flow_signal && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
+              <div className="vt-tp-say" style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-semibold text-slate-200">Options Flow</span>
                   <span className={`text-xs font-bold ${
@@ -1041,7 +1041,7 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
             )}
 
             {metrics.rsi_14 !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
+              <div className="vt-tp-say" style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-semibold text-slate-200">RSI — 14 Day</span>
                   <span className={`text-xs font-bold font-mono ${
@@ -1062,7 +1062,7 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
             )}
 
             {metrics.mfi !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
+              <div className="vt-tp-say" style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-semibold text-slate-200">Money Flow Index (MFI)</span>
                   <span className={`text-xs font-bold font-mono ${
@@ -1083,7 +1083,7 @@ export function VolMetricsPanel({ metrics, skew, atm_iv, rv20 }: {
             )}
 
             {metrics.insider_net !== undefined && (
-              <div style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
+              <div className="vt-tp-say" style={{ padding: '8px 10px', background: 'rgba(0, 20, 40, 0.5)', borderRadius: '8px' }}>
                 <div className="flex items-center justify-between mb-1">
                   <span className="text-xs font-semibold text-slate-200">Insider Net Activity (90 days)</span>
                   <span className={`text-xs font-bold font-mono ${metrics.insider_net > 0 ? 'text-emerald-400' : metrics.insider_net < 0 ? 'text-rose-400' : 'text-slate-400'}`}>
@@ -1440,7 +1440,7 @@ export function RecommendationCard({ rec, ticker }: { rec: Recommendation; ticke
       <p className="text-sm text-slate-200 mt-3 leading-relaxed">{rec.reasoning}</p>
 
       {/* What exactly to do */}
-      <div style={{ marginTop: '12px', padding: '10px 12px', background: 'rgba(0, 20, 40, 0.6)', borderRadius: '10px', borderLeft: '3px solid var(--accent)' }}>
+      <div className="vt-tp-say" style={{ marginTop: '12px', padding: '10px 12px', background: 'rgba(0, 20, 40, 0.6)', borderRadius: '10px', borderLeft: '3px solid var(--accent)' }}>
         <div className="text-xs font-semibold text-slate-300 mb-1">What to do:</div>
         <div className="text-xs text-slate-400 leading-relaxed">
           {rec.action.includes('BUY STOCK') || rec.action.includes('Buy Stock') ? (

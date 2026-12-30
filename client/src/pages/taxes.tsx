@@ -153,7 +153,7 @@ export function TaxesBody() {
   return (
     <form noValidate onSubmit={e => { e.preventDefault(); if (!busy) void calculate(); }} style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       {/* Profile */}
-      <section style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
+      <section className="vt-tp-box" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
         <div style={{ fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 14 }}>Your profile</div>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 14 }}>
           <div>
@@ -225,7 +225,7 @@ export function TaxesBody() {
       </section>
 
       {/* Trades */}
-      <section style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
+      <section className="vt-tp-box" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
         <div style={{ display: "flex", justifyContent: "space-between", alignItems: "center", marginBottom: 14 }}>
           <div style={{ fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em" }}>Realized trades</div>
           <button type="button" onClick={addTrade} style={{ display: "flex", alignItems: "center", gap: 5, background: "rgba(77,159,255,0.12)", color: "#4d9fff", border: "1px solid rgba(77,159,255,0.3)", borderRadius: 6, padding: "5px 10px", fontSize: 12, cursor: "pointer" }}>
@@ -294,7 +294,7 @@ export function TaxesBody() {
             <Stat label="Effective rate on gains" value={pct(result.effective_rate_on_gains)} accent="#f5a623" big />
           </div>
 
-          <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
+          <div className="vt-tp-box" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
             <div style={{ fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 14 }}>Breakdown</div>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(200px, 1fr))", gap: "10px 28px", fontSize: 13 }}>
               <Line label={`Short-term gain (top bracket reached: ${pct(result.marginal_rate)})`} value={usd(result.short_term_gain)} />

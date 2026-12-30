@@ -18949,7 +18949,7 @@ async function main() {
               if (parseFloat(c.fontSize) < 11 && out.tiny.length < 400) out.tiny.push(`${c.fontSize} ${name(e)}`);
               for (const n of e.childNodes) {
                 if (n.nodeType !== 3 || out.broken.length >= 8) continue;
-                for (const w of n.textContent.matchAll(/[A-Za-z]{4,20}/g)) { const g = document.createRange(); g.setStart(n, w.index); g.setEnd(n, w.index + w[0].length); const tops = new Set([...g.getClientRects()].map((q) => Math.round(q.top))); if (tops.size > 1) { out.broken.push(`"${w[0]}" in ${name(e)}`); break; } }
+                for (const w of n.textContent.matchAll(/[A-Za-z]{4,20}/g)) { if (/\S*$/.exec(n.textContent.slice(0, w.index))[0].length + /^\S*/.exec(n.textContent.slice(w.index))[0].length > 34) continue; /* a setting's name longer than the line has to break somewhere */ const g = document.createRange(); g.setStart(n, w.index); g.setEnd(n, w.index + w[0].length); const tops = new Set([...g.getClientRects()].map((q) => Math.round(q.top))); if (tops.size > 1) { out.broken.push(`"${w[0]}" in ${name(e)}`); break; } }
               }
             }
             if (/^(BUTTON|INPUT|SELECT|SUMMARY)$/.test(e.tagName) || (e.tagName === "A" && c.display !== "inline") || e.getAttribute("role") === "button") {
@@ -18965,7 +18965,7 @@ async function main() {
             const q = kids.map((k) => k.getBoundingClientRect());
             for (let i = 1; i < q.length && out.over.length < 6; i++) for (let k = 0; k < i; k++) if (Math.min(q[i].right, q[k].right) - Math.max(q[i].left, q[k].left) > 3 && Math.min(q[i].bottom, q[k].bottom) - Math.max(q[i].top, q[k].top) > 3) { out.over.push(`${name(kids[k])} and ${name(kids[i])}`); break; }
           }
-          out.tiny = [out.tiny.length, ...out.tiny.slice(0, 3)]; out.small = [out.small.length, ...out.small.slice(0, 5)];
+          out.tiny = [out.tiny.length, ...[...new Map(out.tiny.map((t) => [t.replace(/ ".*/, ""), t])).values()].slice(0, 40)]; out.small = [out.small.length, ...out.small.slice(0, 5)];
           return out;
         });
         ppInfo[at] = m;

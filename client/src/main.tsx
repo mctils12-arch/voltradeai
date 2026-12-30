@@ -5,6 +5,7 @@ import "./phoneLayout.css";
 import "./mapClear.css";
 import "./mapTidy.css";
 import "./dataPhone.css";
+import "./tradePhone.css";
 import { installNoteFold } from "./lib/noteFold";
 import { startDeviceStore } from "./lib/deviceStore/client";
 

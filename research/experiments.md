@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-30 (owner-asked, on a call, 18:03 ET Dec 29) [PRODUCT] — THE TRADING AND OWNER PAGES GET THE PHONE DESIGN THE DATA PAGES HAVE (client/src/tradePhone.css new, main.tsx, pages/{analyze,scanner,news,watchlist,planner,taxes}.tsx class names only) (v1.0.2026)
+TERRITORY: T-CLIENT, below 640 px wide only: Analyze, Scanner, News, Research, Watchlist, Planner, Taxes, AI Engine, Forecast, Brain, Dossier. No server file, no figure, no wording changed. From 640 px up nothing changes. The stock page is not touched (its own release has it).
+ASK (the owner): "building out the whole website's phone UI … it just doesn't look great"; "any phone in general".
+FOUND at 360 x 780 and 412 x 915: boxes inside boxes on a 412 px screen, so a sentence had half its width; 8 to 10.5 px code lettering (152 pieces of it on the AI Engine alone); the scanner's table hid its last columns behind a sideways slide; the last decision on the AI Engine ran past the edge; controls that move a panel into a window, which a phone has no room for, beside every title.
+CHANGED: 1 panels are sections of one page between hairlines. 2 13 to 17 px text in the site's own type, figures at 19 to 27 px. 3 a choice is a plain word, the picked one underlined, and says so to a screen reader; a field is a line. 4 the scanner's five figures fit the page (the sixth column repeated what the colour and the sign say). 5 the pin and window controls stay on the computer; hold stays. 6 the AI Engine's last decision takes the lines it needs.
+TESTS: visual_check --page phonepages on the 14 states of these pages at 360 x 780, 384 x 832 and 412 x 915: nothing past the edge or sideways, no cut text, no word broken in the middle, nothing on top of its neighbour. The pages' own checks at 390, 768 and 1440.
+FALSIFIED BY: a trading page on a phone that slides sideways, or a control missing that did something there.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-30 (owner-asked, on a call, 18:03 ET Dec 29) [PRODUCT] — EVERY DATA PAGE HAS ONE PHONE DESIGN: PLAIN TYPE YOU CAN READ, A ROW'S NAME THEN ITS FACTS, NO BOXES (client/src/dataPhone.css new, lib/noteFold.ts new, main.tsx, pages/graph.tsx) (v1.0.2025)
 TERRITORY: T-CLIENT, the 59 pages built on .vt-filings-page, below 640 px wide only. No server file, no figure, no wording changed. From 640 px up nothing changes.
 ASK (the owner): "building out the whole website's phone UI … it just doesn't look great"; "any phone in general".
