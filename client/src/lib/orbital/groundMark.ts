@@ -3,13 +3,16 @@
 // Owner, 2026-12-28: "I dont like the way the ground dot looks at weird angle".
 // It was one 5 px dot lying flat on the ground: seen at a slant it turned into
 // a sliver, and with the satellite drawn hundreds of kilometres above it
-// nothing said that the two belong together. Now a target that always faces the
-// reader, and a dashed line straight up to the satellite. It only marks the
-// place: nothing about it moves the camera.
+// nothing said that the two belong together. So: a dashed line straight up to
+// the satellite. And, since 2026-12-29 ("it's painting almost like a shadow"),
+// the mark painted on the ground, over the hills, wide enough to read at a
+// slant (groundDotLayer). It only marks the place: nothing about it moves the
+// camera.
 
 import type { Map as MapLibreMap } from "maplibre-gl";
 import { ArcLayer } from "./arcLayer.js";
-import { GroundDotLayer } from "./groundDotLayer.js";
+import { ASK_POINTS, GroundDotLayer, askAt, besides, gentle } from "./groundDotLayer.js";
+import { mercatorToSphere } from "./occlusion.js";
 import { ARC_GAP } from "./orbitArc.js";
 import { lonLatToMercator } from "./satBuffer.js";
 
@@ -36,7 +39,8 @@ export class GroundMark {
   private line: ArcLayer | null = null;
   private dot: GroundDotLayer | null = null;
   private shown = false;
-  private ground: { m: number; to: number; at: number; asked: number } | null = null;
+  /** the 3D ground's height in the middle and around it (askAt): as drawn, and as last heard */
+  private ground: { m: Float64Array; to: Float64Array; at: number; asked: number } | null = null;
   /** `under`: the first layer that has to stay in front of the mark; `registry`: re-added by the page after a lost graphics context */
   constructor(private readonly map: MarkMap, private readonly under: string, private readonly registry: Map<string, unknown>) {}
 
@@ -49,7 +53,7 @@ export class GroundMark {
     const p = lonLatToMercator(at.lonDeg, at.latDeg);
     // on the flat map the world repeats: the copy the reader is looking at
     const x = p.x + Math.round((this.map.getCenter().lng + 180) / 360 - p.x);
-    const foot = { x, y: p.y, m: this.groundUnder(at, now) };
+    const g = this.groundUnder(x, p.y, now), foot = { x, y: p.y, m: g ? g[0] : 0, around: g };
     const px = Math.round(2 * Math.min(3, (globalThis as { devicePixelRatio?: number }).devicePixelRatio || 1));
     this.line?.setArcs([{ pts: plumbLine(foot, at.altKm), color: [1, 0.82, 0.4, 0.9], widthPx: px }]);
     this.dot?.set(foot);
@@ -67,16 +71,23 @@ export class GroundMark {
     this.dot = null;
   }
 
-  /** metres the 3D ground is drawn at under the craft; 0 on the flat map and the plain globe */
-  private groundUnder(at: Overhead, now: number): number {
-    if (!this.map.getTerrain()) { this.ground = null; return 0; }
-    const g = this.ground;
-    if (!g || now - g.asked >= ASK_MS) {
-      const h = this.map.queryTerrainElevation([at.lonDeg, at.latDeg]), to = h != null && Number.isFinite(h) ? h : g?.to ?? 0;
-      if (!g) { this.ground = { m: to, to, at: now, asked: now }; return to; }
-      g.to = to; g.asked = now;
+  /** metres the 3D ground is drawn at under the craft and around it; null on the flat map and the plain globe */
+  private groundUnder(x: number, y: number, now: number): Float64Array | null {
+    if (!this.map.getTerrain()) { this.ground = null; return null; }
+    const first = !this.ground, g = (this.ground ??= { m: new Float64Array(ASK_POINTS), to: new Float64Array(ASK_POINTS), at: now, asked: -Infinity });
+    if (now - g.asked >= ASK_MS) {
+      const span = this.dot?.spanRad ?? 0, n = mercatorToSphere(x, y, 0);
+      for (let i = 0; i < ASK_POINTS; i++) {
+        if (i && !span) { g.to[i] = g.to[0]; continue; } // not drawn yet: how wide it is is not known
+        const p = i ? besides(n, ...askAt(i, span), x) : { x, y };
+        const h = this.map.queryTerrainElevation([p.x * 360 - 180, (Math.atan(Math.sinh(Math.PI * (1 - 2 * p.y))) * 180) / Math.PI]);
+        if (h != null && Number.isFinite(h)) g.to[i] = h; else if (first) g.to[i] = i ? g.to[0] : 0; // else what was heard last
+      }
+      gentle(g.to);
+      g.asked = now;
     }
-    g.m += (g.to - g.m) * (1 - Math.exp(-Math.max(0, now - g.at) / EASE_MS));
+    const k = first ? 1 : 1 - Math.exp(-Math.max(0, now - g.at) / EASE_MS);
+    for (let i = 0; i < ASK_POINTS; i++) g.m[i] += (g.to[i] - g.m[i]) * k;
     g.at = now;
     return g.m;
   }
