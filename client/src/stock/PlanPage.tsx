@@ -91,7 +91,7 @@ function Picture({ p, r, now, x, v, setAt, fine }: { p: Plan; r: { lo: number; h
   }, []);
   const xs = [r.lo, ...p.bends.filter((b) => b > r.lo && b < r.hi), r.hi], ys = xs.map(p.pay), top = Math.max(...ys, 1), low = Math.min(...ys, -1);
   const X = (a: number) => ((a - r.lo) / (r.hi - r.lo)) * w, Y = (a: number) => TOP + (1 - (a - low) / (top - low)) * (H - TOP - FOOT), z = Y(0);
-  const line = xs.map((a, i) => `${i ? "L" : "M"}${X(a).toFixed(1)} ${Y(ys[i]).toFixed(1)}`).join(""), area = `${line}L${w} ${z}L0 ${z}Z`;
+  const line = xs.map((a, i) => `${i ? "L" : "M"}${X(a).toFixed(1)} ${Y(ys[i]).toFixed(1)}`).join(""), area = `${line}L${w} ${z}L0 ${z}z`;
   const ticks = Array.from({ length: Math.round((r.hi - r.lo) / r.step) + 1 }, (_, i) => r.lo + i * r.step), every = Math.max(1, Math.ceil((ticks.length * 58) / Math.max(w, 1)));
   const move = (e: Press<SVGSVGElement>) => { if (e.type === "pointermove" && !e.buttons) return; const b = e.currentTarget.getBoundingClientRect(); setAt(Math.min(r.hi, Math.max(r.lo, r.lo + Math.round((((e.clientX - b.left) / b.width) * (r.hi - r.lo)) / fine) * fine))); };
   return (
