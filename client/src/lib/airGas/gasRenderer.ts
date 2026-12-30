@@ -15,7 +15,7 @@ import { craftShaderKind } from "../models/programCache.ts";
 import { FrameProjection, customLayerTransition, inDoubles, projectFrameToScreen } from "../glElev.ts";
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
 import { EDGE_FRAG, EDGE_VERT, LAY_FRAG, LAY_VERT, THROUGH_FRAG, TINT_FRAG, TOP_VERT, WALL_VERT } from "./gasShader.ts";
-import { GAS_STRIDE, MARK_FAINT, MARK_KIND, MARK_OPEN, MAX_KINDS, NOISE_N, OPEN_TOP_M, flatRays, gasBoxes, gasGeometry, gasNoise, gasOrder, globeRays, insideOf, openAbove, runAwayKm, runShows, standOf, type GasBoxes, type GasGeometry, type GasKind, type GasRays, type GasRun, type GasShelf } from "./gasModel.ts";
+import { GAS_STRIDE, MARK_FAINT, MARK_KIND, MARK_OPEN, MAX_KINDS, NOISE_N, OPEN_TOP_M, flatRays, gasBoxes, gasNoise, gasOrder, gasWork, globeRays, insideOf, openAbove, runAwayKm, runShows, standOf, type GasBoxes, type GasGeometry, type GasKind, type GasRays, type GasRun, type GasShelf } from "./gasModel.ts";
 
 type Gl = WebGL2RenderingContext;
 interface Pass { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }
@@ -40,6 +40,7 @@ export class GasMesh {
   /** how often the see-through picture was made, and how often it was only laid down again */
   made = 0; laid = 0;
 
+  private work: Generator<void, GasGeometry> | null = null;
   private geo: GasGeometry | null = null;
   private boxes: GasBoxes | null = null;
   private gl: Gl | null = null;
@@ -69,13 +70,27 @@ export class GasMesh {
     kinds.slice(0, MAX_KINDS).forEach((k, i) => { this.colors.set(rgb(k.color), i * 3); this.dense[i] = k.dense; this.line[i] = k.line; });
   }
 
+  /** Takes effect once work() has got through them; until then the old ones stand. */
   setShelves(shelves: readonly GasShelf[]): void {
     if (this.disposed) return;
-    const kept = gasOrder(shelves), geo = gasGeometry(kept), old = this.geo;
-    // the same shelves read again (a list that is asked for every minute): nothing to do
-    if (old && old.corners.length === geo.corners.length && old.tops.length === geo.tops.length && old.corners.every((v, i) => v === geo.corners[i])) return;
-    this.geo = geo; this.boxes = gasBoxes(kept);
-    this.dirty = true; this.key = "";
+    this.work = gasWork(gasOrder(shelves));
+  }
+  /** Works on new shelves for about `ms`; true when there is nothing left to do. */
+  step(ms: number): boolean {
+    const work = this.work;
+    if (!work) return true;
+    const until = performance.now() + ms;
+    for (;;) {
+      const w = work.next();
+      if (!w.done) { if (performance.now() >= until) return false; continue; }
+      this.work = null;
+      const geo = w.value, old = this.geo;
+      // the same shelves read again (a list that is asked for every minute): nothing to do
+      if (old && old.corners.length === geo.corners.length && old.tops.length === geo.tops.length && old.corners.every((v, i) => v === geo.corners[i])) return true;
+      this.geo = geo; this.boxes = gasBoxes(geo);
+      this.dirty = true; this.key = "";
+      return true;
+    }
   }
   cornerCount(): number { return this.geo?.count ?? 0; }
   triangleCount(): number { return this.geo ? this.geo.tops.length / 3 : 0; }
@@ -321,7 +336,7 @@ export class GasMesh {
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.drop(this.gl); this.gl = null; this.geo = null; this.boxes = null;
+    this.drop(this.gl); this.gl = null; this.geo = null; this.boxes = null; this.work = null;
   }
 }
 

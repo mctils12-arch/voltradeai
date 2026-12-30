@@ -4,7 +4,7 @@ import { mat4, vec3, vec4 } from "gl-matrix";
 import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
 import {
-  GAS_STRIDE, MARK_CORNER, MARK_END, MARK_KIND, MARK_OPEN, NOISE_N, OPEN_FADE_M, OPEN_TOP_M,
+  GAS_STRIDE, MAX_SIDE_KM, MARK_CORNER, MARK_END, MARK_KIND, MARK_OPEN, NOISE_N, OPEN_FADE_M, OPEN_TOP_M,
   flatRays, gasBoxes, gasGeometry, gasNoise, gasOrder, globeRays, insideOf, openAbove, runAwayKm, runShows, standOf, type GasShelf,
 } from "./gasModel.ts";
 import { GasMesh, gasMegabytes, spans } from "./gasRenderer.ts";
@@ -14,7 +14,7 @@ const shelf = (over: Partial<GasShelf> = {}): GasShelf => ({ kind: 0, floorM: 0,
 
 test("gas geometry: a closed volume whichever way the file winds it — the triangles cover the outline once, holes left out, all facing up", () => {
   for (const back of [false, true]) {
-    const g = gasGeometry([shelf({ rings: [box(35.2, -80.9, 0.2, back), box(35.2, -80.9, 0.1, back)] })]);
+    const g = gasGeometry([shelf({ rings: [box(35.2, -80.9, 0.12, back), box(35.2, -80.9, 0.06, back)] })]);
     let sum = 0;
     for (let i = 0; i < g.tops.length; i += 3) {
       const p = [0, 1, 2].map((k) => g.tops[i + k] * GAS_STRIDE).map((o) => [g.corners[o], -g.corners[o + 1]]);
@@ -22,7 +22,7 @@ test("gas geometry: a closed volume whichever way the file winds it — the tria
       assert.ok(a > 0, "seen from above every triangle turns the same way"); sum += a;
     }
     const size = (r: [number, number][]): number => { const m = r.map(([x, y]) => lonLatToMercator(x, y)); return Math.abs(m.slice(0, -1).reduce((s, q, i) => s + q.x * m[i + 1].y - m[i + 1].x * q.y, 0) / 2); };
-    assert.ok(Math.abs(sum / (size(box(35.2, -80.9, 0.2)) - size(box(35.2, -80.9, 0.1))) - 1) < 1e-4, "the hole is a hole");
+    assert.ok(Math.abs(sum / (size(box(35.2, -80.9, 0.12)) - size(box(35.2, -80.9, 0.06))) - 1) < 1e-4, "the hole is a hole");
     // walls look outward: the outside runs one way, a hole the other
     const turn = (from: number): number => { let s = 0; for (let v = from; v < from + 4; v++) { const o = v * GAS_STRIDE; s += g.corners[o] * -g.corners[o + GAS_STRIDE + 1] - g.corners[o + GAS_STRIDE] * -g.corners[o + 1]; } return Math.sign(s); };
     assert.deepEqual([turn(0), turn(5)], [1, -1]);
@@ -39,6 +39,24 @@ test("gas geometry: a corner of the file is a corner of the drawing, to a metre;
   }
   assert.ok(g.corners[4 * GAS_STRIDE + 4] & MARK_END, "no wall runs on from one ring to the next");
   for (let v = 5; v < g.count; v++) { const k = g.corners[v * GAS_STRIDE + 4]; assert.equal(k & MARK_CORNER, 0); assert.equal(k & MARK_KIND, 2); }
+});
+
+test("an area the size of a state keeps its shape on a round earth: no side is long enough to cut under it, and nothing opens up between the parts", () => {
+  const big = shelf({ rings: [box(35.2, -80.9, 2.5), box(35.2, -80.9, 0.4)] }), g = gasGeometry([big]);
+  const at = (v: number): number[] => { const lon = g.corners[v * GAS_STRIDE] * 2 * Math.PI - Math.PI, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * g.corners[v * GAS_STRIDE + 1]))); return [Math.sin(lon) * Math.cos(lat), Math.sin(lat), Math.cos(lon) * Math.cos(lat)]; };
+  const km = (a: number, b: number): number => { const p = at(a), q = at(b); return Math.hypot(p[0] - q[0], p[1] - q[1], p[2] - q[2]) * 6371; };
+  const sides = new Map<string, number>(); let longest = 0;
+  for (let i = 0; i < g.tops.length; i += 3) for (let k = 0; k < 3; k++) {
+    const a = g.tops[i + k], b = g.tops[i + (k + 1) % 3]; longest = Math.max(longest, km(a, b));
+    sides.set(`${a},${b}`, (sides.get(`${a},${b}`) ?? 0) + 1);
+  }
+  assert.ok(longest <= MAX_SIDE_KM * 1.001, `${longest} km`); assert.ok((longest * 1000) ** 2 / (8 * 6_371_000) < 32, "under 32 m below the true arc");
+  // every side is walked once each way (inside) or lies on the outline, where a wall stands on the same two corners
+  const wall = new Set<string>(); for (let v = 0; v + 1 < g.count; v++) if (!(g.corners[v * GAS_STRIDE + 4] & MARK_END)) wall.add(`${v},${v + 1}`);
+  const same = (v: number): number => { const o = v * GAS_STRIDE; if (g.corners[o + 4] & MARK_END) for (let w = 0; w < v; w++) if (g.corners[w * GAS_STRIDE] === g.corners[o] && g.corners[w * GAS_STRIDE + 1] === g.corners[o + 1]) return w; return v; };
+  const walls = new Set([...wall].map((x) => { const [a, b] = x.split(",").map(Number); return `${a},${same(b)}`; }));
+  for (const [s, n] of sides) { assert.equal(n, 1); const back = s.split(",").reverse().join(","); assert.ok(sides.has(back) !== walls.has(s), `side ${s}`); }
+  assert.equal([...walls].filter((x) => !sides.has(x)).length, 0);
 });
 
 test("open shelves: no ceiling is drawn as one; the gas over the floor adds up to what it thins to", () => {
@@ -96,7 +114,7 @@ test("runs: what is in view is drawn, what is behind the earth or beside the win
 
 test("inside: only a shelf the camera is truly in counts, with how deep; not under its floor, over its ceiling or in its hole", () => {
   const core = shelf(), ring = shelf({ kind: 1, floorM: 1000, rings: [box(35.2, -80.9, 0.3), box(35.2, -80.9, 0.1)] });
-  const list = [core, ring], g = gasGeometry(list), b = gasBoxes(list);
+  const list = [core, ring], g = gasGeometry(list), b = gasBoxes(g);
   const at = (lon: number, altM: number): number[] => { const out: number[] = []; insideOf(g, b, { ...lonLatToMercator(lon, 35.2), altM }, (m, _c, deep) => { out.push(m & MARK_KIND, Math.round(deep / 100) * 100); }); return out; };
   assert.deepEqual(at(-80.9, 1500), [0, 1500]); assert.deepEqual(at(-80.9, 3500), []);
   assert.deepEqual(at(-80.7, 2900), [1, 100]); assert.deepEqual(at(-80.7, 500), [], "under the shelf"); assert.deepEqual(at(-80.4, 1500), []);
@@ -134,16 +152,16 @@ test("the renderer: a map at rest only lays its picture down again; another came
   const { gl, calls, live } = fakeGl(), map = { getContainer: () => ({ clientWidth: 1280, clientHeight: 720 }) } as unknown as MapLibreMap;
   const mesh = new GasMesh("test", map, [{ color: "#3b82f6", dense: 1, line: 1 }]);
   assert.equal(mesh.projector(), null, "no tap before the first frame");
-  mesh.onAdd(gl); mesh.setShelves([shelf()]);
+  mesh.onAdd(gl); mesh.setShelves([shelf()]); assert.equal(mesh.step(50), true);
   const a = argsFor(view(-80.9, 35.2, 60, 0.9)), frame = (x: CustomRenderMethodInput): void => { mesh.prerender(gl, x, 1); mesh.render(gl, x, 1); };
   frame(a); assert.equal(mesh.lastError, null); assert.deepEqual([mesh.made, mesh.laid], [1, 1]);
   const up = calls.bufferData;
   for (let i = 0; i < 20; i++) frame(a);
   assert.deepEqual([mesh.made, mesh.laid], [1, 21], "nothing changed: nothing is measured again");
-  mesh.setShelves([shelf()]); frame(a);
+  mesh.setShelves([shelf()]); mesh.step(50); frame(a);
   assert.equal(mesh.made, 1, "the same list read again is no change"); assert.equal(calls.bufferData, up);
   frame(argsFor(view(-80.9, 35.2, 61, 0.9))); assert.equal(mesh.made, 2);
-  mesh.setShelves([shelf({ ceilM: 2000 })]); frame(a); assert.equal(mesh.made, 3); assert.ok(calls.bufferData > up);
+  mesh.setShelves([shelf({ ceilM: 2000 })]); frame(a); assert.equal(mesh.made, 3, "the old ones stand until the new are ready"); mesh.step(50); frame(a); assert.equal(mesh.made, 4); assert.ok(calls.bufferData > up);
   const p = mesh.projector()!(-80.9, 35.2, 0); assert.ok(p && Number.isFinite(p.x));
   assert.ok(live.size > 0); mesh.dispose(); mesh.dispose(); assert.equal(live.size, 0, "every buffer, picture and program is freed");
   frame(a); assert.equal(live.size, 0, "a disposed one draws nothing");
@@ -152,9 +170,15 @@ test("the renderer: a map at rest only lays its picture down again; another came
 test("the renderer: a chip that can't is left alone after a few tries, and the map goes on", () => {
   const { gl } = fakeGl(); (gl as unknown as Record<string, unknown>).getExtension = () => null;
   const mesh = new GasMesh("test", { getContainer: () => ({ clientWidth: 800, clientHeight: 600 }) } as unknown as MapLibreMap, [{ color: "#3b82f6", dense: 1, line: 1 }]), said = console.error;
-  mesh.setShelves([shelf()]); console.error = () => {};
+  mesh.setShelves([shelf()]); mesh.step(50); console.error = () => {};
   try { for (let i = 0; i < 30; i++) { mesh.prerender(gl, argsFor(view(-80.9, 35.2, 60)), 1); mesh.render(gl, argsFor(view(-80.9, 35.2, 60)), 1); } } finally { console.error = said; }
   assert.equal(mesh.renderErrors, 6); assert.match(mesh.lastError ?? "", /half float/);
+});
+
+test("many shelves are worked through a slice at a time and come out the same", () => {
+  const mesh = new GasMesh("test", {} as unknown as MapLibreMap, [{ color: "#3b82f6", dense: 1, line: 1 }]), list = Array.from({ length: 3000 }, (_, i) => shelf({ rings: [box(30 + (i % 50) * 0.3, -110 + Math.floor(i / 50) * 0.5, 0.1)] }));
+  mesh.setShelves(list); let turns = 1; while (!mesh.step(0)) turns++;
+  assert.equal(turns, 3000); assert.equal(mesh.cornerCount(), gasGeometry(gasOrder(list)).count); assert.equal(mesh.step(0), true);
 });
 
 test("memory: the whole country's airspace and its picture stay under 12 MB", () => { assert.ok(gasMegabytes(187_000, 545_000) < 12); });

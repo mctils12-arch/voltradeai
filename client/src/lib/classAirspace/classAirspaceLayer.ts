@@ -35,6 +35,8 @@ export { maxFeatures, vramBudget };
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
+/** ms a frame for making the shapes of a landed file */
+const BUILD_MS = 6;
 const FADE_HALF_LIFE_MS = 160;
 const EMPTY: CaColumnsResult = { columns: [], skipped: 0, capped: 0, corners: 0, thinnedForBudget: false, byClass: { B: 0, C: 0, D: 0, E: 0 }, openSurface: 0, sheets: 0, sheetCorners: 0, sheetsThinned: false };
 
@@ -51,6 +53,7 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
   private pending: CaDoc | null | undefined = undefined;
   private result: CaColumnsResult = EMPTY;
   private alpha = 0;
+  private working = false;
   /** the sheets' own fade: the layer's fade-in times the envelope target, lerped per frame */
   private sheetAlpha = 0;
   private disposed = false;
@@ -102,7 +105,10 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
       }
       repaint = true;
     }
-    if (Math.abs(this.alpha - 1) > 0.004) {
+    // the shapes are made a slice a frame, and only then fade in
+    const working = this.working; this.working = !this.gas.step(BUILD_MS);
+    if (working && !this.working) repaint = true;
+    if (!this.working && Math.abs(this.alpha - 1) > 0.004) {
       this.alpha = lerpTowards(this.alpha, 1, FADE_HALF_LIFE_MS, dt);
       repaint = true;
     }

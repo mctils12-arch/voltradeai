@@ -36,6 +36,8 @@ export { maxFeatures, vramBudget };
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
+/** ms a frame for making the shapes of a landed file */
+const BUILD_MS = 6;
 const FADE_HALF_LIFE_MS = 120;
 const EMPTY: TfrColumnsResult = { columns: [], flatAreas: 0, unpairedRows: 0, feedRows: 0, aboveGround: 0, onGround: 0, groundAsked: true, groundNeeded: [], capped: 0 };
 /** how often the frame loop re-reads the cached ground while some is missing */
@@ -57,6 +59,7 @@ export class TfrColumnLayer implements CustomLayerInterface {
   private result: TfrColumnsResult = EMPTY;
   private rows: readonly FlightRestriction[] = [];
   private alpha = 0;
+  private working = false;
   private disposed = false;
   private readonly ground: GroundLookup;
   private readonly prefetch: (pts: ReadonlyArray<{ lon: number; lat: number }>) => void;
@@ -133,7 +136,10 @@ export class TfrColumnLayer implements CustomLayerInterface {
         }
       }
     }
-    if (Math.abs(this.alpha - 1) > 0.004) {
+    // the shapes are made a slice a frame, and only then fade in
+    const working = this.working; this.working = !this.gas.step(BUILD_MS);
+    if (working && !this.working) repaint = true;
+    if (!this.working && Math.abs(this.alpha - 1) > 0.004) {
       this.alpha = lerpTowards(this.alpha, 1, FADE_HALF_LIFE_MS, dt);
       repaint = true;
     }

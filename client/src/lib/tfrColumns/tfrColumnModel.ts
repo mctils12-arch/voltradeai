@@ -73,12 +73,12 @@ export const maxFeatures = 500;
 /** corners of one area; a longer outline is thinned evenly (the surface outline keeps every corner) */
 export const MAX_WALL_CORNERS = 512;
 
-/** a corner is one vertex (each ring's first is kept twice) and at most three indices of top and bottom; the rest is the see-through picture */
+/** a corner is one vertex and three indices of top and bottom, half as much again for wide areas cut smaller; the rest is the see-through picture */
 export function worstCaseBytes(n: number = maxFeatures): number {
-  return gasMegabytes(n * (MAX_WALL_CORNERS + 1), n * MAX_WALL_CORNERS * 3) * 2 ** 20;
+  return gasMegabytes(n * MAX_WALL_CORNERS * 1.5, n * MAX_WALL_CORNERS * 4.5) * 2 ** 20;
 }
-/** 500 areas x 512 corners (~8 MB) and the picture (~5 MB) worst case -> 14 MB budget. */
-export const vramBudget = 14;
+/** 500 areas x 512 corners (~12 MB) and the picture (~5 MB) worst case -> 18 MB budget. */
+export const vramBudget = 18;
 
 /** a tap inside a column's projected ceiling outline picks it */
 export interface TfrColumn {

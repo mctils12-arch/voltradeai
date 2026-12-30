@@ -137,13 +137,14 @@ export const MAX_TOTAL_CORNERS = 60_000;
 /** areas with no published ceiling have their own budget, so they never thin a B/C/D shelf */
 export const MAX_SHEET_RING_CORNERS = 4096;
 export const MAX_SHEET_CORNERS = 160_000;
-/** a corner is one vertex (each ring's first is kept twice) and at most three indices of top and bottom; the rest is the see-through picture */
+/** a corner is one vertex and three indices of top and bottom, and areas the size of a state are cut smaller: half as much again allows for it
+ *  (the real file needs a quarter; a test holds it inside the budget). The rest is the see-through picture */
 export function worstCaseBytes(corners: number = MAX_TOTAL_CORNERS, sheetCorners: number = MAX_SHEET_CORNERS): number {
-  return gasMegabytes(corners + sheetCorners + 2 * maxFeatures, (corners + sheetCorners) * 3) * 2 ** 20;
+  return gasMegabytes((corners + sheetCorners) * 1.5, (corners + sheetCorners) * 4.5) * 2 ** 20;
 }
-/** 220,000 corners (~7 MB) and the picture (~7 MB) worst case -> 15 MB budget; the walls alone were 39 MB.
- *  The FAA's file of 2026-12-23 has ~181,000 corners. */
-export const vramBudget = 15;
+/** 220,000 corners (~10 MB) and the picture (~5 MB) worst case -> 16 MB budget; the walls were 39 MB.
+ *  The FAA's file of 2026-12-23 has ~181,000 corners and needs ~12 MB with the picture. */
+export const vramBudget = 16;
 
 /** ref OVL (Class E ceilings only) = "to the overlying airspace": the FAA states no height.
  *  ref AGL (E5 floors only) = ft above the GROUND; g = the median terrain-model ground under the area
@@ -225,6 +226,9 @@ export function isOverlyingCeiling(row: Pick<CaRow, "hi"> | null | undefined): b
 
 /** Evenly thin a closed ring to at most `max` corners (+ the closing point). */
 export function thinRing(ring: ReadonlyArray<ReadonlyArray<number>>, max = MAX_WALL_CORNERS): Array<[number, number]> {
+  // nearly every ring: closed, short enough and sound, so it is used as it stands
+  const n = ring.length - 1;
+  if (n >= 3 && n <= max && ring[0][0] === ring[n][0] && ring[0][1] === ring[n][1] && ring.every((p) => p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1]))) return ring as unknown as Array<[number, number]>;
   const pts = ring.filter((p) => p.length >= 2 && Number.isFinite(p[0]) && Number.isFinite(p[1])).map((p) => [p[0], p[1]] as [number, number]);
   const closed = pts.length > 1 && pts[0][0] === pts[pts.length - 1][0] && pts[0][1] === pts[pts.length - 1][1];
   const open = closed ? pts.slice(0, -1) : pts;

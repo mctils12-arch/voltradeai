@@ -6,6 +6,7 @@ import { liveLayers, verifyLayerContract, fitsBudget } from "../../render/layerC
 import * as layerModule from "./classAirspaceLayer.ts";
 import { ClassAirspaceLayer } from "./classAirspaceLayer.ts";
 import { GAS_STRIDE, MARK_OPEN, MAX_KINDS, OPEN_TOP_M, gasGeometry } from "../airGas/gasModel.ts";
+import { gasMegabytes } from "../airGas/gasRenderer.ts";
 import {
   GAS_KINDS, gasShelvesOf, classAirspaceCard, classAirspaceStatusNote, columnsOf, limitM, limitWords, hoursWords, outlineFeatures,
   outlineLayerDefs, pickColumn, removeClassAirspaceOutlines, thinRing, worstCaseBytes, vramBudget, maxFeatures,
@@ -209,7 +210,9 @@ test("the committed file: every row draws, every height inside the band, the hig
   // no corner of the file is thinned away: a limit is where the FAA drew it
   const corners = doc.rows!.reduce((n, x) => n + x.r.reduce((m, ring) => m + ring.length - 1, 0), 0);
   assert.equal(r.corners + r.sheetCorners, corners);
-  assert.ok(gasGeometry(gasShelvesOf(r.columns)).tops.length > corners, "and every one of them has a top and a bottom");
+  const g = gasGeometry(gasShelvesOf(r.columns));
+  assert.ok(g.tops.length > corners, "and every one of them has a top and a bottom");
+  assert.ok(gasMegabytes(g.count, g.tops.length) <= vramBudget, `${gasMegabytes(g.count, g.tops.length)} MB, areas the size of a state cut smaller included`);
   for (let i = 0; i < doc.rows!.length; i += 97) assert.ok(classAirspaceCard(i, doc, U), `row ${i} opens a card`);
 });
 

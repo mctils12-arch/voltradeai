@@ -6,6 +6,7 @@ import { liveLayers, verifyLayerContract, fitsBudget } from "../../render/layerC
 import * as layerModule from "./tfrColumnLayer.ts";
 import { TfrColumnLayer, GROUND_CHECK_MS, GROUND_WAIT_MS } from "./tfrColumnLayer.ts";
 import { GAS_STRIDE, MAX_KINDS, gasGeometry } from "../airGas/gasModel.ts";
+import { lonLatToMercator } from "../orbital/satBuffer.ts";
 import { parseFlightRestrictions, RESTRICTION_KIND_COLOR, type FlightRestriction } from "../air/flightRestrictions.ts";
 import {
   areaCentre, gasShelvesOf, TFR_GAS_KINDS, columnFact, columnsOf, TFR_GROUND_SOURCE, columnStatusNote, limitHeight, pickColumn, thinRing, worstCaseBytes,
@@ -118,7 +119,9 @@ test("thinning: a long outline keeps at most MAX_WALL_CORNERS corners and stays 
 
 test("gas: every area keeps its corners, its published floor and ceiling and its kind's colour", () => {
   const r = columnsOf(rowsOf([MAYPORT])), shelves = gasShelvesOf(r.columns), g = gasGeometry(shelves);
-  assert.equal(g.count, 3 * 5, "one vertex a corner, each outline's first kept twice");
+  // nothing thinned away: each published corner is a corner of the drawing
+  const drawn = new Set(Array.from({ length: g.count }, (_, v) => `${g.corners[v * GAS_STRIDE].toFixed(6)},${g.corners[v * GAS_STRIDE + 1].toFixed(6)}`));
+  for (const c of r.columns) for (const [lon, lat] of c.ring) { const m = lonLatToMercator(lon, lat); assert.ok(drawn.has(`${Math.fround(m.x).toFixed(6)},${Math.fround(m.y).toFixed(6)}`)); }
   const heights = new Set<number>();
   for (let v = 0; v < g.count; v++) { heights.add(g.corners[v * GAS_STRIDE + 2]); heights.add(g.corners[v * GAS_STRIDE + 3]); }
   assert.deepEqual([...heights].sort((a, b) => a - b), [...new Set(r.columns.flatMap((c) => [Math.fround(c.floorM), Math.fround(c.ceilM)]))].sort((a, b) => a - b), "no height but the published ones");

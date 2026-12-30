@@ -129460,7 +129460,11 @@ STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E su
 
 **How (lib/airGas).** The two sides of every closed volume are added up per pixel (near side plus, far side minus), which gives the exact km looked through; that tints the map in the class' own colour, so a deep core is darker than a thin outer shelf. Edges are lines of constant width at the window's own sharpness. Limits stay exact: every corner of the FAA's file is kept (it was thinned to 96 a ring), and the soft grain inside never touches an edge. What lies under the ground, behind a hill (3D terrain on) or behind the earth is cut away.
 
-**Cost, measured.** Software GL (SwiftShader through ANGLE), 1280 x 720, the map with airspace against the same map with the old walls, median ms a frame: at rest 56 vs 49 (Charlotte from above), 86 vs 76 (tilted), 55 vs 104 (whole country); while turning 83 vs 55, 126 vs 77, 94 vs 99. At rest the volumes are not worked out again (`made` stays, only `laid` counts); a list read again unchanged uploads nothing. Graphics memory budget 15 MB (was 39) and 14 MB (was 20).
+**Cost, measured.** Software GL (SwiftShader through ANGLE), 1280 x 720, the map with airspace against the same map with the old walls, median ms a frame: at rest 55 vs 60 (Charlotte from above), 94 vs 99 (tilted), 85 vs 188 (whole country); while turning 82 vs 60, 138 vs 101, 123 vs 175. At 360 x 780, two pixels a point: at rest 47 vs 52, 84 vs 75, 61 vs 131; turning 68 vs 54, 106 vs 76, 79 vs 135. At rest the volumes are not worked out again (`made` stays, only `laid` counts); a list read again unchanged uploads nothing. The shapes of a landed file (about 230 ms of work) are made 6 ms a frame, so switching the row on does not stop the map. Graphics memory budget 16 MB (was 39) and 18 MB (was 20).
+
+**Found while testing.** A flat triangle between far corners cuts under the round earth (1.8 km over 300 km), so transition areas the size of a state first showed holes. Every side is now at most 40 km (80 km where only the outline's height counts), halved so that walls and tops share the same points; a test walks every side.
+
+**With the 3D clouds (v1.0.1995).** Drawn together over Charlotte, Detroit and Seattle from the real satellite data: airspace is laid over the clouds, so its limits stay readable through an overcast.
 
 **Order on the map.** Airspace lies over the ground, the drawn city and the 3D clouds, and under every plane, trail, ship, icon and name (`settleAirspace`), so those stay full strength and tappable.
 
