@@ -307,14 +307,15 @@ test("OpenSky: with credentials set it starts nothing in EITHER mode until a lic
   assert.ok(src.indexOf("legacyCallDecision(OPENSKY_PROVIDER_KEY, env)") < src.indexOf("new TokenCache("), "the licence is asked before any token is requested");
 });
 
-test("every server module that names an uncleared provider's host is one of the six gated paths", () => {
+test("every server module that names an uncleared provider's host is one of the seven gated paths", () => {
   const hostRe = /api\.airplanes\.live|opendata\.adsb\.fi|opensky-network\.org/;
   const naming = fs.readdirSync(HERE)
     .filter((f) => f.endsWith(".ts") && !f.endsWith(".test.ts"))
     .filter((f) => hostRe.test(fs.readFileSync(path.join(HERE, f), "utf8")))
     .sort();
   // CHANGED ASSERTION 2026-12-28: cltGround.ts (one airport, for its landings) is the sixth, behind the same gate
-  assert.deepEqual(naming, ["aircraftViewportRoute.ts", "cltGround.ts", "coverageGapFill.ts", "openskyGlobal.ts", "sweepFailover.ts", "trackedBackup.ts"],
+  // CHANGED ASSERTION 2026-12-29: usFeedCheck.ts (four measuring rounds, off by default) is the seventh, behind the same gate
+  assert.deepEqual(naming, ["aircraftViewportRoute.ts", "cltGround.ts", "coverageGapFill.ts", "openskyGlobal.ts", "sweepFailover.ts", "trackedBackup.ts", "usFeedCheck.ts"],
     "a new caller of airplanes.live, adsb.fi or OpenSky must go through the licence gate and be added here");
   const gate: Record<string, RegExp> = {
     "cltGround.ts": /legacyCallAllowed\(GROUND_PROVIDER, env\)/,
@@ -322,6 +323,7 @@ test("every server module that names an uncleared provider's host is one of the 
     "openskyGlobal.ts": /legacyCallDecision\(OPENSKY_PROVIDER_KEY, env\)/,
     "aircraftViewportRoute.ts": /await fetchDiscs\(plan, \{/, // gated inside fetchDiscs (test above)
     "sweepFailover.ts": /legacyCallAllowed\(p\.key, env\)/,
+    "usFeedCheck.ts": /legacyCallAllowed\(FI_KEY, env\)/,
     "trackedBackup.ts": /legacyCallAllowed\(TRACKED_BACKUP_PROVIDER, env\)/,
   };
   for (const f of naming) assert.match(fs.readFileSync(path.join(HERE, f), "utf8"), gate[f], `${f} passes the gate`);

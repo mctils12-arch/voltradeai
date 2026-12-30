@@ -82,6 +82,7 @@ export const ADSB_FI: AircraftProviderSpec = {
       "server/sweepFailover.ts (world-sweep failover, first provider)",
       "server/trackedBackup.ts (tracked planes' second source)",
       "server/cltGround.ts (Charlotte Douglas ground watch: one 10 nm area every 15 s, 6 AM to midnight there)",
+      "server/usFeedCheck.ts (four measuring rounds over the US, counts only; off unless US_FEED_CHECK=on)",
     ],
     gatedByEnv: [],
   },
