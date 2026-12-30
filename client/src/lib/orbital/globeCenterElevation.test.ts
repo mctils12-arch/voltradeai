@@ -149,10 +149,11 @@ test("tiles: whichever way the camera looks from under a craft, all the ground i
   const tr = new GlobeTransform({ minZoom: 0, maxZoom: 22, minPitch: 0, maxPitch: 180, renderWorldCopies: false });
   tr.resize(DESK.w, DESK.h); installGlobeCenterElevation(tr); setGlobeCenterElevationActive(true);
   type Id = { canonical: { x: number; y: number; z: number } };
-  for (const c of [ISS, HUBBLE, GPS]) for (const tilt of [60, 85, 90, 95, 105, 120, 150, 180]) {
+  const flat = { terrain: { getMinMaxElevation: () => ({ minElevation: null, maxElevation: null }) } }; // 3D ground on, no heights yet
+  for (const ground3d of [{}, flat]) for (const roll of [0, 180]) for (const c of [ISS, HUBBLE, GPS]) for (const tilt of [20, 60, 85, 90, 95, 105, 120, 150, 180]) {
     const range = rangeUnderKm(900, c.altKm, tilt);
-    put(tr, orbitPose(c, range, 30, tilt, vp(tr)));
-    const ids = coveringTiles(tr, { tileSize: 256, roundZoom: true, maxzoom: 19 }) as unknown as Id[];
+    put(tr, orbitPose(c, range, 30, tilt, vp(tr))); (tr as TestTransform & { setRoll(r: number): void }).setRoll(roll);
+    const ids = coveringTiles(tr, { tileSize: 256, roundZoom: true, maxzoom: 19, ...ground3d }) as unknown as Id[];
     assert.ok(ids.length < 160, `${ids.length} tiles at ${tilt}`);
     const { at } = orbitCamera(c, range, 30, tilt), inv = globeHalf(tr)!._globeViewProjMatrixNoCorrectionInverted;
     let ground = 0;
@@ -167,6 +168,7 @@ test("tiles: whichever way the camera looks from under a craft, all the ground i
       const y = 0.5 - Math.log(Math.tan(Math.PI / 4 + la / 2)) / (2 * Math.PI);
       assert.ok(ids.some(({ canonical: t }) => Math.floor(x * 2 ** t.z) === t.x && Math.floor(y * 2 ** t.z) === t.y), `hole at ${px.toFixed(2)},${py.toFixed(2)} tilt ${tilt} alt ${c.altKm}`);
     }
+    if (!ground && tilt > 120) assert.equal(ids.length, 0, `only space in the picture (tilt ${tilt}, alt ${c.altKm}${ground3d === flat ? ", 3D ground on" : ""}): nothing to load`);
     if (process.env.VT_SHOW) console.log(c.altKm, tilt, Math.round(range), "tiles", ids.length, "z", Math.min(...ids.map((i) => i.canonical.z)), Math.max(...ids.map((i) => i.canonical.z)), "ground samples", ground);
   }
 });

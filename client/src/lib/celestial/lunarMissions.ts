@@ -34,7 +34,7 @@
 //     between two surveyed points would be a guess.
 
 export type LunarOutcome = "landed" | "partial" | "crashed" | "impact_intentional";
-export type LunarKind = "crewed" | "robotic_lander" | "rover" | "sample_return" | "impactor";
+export type LunarKind = "crewed" | "robotic_lander" | "rover" | "sample_return" | "impactor" | "helicopter";
 export type LunarCoordConfidence = "surveyed_lro" | "published_precise" | "catalogued" | "estimated";
 
 /** An additional surveyed point belonging to the same mission (a rover's final
@@ -150,6 +150,7 @@ export const LUNAR_SITES: LunarSite[] = [
     region: "Taurus–Littrow valley", source_url: LROC_WAGNER,
     note: "Last crewed landing; the only geologist on the Moon. Longest traverses — the rover reached 7.6 km from the LM.",
     crew: { surface: ["Eugene Cernan", "Harrison Schmitt"], cmp: "Ronald Evans", evas: 3, eva_hours: 22.06, max_eva_km: 7.6, rover: true },
+    hardware: [{ label: "LRV final parking", lat: 20.1896, lon: 30.7769, uncertainty_m: 3.2 }],
   },
 
   // ── Soviet programme ───────────────────────────────────────────────────────
@@ -265,7 +266,8 @@ export const LUNAR_SITES: LunarSite[] = [
     coord_confidence: "surveyed_lro",
     region: "Mare Imbrium, near Sinus Iridum",
     source_url: "https://lroc.im-ldi.com/images/637",
-    note: "First soft landing since 1976. This is the LANDER's surveyed position; Yutu's final parked position is not precisely published, and its route (mapped in the literature) is not available as licensed data — so no rover line is drawn.",
+    note: "First soft landing since 1976. This is the LANDER's surveyed position; Yutu parked about 20 m south of it, on the same LROC list. Its route (mapped in the literature) is not available as licensed data, so no rover line is drawn.",
+    hardware: [{ label: "Yutu final parking", lat: 44.1208, lon: -19.5122, uncertainty_m: 12.9 }],
   },
   {
     id: "change4", mission: "Chang'e 4", agency: "CNSA", country: "China",

@@ -303,7 +303,8 @@ import {
   LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE,
 } from "@/lib/celestial/lunarMissions";
 import { OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
-import { bodyCard, moonSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
+import { bodyCard, surfaceSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
+import { MARS_SITES, marsSite } from "@/lib/celestial/marsMissions";
 import type { SpaceCaption, SpaceView } from "@/lib/celestial/spaceFrame";
 import { SpaceCredits } from "@/components/SpaceCredits";
 // the pref keeps its original storage key (vt.celestial.apolloSites) — renaming
@@ -2249,7 +2250,7 @@ const LegendPanel = memo(function LegendPanel({
                     {SHEET_KIND_ORDER.map((k) => (
                       <span key={k} className="vt-legend-chip" data-vt-class-airspace-sheet-legend={k}><i style={{ borderRadius: 1, height: 3, alignSelf: "center", background: SHEET_COLOR[k] }} /> {SHEET_LABEL[k]}</span>
                     ))}
-                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. A Class E area that rises 'to the overlying airspace' has no published ceiling, so it is outlined only. A transition area (Class E from 700 or 1,200 ft above the ground) is a thin level sheet at its floor, from the median ground under it; the real floor follows the ground, and the card gives the range. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
+                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. A Class E area that rises 'to the overlying airspace' has no published ceiling, so it is outlined only. A transition area (Class E from 700 or 1,200 ft above the ground) is a thin level sheet at its floor, from the median ground under it; the real floor follows the ground, and the card gives the range. Transition areas show from a regional view in, and their sheets only from close enough for their height to be seen. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
                   </>
                 )}
                 {enabled.gnss_cloud && (
@@ -3592,11 +3593,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const spaceId = `${kind}:${id}`;
     if (detailRef.current?.spaceId === spaceId) { setDetailMin(false); return; } // it is open: show it again, whatever view was asked for
     const read = () => {
-      if (kind === "moonsite") return moonSiteCard(id);
+      if (kind === "moonsite") return surfaceSiteCard(id);
       const b = spaceHandleRef.current?.getBodyCard(id);
       return b ? bodyCard(b) : null;
     };
-    const card = read(), site = kind === "moonsite" ? LUNAR_SITES.find((x) => x.id === id) : null;
+    const card = read(), site = kind === "moonsite" ? LUNAR_SITES.find((x) => x.id === id) ?? marsSite(id) : null;
     if (!card) return;
     clearTrail();
     setDetailMin(false);
@@ -20026,11 +20027,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                       status: celOrbits
                         ? "on — full ellipses Mercury–Neptune + 9 moons, real ephemeris"
                         : "off — orbit ellipses hidden" },
-                    { key: "apollo", name: "Lunar surface missions", icon: <Flag size={15} />,
+                    { key: "apollo", name: "Missions on the Moon and Mars", icon: <Flag size={15} />,
                       on: celApollo, toggle: () => setApolloSitesPref(!celApollo),
                       status: celApollo
-                        ? `on — ${LUNAR_SITES.length} sites, 1959–2025 (Apollo · Luna/Lunokhod · Surveyor · Chang'e · Chandrayaan-3 · SLIM · commercial landers · deliberate impacts) at published coordinates; click one for the mission card + fly-to. Visible only when the Moon fills enough of the view — ${LUNAR_SIDE_NOTE}`
-                        : "off — lunar mission markers hidden" },
+                        ? `on — ${LUNAR_SITES.length} sites, 1959–2025 (Apollo · Luna/Lunokhod · Surveyor · Chang'e · Chandrayaan-3 · SLIM · commercial landers · deliberate impacts) at published coordinates; click one for the mission card + fly-to. Visible only when the Moon fills enough of the view — ${LUNAR_SIDE_NOTE}. On Mars: ${MARS_SITES.length}, with the rovers where NASA last reported them`
+                        : "off. Mission markers hidden" },
                     // B6 REALISTIC LIGHTING (2026-08-13 report: "i want this
                     // feature to work on all planets... the missions are on the
                     // dark side and you would not be able to see them, that's
@@ -20139,6 +20140,23 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                           </span>
                         );
                       })}
+                      <span style={{ display: "block", marginBottom: 6 }}>
+                        <span className="vt-card-fact-l" style={{ display: "block", marginBottom: 3 }}>On Mars</span>
+                        <span style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {MARS_SITES.map((site) => (
+                            <button
+                              key={site.id}
+                              className="vt-preset-pill"
+                              data-vt-mars-flyto={site.id}
+                              aria-label={`Fly to the ${site.mission} site on Mars`}
+                              title={`${site.region}. ${site.status}`}
+                              style={{ borderColor: countryColor(site.country) }}
+                              onClick={() => spaceHandleRef.current?.flyToSite(site.id)}>
+                              {site.mission}
+                            </button>
+                          ))}
+                        </span>
+                      </span>
                       <span className="vt-field-note">
                         Click a mission to fly to its site — {LUNAR_SIDE_NOTE}.
                       </span>
@@ -20157,7 +20175,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                       </span>
                       <span className="vt-field-note">
                         Shape = mission type · colour = country (
-                        {["USA", "USSR", "China", "India", "Japan", "Israel"].map((c, i) => (
+                        {["USA", "USSR", "China", "India", "Japan", "Israel", "Europe"].map((c, i) => (
                           <span key={c}>{i ? " · " : ""}<span style={{ color: countryColor(c) }}>{c}</span></span>
                         ))}
                         ) · struck through = crashed · dashed ring = position never surveyed.
