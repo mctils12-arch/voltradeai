@@ -121,6 +121,11 @@ export const DIAG_PROBES = [
   // underlying-day; derived server-side for the same reason as chain_iv30;
   // same gate, read-only, indicative-feed label carried.
   "chain_vs",
+  // ADDED 2026-12-27 ([RULE-REVIEW] measurement): the log-only options test
+  // (server/optionsPaperLog.ts) — its interim reading, its one-time verdict and,
+  // with ?rows=1, every logged put with its entry and exit quotes. Hypothetical
+  // rows only: no order, position or account field exists in that file.
+  "options_paper_log",
   // ADDED 2026-08-03 (scheduled-routine session): shadow_portfolio.py's
   // get_shadow_stats() (win/loss counts by decision bucket, incl. the
   // rejected_masterkill and score-band buckets) has been queryable
