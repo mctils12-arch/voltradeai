@@ -151,7 +151,7 @@ export default function AdminPage() {
           <Notice>No one else has created an account yet. The only account is yours.</Notice>
         )}
         <div className="vt-h-scroll">
-          <table className="vt-h-table vt-h-acct-table">
+          <table className="vt-h-table vt-h-acct-table vt-h-stack">
             <thead>
               <tr><th>Email</th><th>Joined</th><th>Plan</th><th>API keys</th><th>Signed in (24h)</th></tr>
             </thead>
@@ -159,14 +159,14 @@ export default function AdminPage() {
               {report.accounts.map((a) => (
                 <tr key={a.email}>
                   <td>{a.email}{a.isOwner && <span className="vt-h-quiet"> (you)</span>}</td>
-                  <td title={fmtWhen(a.joinedAt)}>{fmtDay(a.joinedAt)}</td>
-                  <td>{a.isOwner ? "owner" : a.subscriptionStatus ? `${a.tier}, ${a.subscriptionStatus}` : a.tier}</td>
-                  <td title={a.apiKeyLastUsedAt ? `Last used ${fmtWhen(a.apiKeyLastUsedAt)}` : undefined}>
+                  <td data-l="Joined" title={fmtWhen(a.joinedAt)}>{fmtDay(a.joinedAt)}</td>
+                  <td data-l="Plan">{a.isOwner ? "owner" : a.subscriptionStatus ? `${a.tier}, ${a.subscriptionStatus}` : a.tier}</td>
+                  <td data-l="API keys" title={a.apiKeyLastUsedAt ? `Last used ${fmtWhen(a.apiKeyLastUsedAt)}` : undefined}>
                     {a.activeApiKeys > 0
                       ? `${a.activeApiKeys} active${a.apiKeyLastUsedAt ? `, used ${fmtDay(a.apiKeyLastUsedAt)}` : ""}`
                       : <span className="vt-h-quiet">None active</span>}
                   </td>
-                  <td>{a.signedInLast24h ? "Yes" : <span className="vt-h-quiet">No</span>}</td>
+                  <td data-l="Signed in (24h)">{a.signedInLast24h ? "Yes" : <span className="vt-h-quiet">No</span>}</td>
                 </tr>
               ))}
             </tbody>

@@ -274,14 +274,14 @@ export default function DevelopersPage() {
             </Group>
             <Group title="License marks travel with every response">
               <div className="vt-h-scroll">
-                <table className="vt-h-table vt-h-acct-table vt-h-acct-licenses">
+                <table className="vt-h-table vt-h-acct-table vt-h-acct-licenses vt-h-stack">
                   <thead><tr><th>Data family</th><th>License</th><th>Redistribution</th></tr></thead>
                   <tbody>
                     {Object.entries(meta.license_marks).map(([k, v]) => (
                       <tr key={k}>
                         <td><code>{k}</code></td>
-                        <td>{v.license}</td>
-                        <td>{v.resell === "ok" ? "Permitted with attribution" : v.resell === "share-alike" ? "ODbL share-alike terms" : "Conditional, ask us"}</td>
+                        <td data-l="License" data-wide="">{v.license}</td>
+                        <td data-l="Redistribution" data-wide="">{v.resell === "ok" ? "Permitted with attribution" : v.resell === "share-alike" ? "ODbL share-alike terms" : "Conditional, ask us"}</td>
                       </tr>
                     ))}
                   </tbody>

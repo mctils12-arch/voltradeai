@@ -27,6 +27,8 @@
 .vt-h-screen-t th:last-child, .vt-h-screen-t td:last-child { width: 72px; }
 :is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-screen-t th button { min-height: 44px; }
 :is(.vt-bot-page, .vt-t)[data-touch="true"] .vt-h-screen-t td { height: 44px; }
+/* a phone held upright has no room for five idle arrows; the sorted column keeps its own */
+@media (max-width: 639px) { .vt-h-screen-t th:not([aria-sort]) svg { display: none; } }
 /* the narrow column */
 .vt-h-screen[data-compact="true"] > .vt-h-group { margin-top: 0; padding-top: 0; border-top: 0; }
 .vt-h-screen[data-compact="true"] .vt-h-grow { flex-basis: 110px; }

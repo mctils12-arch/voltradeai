@@ -42,6 +42,18 @@ NOT CHECKED: time on the owner's laptop.
 COST: 8.4 MB of model files change once; 236 KB more in all.
 TESTS: models.test.ts +1 (every aircraft: a far shape, the same size to a pixel, under 45% of the light one's triangles) and planCraft extended.
 
+## 2026-12-29 (page check, 19:20 ET) [REPAIR] — The page release on phones: nothing past the edge, no figure broken in two (house.css, house.{account,market,site,trade}.css, index.css, scanner, ETFBuilderView, apikeys, admin, developers, qualityDashboard, vehicleComplaints, lib/phoneTables.test.ts new) (v1.0.1985)
+TERRITORY: T-CLIENT. Part of the page release (#2253).
+ASK (owner, 18:03 ET): phones right on the S24 Ultra and "just any phone in general", for new updates too.
+HOW: every page of #2253 with the repo's sample answers, laid out at 360x780, 384x824 and 412x915, upright and sideways, and looked at; also behind the buttons (research, smart money, structure, ETF, a built plan, taxes, a filled watchlist, a key's usage).
+FOUND AND FIXED, upright: the screener's last columns, the API keys' Usage and Revoke, the accounts table, the ETF tables and the licence table lay past the right edge (now tighter cells, or rows of label and figure); every card on Forecast, Brain and the dossier was 16 px wider than a 360 px phone; Data quality printed a problem's note over its label; feed names on Service status were cut; the four-way filter was wider than the screen; day labels under the usage bars ran together.
+FOUND AND FIXED, sideways: data tables broke words and amounts in two ("$18,42 / 0M", "Faile / d"); the API keys table was cut at Revoke.
+KEPT: the owner's Forecast and Brain tables with 7 and 8 columns still slide inside their own box on an upright phone; the row of 11 section tabs slides, as tabs do.
+LIMIT: the pictures come from a page renderer, not a phone or a browser; touch and the phone's own bars are not in them.
+TESTS: phoneTables.test.ts, 6.
+ROLLBACK: revert.
+STARVED: yes.
+
 ## 2026-12-29 (page check, 12:20 ET) [REPAIR] — The page release fits the accounts release, and the bot's scan is proved unchanged (App.tsx, login.tsx, developers.tsx, apikeys.tsx, pageHead.ts, shared/pages.ts, analyze.py, scripts/fixtures/analyze_scan_unchanged.json) (v1.0.1985)
 TERRITORY: T-CLIENT pages, page heads, analyze.py's output for the scan. Part of the page release (#2253), levelled with v1.0.1974.
 FITTED: short addresses and unknown addresses keep working beside the pages that need an account; the sign-in screen is v1.0.1973's; the site map lists only pages a visitor without an account can open, and the pages behind the sign-in are marked for search engines to leave out; /profile has a title of its own.

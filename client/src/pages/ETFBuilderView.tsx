@@ -231,11 +231,11 @@ function InvestmentCalculator({
       </div>
 
       <div className="vt-h-scroll" style={{ marginTop: 12 }}>
-        <table className="vt-h-table">
+        <table className="vt-h-table vt-h-tight">
           <thead>
             <tr>
               <th scope="col">Symbol</th>
-              <th scope="col">Weight</th>
+              <th scope="col" className="vt-h-roomy">Weight</th>
               <th scope="col">Allocation</th>
               <th scope="col">Price</th>
               <th scope="col">Shares</th>
@@ -246,7 +246,7 @@ function InvestmentCalculator({
             {rows.map((r) => (
               <tr key={r.symbol}>
                 <td className="sym">{r.symbol}</td>
-                <td>{(r.weight * 100).toFixed(2)}%</td>
+                <td className="vt-h-roomy">{(r.weight * 100).toFixed(2)}%</td>
                 <td>{fmtMoney(r.dollars)}</td>
                 <td>{fmtMoney(r.price)}</td>
                 <td>{allowFractional ? r.shares.toFixed(4) : r.shares}</td>
@@ -339,11 +339,11 @@ function PerformanceTable({
       </div>
 
       <div className="vt-h-scroll">
-        <table className="vt-h-table">
+        <table className="vt-h-table vt-h-tight">
           <thead>
             <tr>
               <th scope="col">Symbol</th>
-              <th scope="col" className="vt-h-etf-name">Name</th>
+              <th scope="col" className="vt-h-etf-name vt-h-roomy">Name</th>
               <th scope="col" aria-sort={sortedBy("weight")}>Weight</th>
               <th scope="col" aria-sort={sortedBy("perf")}>Return</th>
               <th scope="col">vs ETF</th>
@@ -354,7 +354,7 @@ function PerformanceTable({
             {sorted.map((h) => (
               <tr key={h.symbol}>
                 <td className="sym">{h.symbol}</td>
-                <td className="vt-h-etf-name" title={h.name || undefined}>{h.name || NA}</td>
+                <td className="vt-h-etf-name vt-h-roomy" title={h.name || undefined}>{h.name || NA}</td>
                 <td>{(h.weight * 100).toFixed(2)}%</td>
                 <td><Figure tone={signTone(h.perf)}>{fmtReturn(h.perf)}</Figure></td>
                 <td><Figure tone={signTone(h.vsEtf)}>{fmtReturn(h.vsEtf)}</Figure></td>

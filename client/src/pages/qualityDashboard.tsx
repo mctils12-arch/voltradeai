@@ -201,9 +201,12 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                         {shownFreshRows(fresh, allFresh).map((r) => (
                           <tr key={r.id} data-vt-fresh={r.id} data-vt-fresh-status={r.status} title={r.note ?? undefined}>
                             <td data-l="Source">
-                              {r.label}
-                              {/* a problem row says why, readable without hover (390 px has none) */}
-                              {FRESH_ALARM.includes(r.status) && r.note && <div className="vt-filings-sub" data-vt-fresh-why style={{ maxWidth: "60ch" }}>{r.note}</div>}
+                              {/* one flex item, as in the layers table below: the note ran over the label on a phone */}
+                              <div style={{ minWidth: 0, textAlign: "left" }}>
+                                {r.label}
+                                {/* a problem row says why, readable without hover (390 px has none) */}
+                                {FRESH_ALARM.includes(r.status) && r.note && <div className="vt-filings-sub" data-vt-fresh-why style={{ maxWidth: "60ch" }}>{r.note}</div>}
+                              </div>
                             </td>
                             <td data-l="Kind">{FRESH_GROUP_LABEL[r.group]}</td>
                             <td data-l="Newest record" style={{ whiteSpace: "nowrap" }}>{fmtUtc(r.newest)}</td>

@@ -198,7 +198,7 @@ export default function ApiKeysPage() {
         )}
         {data && data.keys.length > 0 && (
           <div className="vt-h-scroll">
-            <table className="vt-h-table vt-h-acct-table">
+            <table className="vt-h-table vt-h-acct-table vt-h-stack">
               <thead>
                 <tr>
                   <th>Label</th><th>Key</th><th>Created</th><th>Last used</th><th data-n>Requests today</th><th>Status</th><th aria-label="Actions" />
@@ -209,12 +209,12 @@ export default function ApiKeysPage() {
                   <Fragment key={k.id}>
                     <tr>
                       <td>{k.label}</td>
-                      <td><code>{k.keyPreview}</code></td>
-                      <td>{fmtDate(k.createdAt)}</td>
-                      <td>{fmtDate(k.lastUsedAt)}</td>
-                      <td data-n>{k.usageToday.toLocaleString()}</td>
-                      <td>{k.revokedAt ? <Figure tone="quiet">Revoked</Figure> : <Figure tone="good">Active</Figure>}</td>
-                      <td>
+                      <td data-l="Key"><code>{k.keyPreview}</code></td>
+                      <td data-l="Created">{fmtDate(k.createdAt)}</td>
+                      <td data-l="Last used">{fmtDate(k.lastUsedAt)}</td>
+                      <td data-n data-l="Requests today">{k.usageToday.toLocaleString()}</td>
+                      <td data-l="Status">{k.revokedAt ? <Figure tone="quiet">Revoked</Figure> : <Figure tone="good">Active</Figure>}</td>
+                      <td data-wide="">
                         <span className="vt-h-acct-actions">
                           <Button kind="bare" aria-expanded={openUsageId === k.id} onClick={() => toggleUsage(k.id)}>
                             {openUsageId === k.id ? "Hide usage" : "Usage"}

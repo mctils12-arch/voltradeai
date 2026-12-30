@@ -85,7 +85,7 @@ export default function VehicleComplaintsView({ onBack }: { onBack: () => void }
           {groups.map((g) => (
             <div key={g.ticker}>
               <div className="vt-filings-sub vt-shortvol-topheader">
-                <span className="vt-filings-ticker">{g.ticker}</span> · {fmt(g.totalComplaints)} complaints ·{" "}
+                <span className="vt-filings-ticker">{g.ticker}</span> {fmt(g.totalComplaints)} complaints ·{" "}
                 {fmt(g.totalCrash)} with a crash · {fmt(g.totalFire)} with a fire
               </div>
               <div className="vt-filings-tablewrap">

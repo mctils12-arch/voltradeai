@@ -36,7 +36,7 @@ html *::-webkit-scrollbar-thumb:hover, html .om-sb::-webkit-scrollbar-thumb:hove
 .vt-filings-page .vt-filings-sub { font-size: 13px; line-height: 1.55; color: var(--h-quiet); max-width: 78ch; }
 .vt-filings-page .vt-filings-head .vt-filings-sub { margin-top: 2px; }
 .vt-filings-page .vt-filings-sub a, .vt-filings-page .vt-streams-foot a { color: var(--accent); }
-.vt-filings-page .vt-filings-sub a svg { display: inline; vertical-align: -1px; }
+.vt-filings-page :is(.vt-filings-sub, .vt-filings-table td) a svg { display: inline; vertical-align: -1px; }
 .vt-filings-page .vt-fleet-cov { padding: 0; border-left: 0; }
 .vt-filings-page .vt-fleet-cov-warn { padding: 2px 0 2px 12px; border-left: 2px solid var(--accent-orange); }
 .vt-filings-page .vt-filings-filters { padding: 12px 20px; }
@@ -237,6 +237,20 @@ html *::-webkit-scrollbar-thumb:hover, html .om-sb::-webkit-scrollbar-thumb:hove
 .vt-filings-page:has(> .vt-filings-tablewrap) { overflow-y: auto; }
 .vt-filings-page > .vt-filings-tablewrap { flex: 1 1 340px; min-height: 340px; }
 .vt-filings-page > :is(.vt-filings-head, .vt-filings-filters, .vt-filings-sub, .vt-filings-older) { flex: 0 0 auto; }
+/* columns, wider than a phone held upright: words and figures stay whole ("$18,420M" broke after "$18,42").
+   A phone held sideways has room for them with tighter cells. */
+@media (min-width: 640px) {
+  .vt-filings-page .vt-filings-table td { word-break: normal; overflow-wrap: break-word; }
+}
+@media (min-width: 640px) and (max-width: 1023px) {
+  .vt-filings-page .vt-filings-table { font-size: 14px; }
+  .vt-filings-page .vt-filings-table :is(th, td) { padding-inline: 7px; }
+}
+@media (max-width: 639px) { .vt-f4-table .vt-f4-row td:is([data-l="Value"], [data-l="Shares"], [data-l="Price"], [data-l="Traded"]) { white-space: nowrap; } }
+.vt-filings-page .vt-quality-section > .vt-filings-tablewrap { flex: 0 0 auto; }
+.vt-filings-page .vt-filings-table td a { word-break: normal; overflow-wrap: break-word; }
+.vt-filings-page .vt-cropcond-legend-item { white-space: nowrap; }
+.vt-filings-page .vt-cropcond-legend-swatch { flex: 0 0 auto; }
 .vt-filings-page .vt-earnings-search:not(.vt-streams-search *) { min-width: min(100%, 320px); }
 .vt-filings-page .vt-hist-grid { gap: 28px 48px; }
 .vt-filings-page .vt-sigprod-grid { gap: 28px 56px; }

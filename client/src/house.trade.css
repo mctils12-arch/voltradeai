@@ -18,6 +18,7 @@
 
 .vt-t-search { display: flex; align-items: center; gap: 12px; width: 100%; max-width: 520px; min-height: 56px; padding: 5px 5px 5px 18px; border: 1px solid var(--h-rule-strong); border-radius: 14px; background: color-mix(in srgb, var(--bg-secondary) 86%, transparent); }
 .vt-t-search:focus-within { border-color: var(--accent); }
+.vt-t-bar > :not(.vt-t-search) { flex: 0 0 auto; }
 .vt-t-search > svg { flex: 0 0 auto; color: var(--h-quiet); }
 .vt-t-search input { flex: 1 1 auto; min-width: 0; height: 44px; border: 0; background: none; outline: none; color: var(--text-primary); font: 500 17px var(--font-body); letter-spacing: 0; }
 .vt-t-search input::placeholder { color: var(--h-quiet); font-weight: 400; }
@@ -82,6 +83,7 @@
 
 /* house pieces at reading size */
 .vt-t .vt-h-group { margin-top: 44px; padding-top: 40px; }
+.vt-t .vt-h-parts > .vt-h-group:first-child { margin-top: 24px; }
 .vt-t .vt-h-group:first-child, .vt-t .vt-t-main > .vt-h-cols:first-child > .vt-h-group { margin-top: 0; padding-top: 0; border-top: 0; }
 .vt-t .vt-h-head { margin-bottom: 14px; }
 .vt-t .vt-t-main .vt-h-title { font-size: 22px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.25; }
@@ -112,12 +114,15 @@
 .vt-t .vt-t-main .vt-h-table { font-size: 15px; }
 .vt-t .vt-t-main .vt-h-table th { font-size: 13px; padding: 10px 12px; }
 .vt-t .vt-t-main .vt-h-table td { padding: 13px 12px; }
+.vt-t .vt-t-main .vt-h-table :is(th, td):first-child { padding-left: 0; }
 .vt-t .vt-h-btn { min-height: 44px; padding: 0 18px; border-radius: 9px; font-size: 15px; font-weight: 600; }
 .vt-t .vt-h-btn[data-kind="bare"] { font-weight: 500; }
 .vt-t .vt-h-input { min-height: 48px; border-radius: 9px; font-size: 16px; }
 .vt-t .vt-h-field { font-size: 14px; }
 .vt-t .vt-h-seg { border-radius: 9px; }
 .vt-t .vt-h-seg > button { min-height: 42px; padding: 0 16px; font-size: 15px; }
+/* four choices have to fit the narrowest phone; the box cuts what doesn't */
+@media (max-width: 639px) { .vt-t .vt-h-seg > button { flex: 0 1 auto; padding: 0 clamp(6px, 2.6vw, 16px); } }
 .vt-t .vt-h-scroll { margin: 0 -20px; padding: 0 20px; }
 .vt-t .vt-bot-empty { display: grid; justify-items: start; gap: 18px; font-size: 17px; line-height: 1.55; color: var(--text-secondary); max-width: 56ch; }
 

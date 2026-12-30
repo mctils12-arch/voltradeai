@@ -4248,14 +4248,14 @@ body.vt-map-fullscreen .vt-map-page { top: 0; bottom: 0; }
   display: grid; grid-template-columns: 100px 1fr auto; align-items: center; gap: 8px;
   font-family: var(--font-mono); font-size: 11px;
 }
-.vt-quality-kind-name { color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.vt-quality-kind-name { color: var(--text-secondary); min-width: 0; overflow-wrap: anywhere; }
 .vt-quality-kind-bar-track {
   height: 6px; border-radius: 3px; background: rgba(77, 159, 255, 0.08); overflow: hidden; display: block;
 }
 .vt-quality-kind-bar-fill { display: block; height: 100%; border-radius: 3px; background: var(--accent); }
 .vt-quality-kind-bytes { color: var(--text-tertiary); white-space: nowrap; text-align: right; }
 @media (max-width: 480px) {
-  .vt-quality-kind-row { grid-template-columns: 74px 1fr auto; gap: 6px; }
+  .vt-quality-kind-row { grid-template-columns: minmax(74px, 38%) 1fr auto; gap: 6px; }
 }
 /* Scheduled jobs on Pipeline health (2026-11-21): one row per job; the name wraps, the state chip does not. */
 .vt-jobs-list { display: flex; flex-direction: column; }
@@ -5762,6 +5762,7 @@ button.vt-shadow-chip:hover, button.vt-shadow-chip:focus-visible { color: var(--
 .vt-fc-table { width: 100%; border-collapse: collapse; font-size: 12px; }
 .vt-fc-table th { text-align: left; font-weight: 500; color: var(--text-tertiary); padding: 6px 8px; border-bottom: 1px solid var(--border-subtle-color); white-space: nowrap; }
 .vt-fc-table td { padding: 6px 8px; color: var(--text-secondary); border-bottom: 1px solid var(--border-subtle-color); white-space: nowrap; }
+@media (max-width: 639px) { .vt-fc-table :is(th, td) { padding-inline: 5px; } .vt-fc-table th { white-space: normal; vertical-align: bottom; } }
 .vt-fc-model { display: flex; flex-direction: column; gap: 4px; padding-top: 10px; border-top: 1px solid var(--border-subtle-color); }
 @media (max-width: 639px) {
   .vt-fc-btn { min-height: 44px; min-width: 44px; }
@@ -5975,6 +5976,8 @@ button.vt-ck-tile:focus-visible { outline: 2px solid var(--accent); outline-offs
 /* the panel grid: 360px columns (440px from 1180px up), so 1440 → 3, 1920 → 4,
    768 → 2, phone → 1; dense flow lets single panels fill beside a 2-wide one */
 .vt-ck-grid { display: grid; gap: 8px; grid-auto-flow: row dense; grid-template-columns: repeat(auto-fit, minmax(360px, 1fr)); min-width: 0; }
+/* one column, however narrow: a 360 px phone has 344 px for it, and every card ran past the edge */
+@media (max-width: 639px) { .vt-ck-grid { grid-template-columns: minmax(0, 1fr); } }
 @media (min-width: 1180px) {
   .vt-ck-grid { grid-template-columns: repeat(auto-fit, minmax(440px, 1fr)); }
   /* the Brain's component cards keep their short/long evidence side by side, so their columns are wider: 1440 → 2, 1920 → 3 */
@@ -6783,7 +6786,7 @@ section.vt-bot-panel[data-panel="book"] .vt-bot-trow .sub--exit { color: var(--t
 }
 .vt-sigprod-banner svg { color: var(--accent); flex-shrink: 0; margin-top: 2px; }
 .vt-sigprod-banner b { color: var(--text-primary); }
-.vt-sigprod-grid { display: grid; grid-template-columns: 1fr; gap: 10px; }
+.vt-sigprod-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; }
 @media (min-width: 900px) { .vt-sigprod-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 .vt-sigprod-card {
   display: flex; flex-direction: column; gap: 8px; min-width: 0;

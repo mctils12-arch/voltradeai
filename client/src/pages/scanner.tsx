@@ -238,7 +238,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
 
         {!state && viewMode === "table" && (
           <div className="vt-h-scroll">
-            <table className="vt-h-table vt-h-screen-t">
+            <table className="vt-h-table vt-h-tight vt-h-screen-t">
               <thead>
                 <tr>
                   {COLUMNS.map(col => (
@@ -249,7 +249,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
                       </button>
                     </th>
                   ))}
-                  <th scope="col" title="Size of the change; full at 5% or more">Size</th>
+                  <th scope="col" className="vt-h-roomy" title="Size of the change; full at 5% or more">Size</th>
                 </tr>
               </thead>
               <tbody>
@@ -262,7 +262,7 @@ export function ScannerBody({ onSelectTicker, compact }: { onSelectTicker: (tick
                       <td><Figure tone={tone}>{fmtPct(row.change_pct)}</Figure></td>
                       <td>{fmtVol(row.volume)}</td>
                       <td>${Number(row.vwap ?? 0).toFixed(2)}</td>
-                      <td><Meter pct={Math.min(Math.abs(row.change_pct ?? 0) / 5, 1) * 100} tone={tone} /></td>
+                      <td className="vt-h-roomy"><Meter pct={Math.min(Math.abs(row.change_pct ?? 0) / 5, 1) * 100} tone={tone} /></td>
                     </tr>
                   );
                 })}
