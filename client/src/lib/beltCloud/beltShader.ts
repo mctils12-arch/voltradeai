@@ -30,6 +30,9 @@ void main() {
   gl_Position = vec4(p, 0.0, 1.0);
 }`;
 
+/** GLSL: even grain over the pixels, 0..53; its fract() spreads a walk's first step (the 3D clouds use it too) */
+export const GRAIN = "52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))";
+
 export const BELT_FRAG = `#version 300 es
 precision highp float;
 precision highp sampler3D;
@@ -73,7 +76,7 @@ void main() {
 
   float logR = 1.0 / log(u_rMax);
   // a fixed per-pixel offset hides the steps
-  float jitter = fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))));
+  float jitter = fract(${GRAIN});
   vec3 sum = vec3(0.0);
   float clear = 1.0;
   for (int i = 0; i < ${BELT_STEPS}; i++) {
