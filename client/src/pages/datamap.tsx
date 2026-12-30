@@ -476,6 +476,7 @@ import { addSnowLayer, removeSnowLayer, snowDetail, snowStatusNote, depthClassLa
 import { useTooFar, zoomedInOnly, AT_SEA, ZOOM_IN_NOTE } from "@/lib/farPoints";
 import SalinityLegend from "@/components/SalinityLegend";
 import { useSalinity } from "@/lib/salinity/useSalinity";
+import { useWeatherRadar } from "@/hooks/useWeatherRadar";
 import type { SalinityCard } from "@/lib/salinity/salinity";
 import type { SalinityHeader } from "@shared/salinityField";
 import { SALINITY_LAYER } from "@/lib/salinity/salinityLayer";
@@ -4495,7 +4496,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // slider; default 60% so the basemap + live layers stay visible beneath
   // (directive: the field is context, never a curtain).
   const FIELD_MAP_LAYER: Record<string, string> = {
-    weather: "weather-radar", weather_temp: "wx-temp_new", weather_wind: "wx-wind_new",
+    weather_temp: "wx-temp_new", weather_wind: "wx-wind_new",
     surfacewater: "gsw-occurrence", forest: "jrc-forest", nightlights: "gibs-nightlights",
     aerosol: "gibs-aerosol",
     vegetation: "gibs-vegetation",
@@ -4553,7 +4554,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         for (const r of SEAFLOOR_V2_REGIONS) {
           mapRef.current?.setPaintProperty(`seafloor-confidence-relief-${r.name}`, "color-relief-opacity", v / 100);
         }
-      } else if (id !== "ocean_salinity" && id !== "clouds_3d") { // that one eases off over a coast: useSalinity follows the slider
+      } else if (id !== "ocean_salinity" && id !== "clouds_3d" && id !== "weather") { // that one eases off over a coast: useSalinity follows the slider; the other two follow it themselves
         mapRef.current?.setPaintProperty(FIELD_MAP_LAYER[id], FIELD_OPACITY_PROP[id] ?? "raster-opacity", v / 100);
       }
     } catch {}
@@ -11736,52 +11737,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     return () => { cleanup(); detach.forEach((x) => x()); };
   }, [enabled.roads, mapReady, setStatus]);
 
-  // ── weather radar (RAW; NOAA nowCOAST WMS — geospatial Tier-1(b), licensing
-  // register 2026-07-04: public domain, no key, US-only. Honest gap stated in
-  // the registry: no free lawful GLOBAL radar exists; global temp/wind fields
-  // activate later if the human sets the OpenWeatherMap key. Tiles refresh on
-  // a 5-min bucket — radar mosaics update every ~4-10 min upstream.) ──
-  useEffect(() => {
-    const map = mapRef.current;
-    if (!map || !mapReady) return;
-    if (!enabled.weather) {
-      try {
-        if (map.getLayer("weather-radar")) map.removeLayer("weather-radar");
-        if (map.getSource("weather-radar")) map.removeSource("weather-radar");
-      } catch {}
-      setStatus("weather", "off");
-      return;
-    }
-    const radarTiles = (bucket: number) =>
-      "https://nowcoast.noaa.gov/geoserver/observations/weather_radar/ows" +
-      "?service=WMS&version=1.3.0&request=GetMap&layers=base_reflectivity_mosaic" +
-      "&styles=&format=image/png&transparent=true&crs=EPSG:3857" +
-      "&bbox={bbox-epsg-3857}&width=256&height=256&_t=" + bucket;
-    const bucketNow = () => Math.floor(Date.now() / 300_000);
-    try {
-      if (!map.getSource("weather-radar")) {
-        map.addSource("weather-radar", {
-          type: "raster", tiles: [radarTiles(bucketNow())], tileSize: 256,
-          attribution: "NOAA/NWS radar (nowCOAST)",
-        } as any);
-        const firstMarker = (map.getStyle().layers || []).find((l: any) => ["symbol", "circle", "line"].includes(l.type));
-        map.addLayer({
-          id: "weather-radar", type: "raster", source: "weather-radar",
-          paint: { "raster-opacity": opacityOf("weather") / 100 },
-        } as any, firstMarker?.id);
-      }
-      setStatus("weather", "active", undefined, "US radar mosaic (NOAA nowCOAST) · refreshes ~5 min · US-only — no free lawful global radar exists");
-    } catch {
-      setStatus("weather", "error");
-    }
-    const iv = window.setInterval(() => {
-      try {
-        const src: any = map.getSource("weather-radar");
-        if (src?.setTiles) src.setTiles([radarTiles(bucketNow())]);
-      } catch {}
-    }, 300_000);
-    return () => { window.clearInterval(iv); };
-  }, [enabled.weather, mapReady, setStatus]);
+  // ── weather radar, flat (RAW; NOAA, US public domain, US only: no free lawful GLOBAL radar exists; lib/weatherRadar.ts) ──
+  useWeatherRadar({ mapRef, glRef, mapReady, enabled: !!enabled.weather, pct: opacityOf("weather"), setStatus });
 
   // ── places & labels (RAW discovery layer; our OWN vector tile built from the
   // GeoNames gazetteer, CC-BY — countries, states, cities/towns, ISLANDS, seas
