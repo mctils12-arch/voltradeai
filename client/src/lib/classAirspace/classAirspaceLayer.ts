@@ -1,45 +1,44 @@
 // CONTROLLED AIRSPACE AT ITS PUBLISHED LIMITS — the drawn half (Map Master
 // Prompt Part 19.5 step 5, the low-airspace family). See classAirspaceModel.ts
 // for what is drawn and why; this file only takes the file the class airspace
-// effect already fetched and draws it through the shared volume renderer.
+// effect already fetched and draws it as see-through gas (lib/airGas).
 //
 // Law I: no map.on(...) here. A landed file is only stored (setDoc is a data
 // tick: it sets a target); RENDER builds the world-space geometry once per
 // stored file, never on a camera event, and the fade-in is a lerp read per
 // frame.
 // Law IV: maxFeatures and vramBudget are declared in the model (shelves are
-// capped and walls thinned to MAX_TOTAL_CORNERS); dispose() unregisters the
+// capped and rings thinned to MAX_TOTAL_CORNERS); dispose() unregisters the
 // frame callback, deletes every GL object and leaves the live registry. The
 // layer does no network read of its own.
 // Law V: the class airspace row carries the shelf counts, the FAA data date
 // and what was left out, and why.
 //
-// SHEET ENVELOPE (open_questions e5a, 2026-12-29): the transition-area sheets
-// live in their own mesh and fade out above CLASS_AIRSPACE_SHEET_LOD's camera
-// height, where the height they show is under a pixel and their surface
-// outlines (MapLibre line layers, every zoom) already say where they are. The
-// target is read per frame from the camera (the LOD director's math), never
-// on a camera event; B/C/D walls are never touched by it.
+// SHEET ENVELOPE (open_questions e5a, 2026-12-29): the transition areas' gas
+// fades out above CLASS_AIRSPACE_SHEET_LOD's camera height, where the height it
+// shows is under a pixel and the surface outlines (MapLibre line layers) already
+// say where they are. The target is read per frame from the camera (the LOD
+// director's math), never on a camera event; B/C/D shelves are never touched.
 
 import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { frameCore, lerpTowards, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
 import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
-import { VolumeMesh, VOLUME_STRIDE, volumeLodTarget } from "../volume/volumeRenderer.ts";
+import { volumeLodTarget } from "../volume/volumeRenderer.ts";
+import { GasMesh } from "../airGas/gasRenderer.ts";
 import {
-  buildColumnGeometry, columnsOf, maxFeatures, pickColumn, vramBudget,
-  CLASS_AIRSPACE_LAYER_ID, CLASS_AIRSPACE_SHEET_LOD, CLASS_AIRSPACE_STRIDE, type CaColumn, type CaColumnsResult, type CaDoc,
+  columnsOf, gasShelvesOf, GAS_KINDS, maxFeatures, pickColumn, vramBudget,
+  CLASS_AIRSPACE_LAYER_ID, CLASS_AIRSPACE_SHEET_LOD, type CaColumn, type CaColumnsResult, type CaDoc,
 } from "./classAirspaceModel.ts";
 
 export { maxFeatures, vramBudget };
 
-// the column buffer is the shared volume renderer's vertex layout
-if (CLASS_AIRSPACE_STRIDE !== VOLUME_STRIDE) throw new Error("classAirspace: CLASS_AIRSPACE_STRIDE must equal VOLUME_STRIDE");
-
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
+/** ms a frame for making the shapes of a landed file */
+const BUILD_MS = 6;
 const FADE_HALF_LIFE_MS = 160;
-const EMPTY: CaColumnsResult = { columns: [], skipped: 0, capped: 0, corners: 0, thinnedForBudget: false, byClass: { B: 0, C: 0, D: 0, E: 0 }, outlinedOnly: 0, sheets: 0, sheetCorners: 0, sheetsThinned: false };
+const EMPTY: CaColumnsResult = { columns: [], skipped: 0, capped: 0, corners: 0, thinnedForBudget: false, byClass: { B: 0, C: 0, D: 0, E: 0 }, openSurface: 0, sheets: 0, sheetCorners: 0, sheetsThinned: false };
 
 export class ClassAirspaceLayer implements CustomLayerInterface {
   readonly id = CLASS_AIRSPACE_LAYER_ID;
@@ -49,21 +48,19 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
   private readonly map: MapLibreMap;
   private readonly loop: FrameLoop;
   private readonly unregister: Array<() => void> = [];
-  /** the walls and rims of every column (B, C, D, and Class E with a published ceiling) */
-  private readonly mesh: VolumeMesh;
-  /** the transition-area sheets, faded by their own camera-height envelope */
-  private readonly sheetMesh: VolumeMesh;
+  readonly gas: GasMesh;
   /** a file that landed and waits for RENDER; undefined = nothing new */
   private pending: CaDoc | null | undefined = undefined;
   private result: CaColumnsResult = EMPTY;
   private alpha = 0;
+  private working = false;
   /** the sheets' own fade: the layer's fade-in times the envelope target, lerped per frame */
   private sheetAlpha = 0;
   private disposed = false;
   private readonly onResult: ((r: CaColumnsResult) => void) | null;
   lastError: string | null = null;
   /** render failures (shader/GL), visible to tests, the harness and the perf HUD */
-  get renderErrors(): number { return this.mesh.renderErrors + this.sheetMesh.renderErrors; }
+  get renderErrors(): number { return this.gas.renderErrors; }
 
   constructor(opts: {
     map: MapLibreMap; loop?: FrameLoop;
@@ -73,8 +70,7 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
     this.map = opts.map;
     this.loop = opts.loop ?? frameCore();
     this.onResult = opts.onResult ?? null;
-    this.mesh = new VolumeMesh("ClassAirspaceLayer", this.map);
-    this.sheetMesh = new VolumeMesh("ClassAirspaceLayer.sheets", this.map);
+    this.gas = new GasMesh("ClassAirspaceLayer", this.map, GAS_KINDS);
     this.unregister.push(
       this.loop.register((dt) => this.renderTick(dt), PRIORITY.RENDER, { label: "classAirspace.render" }),
       registerLayer({ id: CLASS_AIRSPACE_LAYER_ID, maxFeatures, vramBudget, dispose: () => this.dispose() }),
@@ -92,8 +88,6 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
   getAlpha(): number { return this.alpha; }
   /** the sheets' drawn opacity (0 above the envelope: not drawn at all) */
   getSheetAlpha(): number { return this.sheetAlpha; }
-  /** triangles each mesh holds (the harness checks the sheets left the walls' mesh) */
-  triangleCounts(): { walls: number; sheets: number } { return { walls: this.mesh.triangleCount(), sheets: this.sheetMesh.triangleCount() }; }
 
   private renderTick(dt: number): void {
     if (this.disposed) return;
@@ -101,10 +95,7 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
     if (this.pending !== undefined) {
       this.result = columnsOf(this.pending);
       this.pending = undefined;
-      const g = buildColumnGeometry(this.result.columns.filter((c) => !c.sheet));
-      this.mesh.setGeometry(g.verts, g.indices);
-      const gs = buildColumnGeometry(this.result.columns.filter((c) => c.sheet));
-      this.sheetMesh.setGeometry(gs.verts, gs.indices);
+      this.gas.setShelves(gasShelvesOf(this.result.columns));
       setGauge("classAirspace.columns", this.result.columns.length);
       setGauge("classAirspace.corners", this.result.corners);
       setGauge("classAirspace.sheets", this.result.sheets);
@@ -114,7 +105,10 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
       }
       repaint = true;
     }
-    if (Math.abs(this.alpha - 1) > 0.004) {
+    // the shapes are made a slice a frame, and only then fade in
+    const working = this.working; this.working = !this.gas.step(BUILD_MS);
+    if (working && !this.working) repaint = true;
+    if (!this.working && Math.abs(this.alpha - 1) > 0.004) {
       this.alpha = lerpTowards(this.alpha, 1, FADE_HALF_LIFE_MS, dt);
       repaint = true;
     }
@@ -135,7 +129,7 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
 
   /** CPU pick against the projection the last frame drew with; null while fading in. */
   pickAt(x: number, y: number): CaColumn | null {
-    const project = this.mesh.projector() ?? this.sheetMesh.projector();
+    const project = this.gas.projector();
     // a sheet faded out by its envelope is not there to tap
     const cols = this.sheetAlpha < 0.05 ? this.result.columns.filter((c) => !c.sheet) : this.result.columns;
     if (!project || cols.length === 0 || this.alpha < 0.05) return null;
@@ -143,6 +137,8 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
     return k >= 0 ? cols[k] : null;
   }
 
+  /** CSS px of a place at a height as the last frame drew it */
+  screenPoint(lon: number, lat: number, altM: number): { x: number; y: number } | null { return this.gas.projector()?.(lon, lat, altM) ?? null; }
   /** CSS px of column k's outer ring centre at height `altM` as the last frame drew it (harness taps here). */
   screenPointAt(k: number, altM: number): { x: number; y: number } | null {
     const ring = this.result.columns[k]?.rings[0];
@@ -150,18 +146,17 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
     let lon = 0, lat = 0;
     const n = ring.length - 1;
     for (let i = 0; i < n; i++) { lon += ring[i][0]; lat += ring[i][1]; }
-    return (this.mesh.triangleCount() > 0 ? this.mesh : this.sheetMesh).screenPoint(lon / n, lat / n, altM);
+    return this.screenPoint(lon / n, lat / n, altM);
   }
 
-  // ── CustomLayerInterface: drawing is the shared volume renderer's ─────────
-  onAdd(_map: MapLibreMap, gl: AnyGl): void { this.mesh.onAdd(gl); this.sheetMesh.onAdd(gl); }
-  onRemove(_map: MapLibreMap, gl: AnyGl): void { this.mesh.onRemove(gl); this.sheetMesh.onRemove(gl); }
-  render(gl: AnyGl, args: CustomRenderMethodInput): void {
-    if (this.disposed) return;
-    this.mesh.render(gl, args, this.alpha);
-    // under the volume renderer's draw floor the sheets keep the projection and issue no draw
-    this.sheetMesh.render(gl, args, this.sheetAlpha);
+  // ── CustomLayerInterface ──────────────────────────────────────────────────
+  onAdd(_map: MapLibreMap, gl: AnyGl): void { this.gas.onAdd(gl); }
+  onRemove(_map: MapLibreMap, gl: AnyGl): void { this.gas.onRemove(gl); }
+  prerender(gl: AnyGl, args: CustomRenderMethodInput): void {
+    // the transition areas' share of the layer's own opacity, in 64 steps: the see-through picture is remade for each
+    if (!this.disposed) this.gas.prerender(gl, args, this.alpha, this.alpha > 0 ? Math.round((this.sheetAlpha / this.alpha) * 64) / 64 : 0);
   }
+  render(gl: AnyGl, args: CustomRenderMethodInput): void { if (!this.disposed) this.gas.render(gl, args, this.alpha); }
 
   /** Law IV teardown: idempotent; frees GL, CPU buffers and the frame callback. */
   dispose(): void {
@@ -171,8 +166,7 @@ export class ClassAirspaceLayer implements CustomLayerInterface {
     try {
       if (this.map.getLayer(CLASS_AIRSPACE_LAYER_ID)) this.map.removeLayer(CLASS_AIRSPACE_LAYER_ID);
     } catch (e) { this.lastError = `remove (map torn down first?): ${String(e)}`; }
-    this.mesh.dispose();
-    this.sheetMesh.dispose();
+    this.gas.dispose();
     this.sheetAlpha = 0;
     this.result = EMPTY;
     this.pending = undefined;

@@ -11,6 +11,7 @@ import {
   installDrapeOrderGuard,
   drapeStackCount,
   drapeSinkPlan,
+  settleAirspace,
   sinkDrapedLayers,
   settleOnDrape,
   DRAPED_TYPES,
@@ -208,6 +209,26 @@ test('installDrapeOrderGuard: a draped layer added above icons sinks; customs st
   assert.equal(drapeStackCount(fullLayerOrder(map as any)), 1, 'one stack with 57 layers');
   assert.deepEqual(buriedCustomIds(fullLayerOrder(map as any)), [], 'no custom layer under a draped one');
   off();
+});
+
+test('settleAirspace: over the ground, the clouds and the city, under craft and names; beside the guard and a cloud that settles too, it comes to rest', async () => {
+  const { map, state } = fakeMap([L('bg', 'background'), L('clouds-3d-view', 'custom'), L('names', 'symbol'), L('craft', 'custom')]);
+  const ids = ['class-airspace-columns', 'flight-restrictions-columns'];
+  for (const id of ids) { state.layers[id] = { ...L(id, 'custom') }; state.order.push(id); }
+  const cloud = (): void => { settleOnDrape(map as any, 'clouds-3d-view'); };
+  map.on('styledata', cloud);
+  for (const id of ids) map.on('styledata', () => { settleAirspace(map as any, id); });
+  installDrapeOrderGuard(map as any);
+  (map as any).emit('styledata'); await new Promise((r) => setTimeout(r, 5));
+  for (const l of [L('borders', 'line'), L('planes', 'symbol'), L('trail', 'custom')]) { state.layers[l.id] = { ...l }; state.order.push(l.id); }
+  for (let i = 0; i < 4; i++) { (map as any).emit('styledata'); await new Promise((r) => setTimeout(r, 5)); }
+  assert.deepEqual(state.order.slice(0, 3), ['bg', 'borders', 'clouds-3d-view']);
+  assert.deepEqual([...state.order.slice(3, 5)].sort(), ids);
+  assert.deepEqual([...state.order.slice(5)].sort(), ['craft', 'names', 'planes', 'trail'], 'names, craft and trails on top');
+  const moves = state.moved.length;
+  (map as any).emit('styledata'); await new Promise((r) => setTimeout(r, 5));
+  assert.equal(state.moved.length, moves, 'settled: nothing moves again');
+  assert.equal(settleAirspace(map as any, 'gone'), false); assert.equal(settleAirspace({} as any, ids[0]), false);
 });
 
 test('settleOnDrape: a cloud stays over the ground and under craft and names, with the guard, whichever hears first', async () => {

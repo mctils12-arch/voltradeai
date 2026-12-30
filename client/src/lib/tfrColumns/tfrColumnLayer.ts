@@ -1,8 +1,8 @@
 // FLIGHT RESTRICTIONS AT THEIR PUBLISHED LIMITS — the drawn half (Map Master
 // Prompt Part 19.5 step 5, the low-airspace family). See tfrColumnModel.ts
 // for what is drawn and why; this file only takes the rows the flight
-// restrictions effect already parsed and draws them through the shared
-// volume renderer.
+// restrictions effect already parsed and draws them as see-through gas
+// (lib/airGas).
 //
 // Law I: no map.on(...) here. Landed rows are only stored (setRows is a data
 // tick: it sets a target); RENDER rebuilds the world-space geometry once per
@@ -24,21 +24,20 @@ import type { CustomLayerInterface, CustomRenderMethodInput, Map as MapLibreMap 
 import { frameCore, lerpTowards, PRIORITY, type FrameLoop } from "../../render/frameCore.ts";
 import { registerLayer } from "../../render/layerContract.ts";
 import { setGauge } from "../../render/perfMetrics.ts";
-import { VolumeMesh, VOLUME_STRIDE } from "../volume/volumeRenderer.ts";
+import { GasMesh } from "../airGas/gasRenderer.ts";
 import type { FlightRestriction } from "../air/flightRestrictions.ts";
 import { groundElevationPeek, prefetchElevation } from "../elevation.ts";
 import {
-  buildColumnGeometry, columnsOf, maxFeatures, pickColumn, vramBudget,
-  TFR_COLUMN_LAYER_ID, TFR_COLUMN_STRIDE, type GroundLookup, type TfrColumn, type TfrColumnsResult,
+  columnsOf, gasShelvesOf, maxFeatures, pickColumn, vramBudget,
+  TFR_COLUMN_LAYER_ID, TFR_GAS_KINDS, type GroundLookup, type TfrColumn, type TfrColumnsResult,
 } from "./tfrColumnModel.ts";
 
 export { maxFeatures, vramBudget };
 
-// the column buffer is the shared volume renderer's vertex layout
-if (TFR_COLUMN_STRIDE !== VOLUME_STRIDE) throw new Error("tfrColumns: TFR_COLUMN_STRIDE must equal VOLUME_STRIDE");
-
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
 
+/** ms a frame for making the shapes of a landed file */
+const BUILD_MS = 6;
 const FADE_HALF_LIFE_MS = 120;
 const EMPTY: TfrColumnsResult = { columns: [], flatAreas: 0, unpairedRows: 0, feedRows: 0, aboveGround: 0, onGround: 0, groundAsked: true, groundNeeded: [], capped: 0 };
 /** how often the frame loop re-reads the cached ground while some is missing */
@@ -54,12 +53,13 @@ export class TfrColumnLayer implements CustomLayerInterface {
   private readonly map: MapLibreMap;
   private readonly loop: FrameLoop;
   private readonly unregister: Array<() => void> = [];
-  private readonly mesh: VolumeMesh;
+  readonly gas: GasMesh;
   /** rows that landed and wait for RENDER; undefined = nothing new */
   private pending: readonly FlightRestriction[] | undefined = undefined;
   private result: TfrColumnsResult = EMPTY;
   private rows: readonly FlightRestriction[] = [];
   private alpha = 0;
+  private working = false;
   private disposed = false;
   private readonly ground: GroundLookup;
   private readonly prefetch: (pts: ReadonlyArray<{ lon: number; lat: number }>) => void;
@@ -68,7 +68,7 @@ export class TfrColumnLayer implements CustomLayerInterface {
   private waited = 0;
   lastError: string | null = null;
   /** render failures (shader/GL), visible to tests, the harness and the perf HUD */
-  get renderErrors(): number { return this.mesh.renderErrors; }
+  get renderErrors(): number { return this.gas.renderErrors; }
 
   constructor(opts: {
     map: MapLibreMap; loop?: FrameLoop;
@@ -84,7 +84,7 @@ export class TfrColumnLayer implements CustomLayerInterface {
     this.ground = opts.ground ?? groundElevationPeek;
     this.prefetch = opts.prefetch ?? ((pts) => prefetchElevation(pts, { lane: "track" }));
     this.onResult = opts.onResult ?? null;
-    this.mesh = new VolumeMesh("TfrColumnLayer", this.map);
+    this.gas = new GasMesh("TfrColumnLayer", this.map, TFR_GAS_KINDS);
     this.unregister.push(
       this.loop.register((dt) => this.renderTick(dt), PRIORITY.RENDER, { label: "tfrColumns.render" }),
       registerLayer({ id: TFR_COLUMN_LAYER_ID, maxFeatures, vramBudget, dispose: () => this.dispose() }),
@@ -99,8 +99,7 @@ export class TfrColumnLayer implements CustomLayerInterface {
 
   private rebuild(): void {
     this.result = columnsOf(this.rows, this.ground);
-    const g = buildColumnGeometry(this.result.columns);
-    this.mesh.setGeometry(g.verts, g.indices);
+    this.gas.setShelves(gasShelvesOf(this.result.columns));
     setGauge("tfrColumns.columns", this.result.columns.length);
     setGauge("tfrColumns.groundNeeded", this.result.groundNeeded.length);
     if (this.onResult) {
@@ -137,7 +136,10 @@ export class TfrColumnLayer implements CustomLayerInterface {
         }
       }
     }
-    if (Math.abs(this.alpha - 1) > 0.004) {
+    // the shapes are made a slice a frame, and only then fade in
+    const working = this.working; this.working = !this.gas.step(BUILD_MS);
+    if (working && !this.working) repaint = true;
+    if (!this.working && Math.abs(this.alpha - 1) > 0.004) {
       this.alpha = lerpTowards(this.alpha, 1, FADE_HALF_LIFE_MS, dt);
       repaint = true;
     }
@@ -148,7 +150,7 @@ export class TfrColumnLayer implements CustomLayerInterface {
 
   /** CPU pick against the projection the last frame drew with; null while fading in. */
   pickAt(x: number, y: number): TfrColumn | null {
-    const project = this.mesh.projector();
+    const project = this.gas.projector();
     const cols = this.result.columns;
     if (!project || cols.length === 0 || this.alpha < 0.05) return null;
     const k = pickColumn(cols, project, x, y);
@@ -162,16 +164,14 @@ export class TfrColumnLayer implements CustomLayerInterface {
     let lon = 0, lat = 0;
     const n = c.ring.length - 1;
     for (let i = 0; i < n; i++) { lon += c.ring[i][0]; lat += c.ring[i][1]; }
-    return this.mesh.screenPoint(lon / n, lat / n, altM);
+    return this.gas.projector()?.(lon / n, lat / n, altM) ?? null;
   }
 
-  // ── CustomLayerInterface: drawing is the shared volume renderer's ─────────
-  onAdd(_map: MapLibreMap, gl: AnyGl): void { this.mesh.onAdd(gl); }
-  onRemove(_map: MapLibreMap, gl: AnyGl): void { this.mesh.onRemove(gl); }
-  render(gl: AnyGl, args: CustomRenderMethodInput): void {
-    if (this.disposed) return;
-    this.mesh.render(gl, args, this.alpha);
-  }
+  // ── CustomLayerInterface ──────────────────────────────────────────────────
+  onAdd(_map: MapLibreMap, gl: AnyGl): void { this.gas.onAdd(gl); }
+  onRemove(_map: MapLibreMap, gl: AnyGl): void { this.gas.onRemove(gl); }
+  prerender(gl: AnyGl, args: CustomRenderMethodInput): void { if (!this.disposed) this.gas.prerender(gl, args, this.alpha); }
+  render(gl: AnyGl, args: CustomRenderMethodInput): void { if (!this.disposed) this.gas.render(gl, args, this.alpha); }
 
   /** Law IV teardown: idempotent; frees GL, CPU buffers and the frame callback. */
   dispose(): void {
@@ -181,7 +181,7 @@ export class TfrColumnLayer implements CustomLayerInterface {
     try {
       if (this.map.getLayer(TFR_COLUMN_LAYER_ID)) this.map.removeLayer(TFR_COLUMN_LAYER_ID);
     } catch (e) { this.lastError = `remove (map torn down first?): ${String(e)}`; }
-    this.mesh.dispose();
+    this.gas.dispose();
     this.result = EMPTY;
     this.pending = undefined;
     this.rows = [];

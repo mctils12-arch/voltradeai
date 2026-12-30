@@ -507,7 +507,7 @@ import { CLOSEST_LENGTH_M, groundBehind, zoomAtLength, type HeldGlide } from "@/
 import { PanelGrip } from "@/components/PanelGrip";
 import { decodeNational as rgDecode, layerFilter as rgLayerFilter, lodLimitAt as rgLodLimitAt, flowColorExpr as rgColorExpr, flowLegend as rgFlowLegend, trendOf as rgTrend, gaugeStats as rgStats, floodLines as rgFloodLines, trendLines as rgTrendLines, fmtFlowCfs as rgFmtFlow, fmtStageFt as rgFmtStage, siteTypeLabel as rgSiteType, bindDisposeMap as rgBindDispose, dispose as rgDispose, RG_LAYER, RG_SOURCE } from "@/lib/riverGauges";
 import { applyPanelPos, applyPanelScale, clampScale, clearPanelPos, getPanelPrefs, isPanelDragging, layersPanelInitiallyOpen, legendNoteIsCut, nestedScrollConsumes, panelDragProps, savePanelPrefs, stepPanelScale } from "@/lib/panelLayout";
-import { firstUndrapedId, installDrapeOrderGuard } from "@/lib/drapeOrder";
+import { airspaceBeforeId, firstUndrapedId, installDrapeOrderGuard, settleAirspace } from "@/lib/drapeOrder";
 import { tilePath } from "@/lib/tilePath";
 import { GRID_FAMILIES, gridZoomPlan, handoffZoom, masterLayerZoom, regionFamily, regionLayerZoom, type GridFamilyKey, type GridZoomPlan } from "@/lib/gridHandoff";
 import { getTimeMode, setTimeMode, subscribeTimeMode, timeModeLabel, fmtClock } from "@/lib/timeDisplay";
@@ -2241,7 +2241,7 @@ const LegendPanel = memo(function LegendPanel({
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px solid #cbd5e1" }} /> The restriction's own outline</span>
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dotted #cbd5e1" }} /> Outline read from the notice's text</span>
                     <span className="vt-legend-chip"><i style={{ borderRadius: 2, border: "1.5px dashed #cbd5e1" }} /> A circle that encloses it (outline not sent)</span>
-                    <span className="vt-legend-note">FAA public list (US) and FAA notice feed, each named on its card. The layer's status line says when the FAA's list was read; without that read this is not the FAA's complete list. Faint = starts within 6 hours. Not for flight planning.</span>
+                    <span className="vt-legend-note">FAA public list (US) and FAA notice feed, each named on its card. The layer's status line says when the FAA's list was read; without that read this is not the FAA's complete list. An area on that list is filled from its published floor to its ceiling; tilt the globe to see it. Faint = starts within 6 hours. Not for flight planning.</span>
                   </>
                 )}
                 {enabled.class_airspace && (
@@ -2252,7 +2252,7 @@ const LegendPanel = memo(function LegendPanel({
                     {SHEET_KIND_ORDER.map((k) => (
                       <span key={k} className="vt-legend-chip" data-vt-class-airspace-sheet-legend={k}><i style={{ borderRadius: 1, height: 3, alignSelf: "center", background: SHEET_COLOR[k] }} /> {SHEET_LABEL[k]}</span>
                     ))}
-                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf stands from its published floor to its ceiling; tilt the globe to see a Class B's tiers. A Class E area that rises 'to the overlying airspace' has no published ceiling, so it is outlined only. A transition area (Class E from 700 or 1,200 ft above the ground) is a thin level sheet at its floor, from the median ground under it; the real floor follows the ground, and the card gives the range. Transition areas show from a regional view in, and their sheets only from close enough for their height to be seen. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
+                    <span className="vt-legend-note">FAA Aeronautical Information Services, Class Airspace, one chart cycle (the date is on the status line). Each shelf is filled from its published floor to its ceiling, darker where you look through more of it; tilt the globe to see a Class B's tiers. A Class E area that rises 'to the overlying airspace' has no published ceiling, so it thins out upward with no top edge. A transition area (Class E from 700 or 1,200 ft above the ground) does the same from its floor, drawn level from the median ground under it; the real floor follows the ground, and the card gives the range. Transition areas show from a regional view in, and their fill only from close enough for their height to be seen. Part-time airspace is drawn whether or not it is active. Not for navigation.</span>
                   </>
                 )}
                 {enabled.gnss_cloud && (
@@ -14008,9 +14008,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // says when the feed's last notice arrived, and a failed read keeps what is
   // drawn and says so (V). Off by default.
   // Map Master Prompt Part 19.5 step 5 (low airspace): each area of a
-  // restriction on the FAA's own list ALSO stands as a translucent column from
-  // its published floor to its ceiling, through the shared volume renderer
-  // (lib/tfrColumns/); feed rows and areas without a drawable limit pair stay
+  // restriction on the FAA's own list ALSO stands as see-through gas from its
+  // published floor to its ceiling (lib/tfrColumns/, drawn by lib/airGas); feed rows and areas without a drawable limit pair stay
   // flat and the row counts them. A tap on a column's top opens the same card. ──
   const flightRestrictionRowsRef = useRef<{ rows: Map<string, FlightRestriction>; kept: boolean; list: FaaListView | null }>({ rows: new Map(), kept: false, list: null });
   useEffect(() => {
@@ -14035,7 +14034,10 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       if (stop || !lastView) return;
       setStatus("flight_restrictions", "active", lastView.rows.length, `${flightRestrictionStatus(lastView, Date.now())} · ${columnStatusNote(r)}`);
     } });
-    try { map.addLayer(columnLayer); } catch (err) { console.warn("[VT] flight restriction columns not added:", err); }
+    try { map.addLayer(columnLayer, airspaceBeforeId(map as never)); } catch (err) { console.warn("[VT] flight restriction columns not added:", err); }
+    // planes, their trails, icons and names stay on top of it, whatever is switched on later (style order, not drawing)
+    const settle = () => { settleAirspace(map as never, columnLayer.id); };
+    map.on("styledata", settle);
     const seam = window as unknown as { __vtTfrColumns?: TfrColumnLayer | null };
     seam.__vtTfrColumns = columnLayer; // harness seam (prod-inert, like __vtMeteorBurst)
     const openRestriction = (row: FlightRestriction) => {
@@ -14104,7 +14106,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const iv = pollWhenVisible(load, FLIGHT_RESTRICTIONS_REFRESH_MS);
     return () => {
       stop = true; ctl?.abort(); iv(); detach();
-      try { map.off("click", onColumnClick); } catch (err) { console.warn("[VT] flight restriction column click handler already gone:", err); }
+      try { map.off("styledata", settle); map.off("click", onColumnClick); } catch (err) { console.warn("[VT] flight restriction column click handler already gone:", err); }
       columnLayer.dispose();
       if (seam.__vtTfrColumns === columnLayer) seam.__vtTfrColumns = null;
     };
@@ -14114,8 +14116,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // Airspace, compiled once per chart cycle by scripts/class_airspace_build.py
   // into /airspace/class_airspace.json). Map Master Prompt Part 19.5 step 5,
   // the low-airspace family (open_questions tc4): every US Class B, C and D
-  // shelf stands as a column from its published floor to its published
-  // ceiling through the shared volume renderer (lib/classAirspace/), over its
+  // shelf is filled as see-through gas from its published floor to its published
+  // ceiling (lib/classAirspace/, drawn by lib/airGas), over its
   // surface outline (B and C solid, D dashed, the FAA chart convention).
   // RENDERING & MOTION LAW: no map-event handler drives geometry (I: the file
   // is stored and the frame loop builds the columns once); the file is read
@@ -14145,7 +14147,10 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       if (stop || !doc) return;
       setStatus("class_airspace", "active", r.columns.length, withDatasetAge(classAirspaceStatusNote(doc, r), "class_airspace"));
     } });
-    try { map.addLayer(columnLayer); } catch (err) { console.warn("[VT] class airspace columns not added:", err); }
+    try { map.addLayer(columnLayer, airspaceBeforeId(map as never)); } catch (err) { console.warn("[VT] class airspace columns not added:", err); }
+    // planes, their trails, icons and names stay on top of it, whatever is switched on later (style order, not drawing)
+    const settle = () => { settleAirspace(map as never, columnLayer.id); };
+    map.on("styledata", settle);
     const seam = window as unknown as { __vtClassAirspace?: ClassAirspaceLayer | null };
     seam.__vtClassAirspace = columnLayer; // harness seam (prod-inert, like __vtTfrColumns)
     const onColumnClick = (e: MapMouseEvent) => {
@@ -14195,7 +14200,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     );
     return () => {
       stop = true; cleanup(); detach.forEach((x) => x());
-      try { map.off("click", onColumnClick); } catch (err) { console.warn("[VT] class airspace column click handler already gone:", err); }
+      try { map.off("styledata", settle); map.off("click", onColumnClick); } catch (err) { console.warn("[VT] class airspace column click handler already gone:", err); }
       columnLayer.dispose();
       if (seam.__vtClassAirspace === columnLayer) seam.__vtClassAirspace = null;
       removeClassAirspaceOutlines(map);

@@ -129463,3 +129463,32 @@ STARVED: no.
 
 **Rollback:** revert (one PR; data file untouched).
 STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E surface outlines), e5g (the 390 tap), e5b (airport tie).
+
+## 2026-12-29 (owner ask, 19:57 ET) [PRODUCT] — Airspace is filled 3D volumes, not faint walls (T-CLIENT: client/src/lib/airGas/ new, lib/classAirspace/, lib/tfrColumns/, lib/drapeOrder.ts, the two airspace effects and legend notes in datamap.tsx, batteries `classairspace` and `tfrcolumns` in scripts/visual_check.mjs, datacore/layers.json wording)
+
+**Ask (owner):** "On the fleet card the airspace need to be 3d like clouds are and in the layers on the site tab for airspace the same".
+
+**What stood there.** Each shelf was a wall 4 to 17% visible with nothing on top. From above only the outline on the ground showed; tilted it read as hollow rings.
+
+**Every airspace row in Layers, and how it is drawn now.**
+- Controlled airspace (`class_airspace`): Class B, C and D, and the Class E areas with a published ceiling, are filled from floor to ceiling. The 807 Class E surface areas and 3,342 transition areas that rise "to the overlying airspace" have no published ceiling, so they start at their published floor and thin out upward with no top edge; the card says why.
+- Flight restrictions (`flight_restrictions`): every area on the FAA's own list the same way; one not yet in force at half strength, as before. Feed notices without drawable limits stay flat.
+
+**How (lib/airGas).** The two sides of every closed volume are added up per pixel (near side plus, far side minus), which gives the exact km looked through; that tints the map in the class' own colour, so a deep core is darker than a thin outer shelf. Edges are lines of constant width at the window's own sharpness. Limits stay exact: every corner of the FAA's file is kept (it was thinned to 96 a ring), and the soft grain inside never touches an edge. What lies under the ground, behind a hill (3D terrain on) or behind the earth is cut away.
+
+**Cost, measured.** Software GL (SwiftShader through ANGLE), 1280 x 720, the map with airspace against the same map with the old walls, median ms a frame: at rest 41 vs 65 (Charlotte from above), 80 vs 102 (tilted), 84 vs 182 (whole country); while turning 56 vs 67, 103 vs 101, 111 vs 175. At 360 x 780, two pixels a point: at rest 31 vs 53, 73 vs 72, 69 vs 140; turning 43 vs 54, 77 vs 78, 77 vs 137. The first version took 138 for the tilted turn; what brought it down: far areas without a ceiling left out, their top (nothing is there) not drawn, the grain in a picture a sixth as wide, edges and sides only for shelves tall enough to show from the camera's own height, state-size areas kept out of their neighbours' runs. A real graphics card has not been timed. At rest the volumes are not worked out again (`made` stays, only `laid` counts); a list read again unchanged uploads nothing. The shapes of a landed file (about 230 ms of work) are made 6 ms a frame, so switching the row on does not stop the map. Graphics memory budget 16 MB (was 39) and 18 MB (was 20).
+
+**Found while testing.** A flat triangle between far corners cuts under the round earth (1.8 km over 300 km), so transition areas the size of a state first showed holes. Every side is now at most 40 km (80 km where only the outline's height counts), halved so that walls and tops share the same points; a test walks every side.
+
+**Far off.** Thousands of transition and surface areas lie one behind another toward the horizon and ran together into a pink haze over Class B, C and D. An area without a published ceiling is now filled near the camera and gives way to its outline alone from 30 km + 1.3 times the camera's height to 70 km + 3 times it; looking straight down all of them stay filled.
+
+**With the 3D clouds (v1.0.1995).** Drawn together over Charlotte, Detroit and Seattle from the real satellite data: airspace is laid over the clouds, so its limits stay readable through an overcast.
+
+**Order on the map.** Airspace lies over the ground, the drawn city and the 3D clouds, and under every plane, trail, ship, icon and name (`settleAirspace`), so those stay full strength and tappable.
+
+**Checked.** airGas.test.ts (closed volumes either winding, holes, exact corners, the camera read back out of the matrix, nothing in view left out, inside counts, no work at rest, everything freed), classAirspace, tfrColumns, drapeOrder, render/ and programCache tests; tsc errors unchanged; pictures at 1280, 768 and 360 wide of Charlotte, Atlanta, New York, Denver, Salt Lake City (terrain on), from above, tilted, from inside, across the globe-to-flat zooms and the whole country.
+
+**Not checked.** A real GPU or phone (see the PR for anything added since).
+
+**Rollback:** revert (one PR; data files untouched).
+STARVED: no.

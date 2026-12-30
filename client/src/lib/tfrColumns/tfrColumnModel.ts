@@ -3,8 +3,8 @@
 // family at a time": the low-airspace family; open_questions.md mb2).
 //
 // What it draws: for every restriction on the FAA's own public list
-// (tfr.faa.gov, server/faaTfrList.ts; row shape "faa"), one translucent column
-// per area, standing on that area's published outline from the area's lower
+// (tfr.faa.gov, server/faaTfrList.ts; row shape "faa"), one filled, see-through
+// volume per area (lib/airGas), standing on that area's published outline from the area's lower
 // limit to its upper limit, as the FAA's detail file writes them. Tilt the
 // globe and a stadium's 3,000 ft dome reads differently from a security zone
 // that runs to FL180 or a block of airspace that starts at 15,000 ft.
@@ -51,7 +51,8 @@
 // RAW, as published. No predictive claim; not for flight planning or any
 // operational use.
 
-import { lonLatToMercator } from "../orbital/satBuffer.ts";
+import { gasMegabytes } from "../airGas/gasRenderer.ts";
+import type { GasKind, GasShelf } from "../airGas/gasModel.ts";
 import { M_PER_FT } from "../units.ts";
 import { RESTRICTION_KIND_COLOR, type FaaLimit, type FlightRestriction, type RestrictionKind, type UnitWords } from "../air/flightRestrictions.ts";
 
@@ -62,33 +63,22 @@ export const TFR_REGISTRY_ID = "flight_restrictions";
 export const TFR_BAND_FLOOR_M = 0;
 export const TFR_BAND_CEIL_M = 18_288;
 
-/** floats per vertex: mercator x, y, height (m), r, g, b, a — the shared volume layout */
-export const TFR_COLUMN_STRIDE = 7;
-
 /** a flight level is hundreds of feet at standard pressure */
 const FL_TO_M = 100 * M_PER_FT;
-const MAX_MERC_LAT = 85.0511;
 
 /** Law IV: the most columns drawn (one per area). The FAA lists 50 to 70
  *  restrictions with one to five areas each (2026-12-22: 44 areas); above the cap the areas in force
  *  are kept first and the row says how many were left flat. */
 export const maxFeatures = 500;
-/** corners of one column's walls; a longer outline is thinned evenly for the
- *  walls only (the surface outline keeps every corner) */
-export const MAX_WALL_CORNERS = 96;
+/** corners of one area; a longer outline is thinned evenly (the surface outline keeps every corner) */
+export const MAX_WALL_CORNERS = 512;
 
-/** per wall edge: the wall quad and the ceiling rim quad, plus a floor rim
- *  quad when the column does not start at the surface */
-const VERTS_PER_EDGE = 4 * 3;
-const INDICES_PER_EDGE = 6 * 3;
-
+/** a corner is one vertex and three indices of top and bottom, half as much again for wide areas cut smaller; the rest is the see-through picture */
 export function worstCaseBytes(n: number = maxFeatures): number {
-  return n * MAX_WALL_CORNERS * (VERTS_PER_EDGE * TFR_COLUMN_STRIDE * 4 + INDICES_PER_EDGE * 4);
+  return gasMegabytes(n * MAX_WALL_CORNERS * 1.5, n * MAX_WALL_CORNERS * 4.5) * 2 ** 20;
 }
-/** 500 columns x 96 corners: ~16.1 MB vertices + 3.5 MB indices worst case ->
- *  20 MB budget. The FAA's real list (2026-12-22: 29 outlined notices, 44
- *  areas) needs well under 1 MB. */
-export const vramBudget = 20;
+/** 500 areas x 512 corners (~12 MB) and the picture (~5 MB) worst case -> 18 MB budget. */
+export const vramBudget = 18;
 
 /** a tap inside a column's projected ceiling outline picks it */
 export interface TfrColumn {
@@ -228,58 +218,13 @@ export function columnsOf(rows: readonly FlightRestriction[], ground?: GroundLoo
   return { columns, flatAreas, unpairedRows, feedRows, aboveGround: ag.length - onGround, onGround, groundAsked: !!ground, groundNeeded, capped };
 }
 
-function hexRgb(h: string): [number, number, number] {
-  const n = parseInt(h.slice(1), 16);
-  return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255];
-}
-
-/** the rim's height: a band at the ceiling (and a raised floor) that reads as an edge */
-export function rimHeightM(c: Pick<TfrColumn, "floorM" | "ceilM">): number {
-  return Math.min(Math.max(60, (c.ceilM - c.floorM) * 0.04), (c.ceilM - c.floorM) / 3);
-}
-
-export interface ColumnGeometry { verts: Float32Array; indices: Uint32Array }
-
-/**
- * World-space geometry, built ONCE per landed answer (Law I). Per column, per
- * outline edge: a wall quad from the floor to the ceiling, faint at the floor
- * and stronger at the ceiling; a rim band at the ceiling; and, when the
- * column starts above the surface, a rim band at its floor (a raised floor is
- * the fact worth seeing). Coloured by the kind, the flat layer's legend
- * colours; a restriction not yet in force is drawn at half strength, as on
- * the surface.
- */
-export function buildColumnGeometry(columns: readonly TfrColumn[]): ColumnGeometry {
-  let edges = 0;
-  for (const c of columns) edges += Math.max(0, c.ring.length - 1);
-  const verts = new Float32Array(edges * VERTS_PER_EDGE * TFR_COLUMN_STRIDE);
-  const indices = new Uint32Array(edges * INDICES_PER_EDGE);
-  let v = 0, ix = 0;
-  const put = (lon: number, lat: number, alt: number, rgb: readonly number[], a: number) => {
-    const m = lonLatToMercator(lon, Math.max(-MAX_MERC_LAT, Math.min(MAX_MERC_LAT, lat)));
-    const o = v * TFR_COLUMN_STRIDE;
-    verts[o] = m.x; verts[o + 1] = m.y; verts[o + 2] = alt;
-    verts[o + 3] = rgb[0]; verts[o + 4] = rgb[1]; verts[o + 5] = rgb[2]; verts[o + 6] = a;
-    return v++;
-  };
-  const quad = (p: readonly [number, number], q: readonly [number, number], z0: number, z1: number, rgb: readonly number[], a0: number, a1: number) => {
-    const g0 = put(p[0], p[1], z0, rgb, a0), g1 = put(q[0], q[1], z0, rgb, a0);
-    const t1 = put(q[0], q[1], z1, rgb, a1), t0 = put(p[0], p[1], z1, rgb, a1);
-    indices.set([g0, g1, t1, g0, t1, t0], ix);
-    ix += 6;
-  };
-  for (const c of columns) {
-    const rgb = hexRgb(RESTRICTION_KIND_COLOR[c.kind]);
-    const k = c.inForce ? 1 : 0.5;
-    const rim = rimHeightM(c);
-    for (let e = 0; e + 1 < c.ring.length; e++) {
-      const p = c.ring[e], q = c.ring[e + 1];
-      quad(p, q, c.floorM, c.ceilM, rgb, 0.06 * k, 0.26 * k);
-      quad(p, q, c.ceilM - rim, c.ceilM, rgb, 0.7 * k, 0.7 * k);
-      if (c.floorM > 0) quad(p, q, c.floorM, c.floorM + rim, rgb, 0.55 * k, 0.55 * k);
-    }
-  }
-  return { verts: verts.subarray(0, v * TFR_COLUMN_STRIDE), indices: indices.subarray(0, ix) };
+const KINDS = Object.keys(RESTRICTION_KIND_COLOR) as RestrictionKind[];
+/** the gas' kinds: each restriction kind's legend colour in force, then the same not yet in force at half strength, as on the surface.
+ *  Restrictions reach several times as high as a Class B does, so a km of one counts for less */
+export const TFR_GAS_KINDS: readonly GasKind[] = [1, 0.5].flatMap((k) => KINDS.map((kind) => ({ color: RESTRICTION_KIND_COLOR[kind], dense: 0.6 * k, line: k })));
+/** columns -> what the gas renderer draws: the published limits, exactly */
+export function gasShelvesOf(columns: readonly TfrColumn[]): GasShelf[] {
+  return columns.map((c) => ({ kind: KINDS.indexOf(c.kind) + (c.inForce ? 0 : KINDS.length), floorM: c.floorM, ceilM: c.ceilM, rings: [c.ring] }));
 }
 
 type Project = (lon: number, lat: number, altM: number) => { x: number; y: number } | null;
@@ -322,7 +267,7 @@ export function pickColumn(columns: readonly TfrColumn[], project: Project, px: 
 
 /** the registry band note (datacore/layers.json flight_restrictions.band.note; a test holds them equal) */
 export const TFR_HEIGHT_NOTE =
-  "FAA-list areas drawn as columns from each area's published floor to its ceiling (a limit above the ground is drawn on the terrain model's ground at the area's centre, from sea level until that ground is read); notice-feed rows stay flat";
+  "FAA-list areas drawn as filled, see-through volumes from each area's published floor to its ceiling (a limit above the ground is drawn on the terrain model's ground at the area's centre, from sea level until that ground is read); notice-feed rows stay flat";
 
 /** Law V + honesty: the row's height clause — what stands at its limits and what stays flat, never a silent drop. */
 export function columnStatusNote(r: TfrColumnsResult): string {
@@ -351,8 +296,8 @@ export function columnFact(row: FlightRestriction, cols: readonly TfrColumn[], u
     : `${u.meters(m)}${ag ? " (above the ground, drawn above sea level)" : fl ? " (flight level, at standard pressure)" : ""}`);
   const one = (c: TfrColumn) => `${h(c.floorM, c.floorAboveGround, c.floorFl, c.groundM)} to ${h(c.ceilM, c.ceilAboveGround, c.ceilFl, c.groundM)}${c.ceilClamped ? " (ceiling above the band's top, drawn at the top)" : ""}`;
   const body = mine.length === 1
-    ? `a column from ${one(mine[0])}`
-    : `${mine.length} columns: ${mine.map((c) => `${c.areaName ?? `area ${c.area + 1}`} ${one(c)}`).join("; ")}`;
+    ? `a see-through volume from ${one(mine[0])}`
+    : `${mine.length} see-through volumes: ${mine.map((c) => `${c.areaName ?? `area ${c.area + 1}`} ${one(c)}`).join("; ")}`;
   const hasAg = (c: TfrColumn) => c.floorAboveGround || c.ceilAboveGround;
   const placed = mine.some((c) => hasAg(c) && c.groundM != null);
   const ag = mine.some((c) => hasAg(c) && c.groundM == null)
