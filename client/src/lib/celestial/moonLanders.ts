@@ -6,7 +6,7 @@
 import { VT_LIT_GLSL } from "../models/litShader";
 import { VTM2_VERTEX_BYTES, decodeVtm2, inflateVtm, type CraftMesh } from "../models/vtm2";
 import { versioned } from "../fileVersions";
-import { MOON_CRAFT, MODEL_M, placeAxes, type MoonCraftSpot } from "./moonCraft.ts";
+import { MOON_CRAFT, MOON_SET, placeAxes, type CraftSet, type MoonCraftSpot } from "./moonCraft.ts";
 import { MOON_RADIUS_M, type MoonView, type Vec3 } from "./moonGlobeMath.ts";
 
 const VERT = `#version 300 es
@@ -27,18 +27,23 @@ void main(){
 const FRAG = `#version 300 es
 precision highp float; precision highp int;
 in vec3 vP, vN; in vec4 vC; flat in int vMat;
-uniform vec3 uL, uEye; uniform float uFlat, uSun;
+uniform vec3 uL, uEye, uSkyC, uGroundC; uniform vec4 uDust; uniform vec3 uShade; uniform float uFlat, uSun;
 out vec4 frag;
 ${VT_LIT_GLSL}
-// what a craft mirrors on the Moon: a black sky over bright grey ground
-vec3 mlEnv(vec3 r){ return mix(vec3(.30,.295,.285)*max(.12,uSun), vec3(.012,.013,.016), smoothstep(-.12,.10,r.z)); }
+// what a craft mirrors: the ground it stands on and the sky over it
+vec3 mlEnv(vec3 r){ return mix(uGroundC*max(.12,uSun), uSkyC, smoothstep(-.12,.10,r.z)); }
 void main(){
-  if(uFlat>0.){ frag=vec4(vec3(.055,.056,.06),1.); return; }
+  if(uFlat>0.){ frag=vec4(uShade,1.); return; }
   vec3 base=pow(vC.rgb,vec3(2.2)), N=normalize(vN), V=normalize(uEye-vP); float ao=vC.a;
   if(dot(N,V)<0.) N=-N;
   float rough=.42, metal=0., f0=.04;
-  if(vMat==1){ rough=.34; metal=.85; } else if(vMat==2){ rough=.08; f0=.10; } else if(vMat==3){ rough=.16; f0=.09; }
+  if(vMat==1){ rough=.34; metal=.85; } else if(vMat==2){ rough=.08; f0=.10; } else if(vMat==3||vMat==15){ rough=.16; f0=.09; }
   else if(vMat==4){ N=normalize(N+.75*vtCrinkle(vP*7.)+.45*vtCrinkle(vP*19.)); rough=.28; metal=.80; } else if(vMat==6){ rough=.9; f0=.02; }
+  if(vMat==15){                                           // solar cells: their lines, 4 by 7 cm, while a pixel is finer than that
+    vec2 q=vP.xy/vec2(.04,.07), w=fwidth(q), l=abs(fract(q-.5)-.5)/max(w,1e-4);
+    base=mix(base,base*2.6+.02,(1.-smoothstep(.0,1.4,min(l.x,l.y)))*.6*(1.-smoothstep(.12,.5,max(w.x,w.y))));
+  }
+  if(uDust.a>0.){ float d=uDust.a*smoothstep(.35,.95,N.z)*(.75+.5*vtCrinkle(vP*3.).x); base=mix(base,uDust.rgb,clamp(d,0.,1.)); rough=mix(rough,.9,clamp(d,0.,1.)); metal*=1.-clamp(d,0.,1.); }   // what has settled on it
   float nl=max(dot(N,uL),0.), nv=max(dot(N,V),.02);
   vec3 H=normalize(uL+V); float nh=max(dot(N,H),0.), vh=max(dot(V,H),0.);
   float a2=pow(rough,4.)+1e-4, d=nh*nh*(a2-1.)+1., k=(rough+1.)*(rough+1.)*.125;
@@ -49,6 +54,10 @@ void main(){
   col=col*(2.51*col+.03)/(col*(2.43*col+.59)+.14);
   frag=vec4(pow(clamp(col,0.,1.),vec3(.4545)),1.);
 }`;
+
+/** Where they stand and in what light: the ground and the sky a craft mirrors, the colour of its shadow, and the dust on it. */
+export interface LanderLook { set: CraftSet; ground: readonly number[]; sky: readonly number[]; shade: readonly number[]; dust: readonly number[] }
+const MOON_LOOK: LanderLook = { set: MOON_SET, ground: [0.3, 0.295, 0.285], sky: [0.012, 0.013, 0.016], shade: [0.055, 0.056, 0.06], dust: [0, 0, 0, 0] };
 
 /** a craft smaller than this on the screen, device px, is left to its symbol. */
 export const DRAW_PX = 3;
@@ -78,24 +87,25 @@ const lin = (a: Vec3, s: number, b: Vec3, t: number, c: Vec3, u: number): Vec3 =
 const unit = (a: Vec3): Vec3 => { const l = Math.hypot(a.x, a.y, a.z) || 1; return { x: a.x / l, y: a.y / l, z: a.z / l }; };
 
 /** Pure: a craft's place against the eye (radii) and its axes, stood on the slope under it. */
-export function standOn(c: MoonCraftSpot, eye: Vec3, heightM: (lon: number, lat: number) => number): { rel: Vec3; right: Vec3; fwd: Vec3; up: Vec3; distM: number } {
-  const { e, n, up } = placeAxes(c.lon, c.lat), h = heightM(c.lon, c.lat), step = 8, d = (step / MOON_RADIUS_M) * (180 / Math.PI), dl = d / Math.max(0.02, Math.cos((c.lat * Math.PI) / 180));
+export function standOn(c: MoonCraftSpot, eye: Vec3, heightM: (lon: number, lat: number) => number, radiusM = MOON_RADIUS_M): { rel: Vec3; right: Vec3; fwd: Vec3; up: Vec3; distM: number } {
+  const { e, n, up } = placeAxes(c.lon, c.lat), h = heightM(c.lon, c.lat), step = 8, d = (step / radiusM) * (180 / Math.PI), dl = d / Math.max(0.02, Math.cos((c.lat * Math.PI) / 180));
   const ge = (heightM(c.lon + dl, c.lat) - heightM(c.lon - dl, c.lat)) / (2 * step), gn = (heightM(c.lon, c.lat + d) - heightM(c.lon, c.lat - d)) / (2 * step);
   const nrm = unit(lin(up, 1, e, -ge, n, -gn)), a = (c.face * Math.PI) / 180;
   const f0 = lin(n, Math.cos(a), e, Math.sin(a), up, 0), fwd = unit(lin(f0, 1, nrm, -dot(f0, nrm), up, 0));
   const right = { x: fwd.y * nrm.z - fwd.z * nrm.y, y: fwd.z * nrm.x - fwd.x * nrm.z, z: fwd.x * nrm.y - fwd.y * nrm.x };
-  const r = 1 + h / MOON_RADIUS_M, rel = { x: up.x * r - eye.x, y: up.y * r - eye.y, z: up.z * r - eye.z };
-  return { rel, right, fwd, up: nrm, distM: Math.hypot(rel.x, rel.y, rel.z) * MOON_RADIUS_M };
+  const r = 1 + h / radiusM, rel = { x: up.x * r - eye.x, y: up.y * r - eye.y, z: up.z * r - eye.z };
+  return { rel, right, fwd, up: nrm, distM: Math.hypot(rel.x, rel.y, rel.z) * radiusM };
 }
 
-export function createMoonLanders(gl: WebGL2RenderingContext, onUpdate: () => void, load?: (url: string, signal: AbortSignal) => Promise<ArrayBuffer>): MoonLanders {
+export function createMoonLanders(gl: WebGL2RenderingContext, onUpdate: () => void, load?: (url: string, signal: AbortSignal) => Promise<ArrayBuffer>, look: LanderLook = MOON_LOOK): MoonLanders {
+  const { spots, sizes, radiusM } = look.set;
   const get = load ?? (async (url, signal) => { const r = await fetch(url, { signal }); if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); });
   const abort = new AbortController();
   const sh = (t: number, s: string): WebGLShader => { const o = gl.createShader(t)!; gl.shaderSource(o, s); gl.compileShader(o); return o; };
   const prog = gl.createProgram()!, vs = sh(gl.VERTEX_SHADER, VERT), fs = sh(gl.FRAGMENT_SHADER, FRAG);
   gl.attachShader(prog, vs); gl.attachShader(prog, fs); gl.linkProgram(prog);
   const parallel = gl.getExtension("KHR_parallel_shader_compile");
-  const names = ["uMin", "uSize", "uCam", "uL", "uAxes", "uProj", "uDepth", "uFlat", "uUnit", "uEye", "uSun"] as const;
+  const names = ["uMin", "uSize", "uCam", "uL", "uAxes", "uProj", "uDepth", "uFlat", "uUnit", "uEye", "uSun", "uSkyC", "uGroundC", "uDust", "uShade"] as const;
   let u: Record<(typeof names)[number], WebGLUniformLocation | null> | null = null, broken = false, disposed = false;
   const ready = (): boolean => {
     if (u || broken) return !!u;
@@ -139,13 +149,13 @@ export function createMoonLanders(gl: WebGL2RenderingContext, onUpdate: () => vo
   return {
     reach(f): number {
       seen = [];
-      const { v } = f, far = 25_000 / MOON_RADIUS_M;
+      const { v } = f, far = 25_000 / radiusM;
       let big = 0;
-      for (const c of MOON_CRAFT) {
+      for (const c of spots) {
         const up = placeAxes(c.lon, c.lat).up;                       // a quick look first: most are on another part of the Moon
         if (Math.hypot(up.x - v.eye.x, up.y - v.eye.y, up.z - v.eye.z) > far) continue;
-        const at = standOn(c, v.eye, f.heightM), px = (MODEL_M[c.model][0] / Math.max(1, at.distM)) * v.k * v.dpr;
-        if (px < LOAD_PX || dot(at.rel, v.f) * MOON_RADIUS_M < -MODEL_M[c.model][0]) continue;
+        const at = standOn(c, v.eye, f.heightM, radiusM), px = (sizes[c.model][0] / Math.max(1, at.distM)) * v.k * v.dpr;
+        if (px < LOAD_PX || dot(at.rel, v.f) * radiusM < -sizes[c.model][0]) continue;
         seen.push({ c, at, px });
         big = Math.max(big, px);
       }
@@ -166,13 +176,15 @@ export function createMoonLanders(gl: WebGL2RenderingContext, onUpdate: () => vo
       gl.useProgram(prog);
       gl.uniform4f(u.uProj, (2 * v.k) / W, (2 * v.k) / H, (2 * v.cx) / W - 1, 1 - (2 * v.cy) / H);
       gl.uniform2f(u.uDepth, (f.far + f.near) / (f.far - f.near), (-2 * f.far * f.near) / (f.far - f.near));
-      gl.uniform1f(u.uUnit, 1 / MOON_RADIUS_M);
+      gl.uniform1f(u.uUnit, 1 / radiusM);
+      gl.uniform3f(u.uGroundC, look.ground[0], look.ground[1], look.ground[2]); gl.uniform3f(u.uSkyC, look.sky[0], look.sky[1], look.sky[2]);
+      gl.uniform3f(u.uShade, look.shade[0], look.shade[1], look.shade[2]); gl.uniform4f(u.uDust, look.dust[0], look.dust[1], look.dust[2], look.dust[3]);
       for (const p of parts) {
         const { rel, right, fwd, up } = p.s.at, mn = p.m.mesh.bboxMin, mx = p.m.mesh.bboxMax;
         const { e, n, up: zen } = placeAxes(p.s.c.lon, p.s.c.lat), west = lin(e, -0.77, zen, 0.64, n, 0);
         const map = f.realistic ? f.map : 1, L = unit(lin(west, map, v.sun, 1 - map, n, 0));
         const l = { x: dot(L, right), y: dot(L, fwd), z: dot(L, up) }, day = map + (1 - map) * f.sunlit * Math.max(0, Math.min(1, dot(v.sun, zen) * 12 + 0.3));
-        const eye = [dot(rel, right), dot(rel, fwd), dot(rel, up)].map((q) => -q * MOON_RADIUS_M);
+        const eye = [dot(rel, right), dot(rel, fwd), dot(rel, up)].map((q) => -q * radiusM);
         gl.uniform3f(u.uMin, mn[0], mn[1], mn[2]);
         gl.uniform3f(u.uSize, mx[0] - mn[0], mx[1] - mn[1], mx[2] - mn[2]);
         gl.uniform3f(u.uCam, dot(rel, v.r), dot(rel, v.u), dot(rel, v.f));
@@ -190,7 +202,11 @@ export function createMoonLanders(gl: WebGL2RenderingContext, onUpdate: () => vo
         }
         gl.uniform1f(u.uFlat, 0);
         gl.drawElements(gl.TRIANGLES, p.range.count, gl.UNSIGNED_SHORT, at);
-        if (!stood.has(p.s.c)) stood.set(p.s.c, (p.s.px / v.dpr) * (MODEL_M[p.s.c.model][1] / MODEL_M[p.s.c.model][0]));
+        if (!stood.has(p.s.c)) {                                  // to the highest corner of its box: seen from above, the far side of a wide one is over its middle
+          const y = (px: number, py: number, pz: number): number => { const q = lin(right, px / radiusM, fwd, py / radiusM, up, pz / radiusM), a = { x: rel.x + q.x, y: rel.y + q.y, z: rel.z + q.z }; return (dot(a, v.u) / Math.max(1e-9, dot(a, v.f))) * v.k; };
+          const foot = y(0, 0, 0), plain = (p.s.px / v.dpr) * (sizes[p.s.c.model][1] / sizes[p.s.c.model][0]);
+          stood.set(p.s.c, Math.max(plain, Math.min(plain * 1.6, Math.max(...[mn[0], mx[0]].flatMap((px) => [mn[1], mx[1]].map((py) => y(px * 0.7, py * 0.7, mx[2]) - foot))))));
+        }
       }
       gl.bindVertexArray(null);
     },

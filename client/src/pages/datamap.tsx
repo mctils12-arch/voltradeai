@@ -303,7 +303,8 @@ import {
   LUNAR_SIDE_NOTE, LUNAR_COVERAGE_NOTE,
 } from "@/lib/celestial/lunarMissions";
 import { OUTCOME_LABEL, siteGlyphDataURL, LEGEND_KINDS, countryColor } from "@/lib/celestial/lunarSymbols";
-import { bodyCard, moonSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
+import { bodyCard, surfaceSiteCard, GROUND_BODIES, SPACE_VIEWS } from "@/lib/celestial/spaceCards";
+import { MARS_SITES, marsSite } from "@/lib/celestial/marsMissions";
 import type { SpaceCaption, SpaceView } from "@/lib/celestial/spaceFrame";
 import { SpaceCredits } from "@/components/SpaceCredits";
 // the pref keeps its original storage key (vt.celestial.apolloSites) — renaming
@@ -3593,11 +3594,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const spaceId = `${kind}:${id}`;
     if (detailRef.current?.spaceId === spaceId) { setDetailMin(false); return; } // it is open: show it again, whatever view was asked for
     const read = () => {
-      if (kind === "moonsite") return moonSiteCard(id);
+      if (kind === "moonsite") return surfaceSiteCard(id);
       const b = spaceHandleRef.current?.getBodyCard(id);
       return b ? bodyCard(b) : null;
     };
-    const card = read(), site = kind === "moonsite" ? LUNAR_SITES.find((x) => x.id === id) : null;
+    const card = read(), site = kind === "moonsite" ? LUNAR_SITES.find((x) => x.id === id) ?? marsSite(id) : null;
     if (!card) return;
     clearTrail();
     setDetailMin(false);
@@ -20037,11 +20038,11 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                       status: celOrbits
                         ? "on — full ellipses Mercury–Neptune + 9 moons, real ephemeris"
                         : "off — orbit ellipses hidden" },
-                    { key: "apollo", name: "Lunar surface missions", icon: <Flag size={15} />,
+                    { key: "apollo", name: "Missions on the Moon and Mars", icon: <Flag size={15} />,
                       on: celApollo, toggle: () => setApolloSitesPref(!celApollo),
                       status: celApollo
-                        ? `on — ${LUNAR_SITES.length} sites, 1959–2025 (Apollo · Luna/Lunokhod · Surveyor · Chang'e · Chandrayaan-3 · SLIM · commercial landers · deliberate impacts) at published coordinates; click one for the mission card + fly-to. Visible only when the Moon fills enough of the view — ${LUNAR_SIDE_NOTE}`
-                        : "off — lunar mission markers hidden" },
+                        ? `on — ${LUNAR_SITES.length} sites, 1959–2025 (Apollo · Luna/Lunokhod · Surveyor · Chang'e · Chandrayaan-3 · SLIM · commercial landers · deliberate impacts) at published coordinates; click one for the mission card + fly-to. Visible only when the Moon fills enough of the view — ${LUNAR_SIDE_NOTE}. On Mars: ${MARS_SITES.length}, with the rovers where NASA last reported them`
+                        : "off. Mission markers hidden" },
                     // B6 REALISTIC LIGHTING (2026-08-13 report: "i want this
                     // feature to work on all planets... the missions are on the
                     // dark side and you would not be able to see them, that's
@@ -20150,6 +20151,23 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                           </span>
                         );
                       })}
+                      <span style={{ display: "block", marginBottom: 6 }}>
+                        <span className="vt-card-fact-l" style={{ display: "block", marginBottom: 3 }}>On Mars</span>
+                        <span style={{ display: "flex", flexWrap: "wrap", gap: 6 }}>
+                          {MARS_SITES.map((site) => (
+                            <button
+                              key={site.id}
+                              className="vt-preset-pill"
+                              data-vt-mars-flyto={site.id}
+                              aria-label={`Fly to the ${site.mission} site on Mars`}
+                              title={`${site.region}. ${site.status}`}
+                              style={{ borderColor: countryColor(site.country) }}
+                              onClick={() => spaceHandleRef.current?.flyToSite(site.id)}>
+                              {site.mission}
+                            </button>
+                          ))}
+                        </span>
+                      </span>
                       <span className="vt-field-note">
                         Click a mission to fly to its site — {LUNAR_SIDE_NOTE}.
                       </span>
@@ -20168,7 +20186,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                       </span>
                       <span className="vt-field-note">
                         Shape = mission type · colour = country (
-                        {["USA", "USSR", "China", "India", "Japan", "Israel"].map((c, i) => (
+                        {["USA", "USSR", "China", "India", "Japan", "Israel", "Europe"].map((c, i) => (
                           <span key={c}>{i ? " · " : ""}<span style={{ color: countryColor(c) }}>{c}</span></span>
                         ))}
                         ) · struck through = crashed · dashed ring = position never surveyed.
