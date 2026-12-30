@@ -84,7 +84,7 @@ export function PlannerBody({ ticker }: { ticker: string | null }) {
   return (
     <div style={{ display: "flex", flexDirection: "column", gap: 22 }}>
       {/* Inputs */}
-      <section style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
+      <section className="vt-tp-box" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
         <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fit, minmax(150px, 1fr))", gap: 14 }}>
           {ticker === null && (
             <div>
@@ -146,7 +146,7 @@ export function PlannerBody({ ticker }: { ticker: string | null }) {
           </div>
 
           {/* Targets */}
-          <div style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
+          <div className="vt-tp-box" style={{ background: "rgba(255,255,255,0.02)", border: "1px solid rgba(255,255,255,0.07)", borderRadius: 10, padding: 18 }}>
             <div style={{ display: "flex", alignItems: "center", gap: 7, fontSize: 12, fontWeight: 700, color: "#b3c2d8", textTransform: "uppercase", letterSpacing: "0.05em", marginBottom: 14 }}>
               <Target size={14} /> Price targets
             </div>

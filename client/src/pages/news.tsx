@@ -132,6 +132,7 @@ export function NewsBody({ ticker, onSelectTicker, showFilter }: {
         <button
           onClick={() => refetch()}
           disabled={isFetching}
+          className="vt-tp-link"
           style={{
             display: 'flex',
             alignItems: 'center',
@@ -254,7 +255,7 @@ export function NewsBody({ ticker, onSelectTicker, showFilter }: {
         </div>
       )}
 
-      <p style={{
+      <p className="vt-tp-note" style={{
         fontSize: '0.72rem',
         color: 'var(--text-tertiary)',
         marginTop: '1.25rem',

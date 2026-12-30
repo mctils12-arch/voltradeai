@@ -1,0 +1,193 @@
+/* THE TRADING AND OWNER PAGES ON A PHONE (owner 2026-12-29: "building out the whole website's phone UI"). Analyze,
+   Scanner, News, Research, Watchlist, Planner, Taxes and the AI Engine share .vt-bot-*; Forecast, Brain and Dossier
+   share .vt-ck. One look with the stock page and the data pages (dataPhone.css): the page itself is the surface, plain
+   type, hairlines in place of boxes. Upright phones only; nothing here reaches 640 px. */
+@media (max-width: 639px) {
+  .vt-bot-page, .vt-ck { --tp-line: rgba(140, 170, 210, 0.13); --tp-quiet: #8c9fb8; letter-spacing: 0; }
+  /* text stood on the moving map; a phone's screen is the page's own */
+  .vt-bot-page[data-world="trade"] { background: var(--bg-primary); }
+  :is(.vt-bot-page, .vt-ck) :is(h1, h2, h3) { letter-spacing: -0.01em; text-transform: none; font-weight: 500; }
+
+  /* panels are sections of one page */
+  .vt-bot-page .vt-bot-stack, .vt-bot-page > .vt-bot-grid { padding: 0 20px 28px; gap: 0; }
+  .vt-bot-page > .vt-bot-grid > .vt-bot-col { gap: 0; }
+  .vt-bot-page > .vt-bot-grid .vt-bot-panel[data-panel] { border-top: 1px solid var(--tp-line); padding: 12px 0; }
+  .vt-bot-page .vt-bot-stack > .vt-bot-row { padding: 0 !important; }
+  .vt-bot-page .vt-bot-panel, .vt-ck .vt-ck-panel { background: none; border-radius: 0; box-shadow: none; }
+  .vt-bot-page .vt-bot-stack > .vt-bot-panel, .vt-bot-page .vt-bot-pair > .vt-bot-panel { border-top: 1px solid var(--tp-line); padding: 12px 0; }
+  .vt-bot-page .vt-bot-ph { padding: 0 0 6px; min-height: 44px; }
+  .vt-bot-page .vt-bot-ph .vt-bot-ti { font-size: 19px; font-weight: 500; letter-spacing: -0.015em; max-width: 72%; }
+  .vt-bot-page .vt-bot-pb { padding: 0; gap: 10px; }
+  .vt-bot-page .vt-bot-meta { font-family: inherit; font-size: 13px; color: var(--tp-quiet); }
+  .vt-bot-page .vt-bot-ctl { gap: 0; margin-right: -12px; }
+  .vt-bot-page .vt-bot-ctl button { color: var(--tp-quiet); }
+  /* pin, window and pause belong to the computer's grid; a phone has one column */
+  .vt-bot-page .vt-bot-ctl button:is([aria-label^="Pin"], [aria-label^="Open"]) { display: none; }
+
+  .vt-bot-page .vt-bot-ti .vt-help { width: 18px; height: 18px; font-size: 13px; }
+
+  /* the strip of figures: two columns of plain numbers */
+  .vt-bot-page .vt-bot-kpi, .vt-ck .vt-ck-kpi { gap: 0 24px; padding: 0; }
+  .vt-bot-page .vt-bot-kpi .vt-bot-panel, .vt-ck .vt-ck-tile { justify-content: flex-start; padding: 14px 0; min-height: 0; border: 0; border-top: 1px solid var(--tp-line); border-radius: 0; background: none; box-shadow: none; }
+  .vt-bot-page .vt-bot-kpi .vt-bot-kpiv { padding: 0; }
+  :is(.vt-bot-page, .vt-ck) .vt-bot-eb { font-size: 14px; letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--tp-quiet); }
+  :is(.vt-bot-page, .vt-ck) .vt-bot-hero { font-family: inherit; font-size: 27px; font-weight: 400; letter-spacing: -0.025em; line-height: 1.2; }
+  :is(.vt-bot-page, .vt-ck) .vt-bot-m { font-family: inherit; font-size: 13.5px !important; line-height: 1.45 !important; }
+  .vt-ck .vt-ck-line, .vt-ck .vt-ck-sub2 { font-family: inherit; font-size: 13.5px; line-height: 1.45; color: var(--tp-quiet); }
+  .vt-ck button.vt-ck-tile[aria-pressed="true"] { box-shadow: inset 0 2px 0 var(--accent); }
+
+  /* facts, lists and text */
+  .vt-bot-page .vt-bot-kv { font-family: inherit; font-size: 15px; gap: 6px 14px; }
+  .vt-bot-page .vt-bot-kv .k { color: var(--tp-quiet); font-size: 14px; }
+  .vt-bot-page .vt-bot-kv .v { font-family: inherit; font-variant-numeric: tabular-nums; }
+  :is(.vt-bot-page, .vt-ck) p { font-size: 15px !important; line-height: 1.5; }
+  .vt-bot-page .vt-bot-t3 { color: var(--tp-quiet); }
+  .vt-bot-page .vt-bot-empty { padding: 18px 0; font-size: 15px; text-align: left; align-items: flex-start; }
+
+  /* the look-up field and every other field: a line to write on */
+  .vt-bot-page :is(.vt-lookup-box, .search-form) { gap: 0; }
+  .vt-bot-page :is(.vt-trade-lookup, .vt-bot-row:has(.vt-lookup-box), .vt-lookup-box) { padding: 0; background: none; border: 0; }
+  :is(.vt-bot-page, .vt-ck) :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select, textarea) {
+    min-height: 48px; padding-left: 0; border: 0; border-bottom: 1px solid rgba(140, 170, 210, 0.28); border-radius: 0; background-color: transparent; box-shadow: none; font-family: inherit; font-size: 17px; letter-spacing: 0; color: var(--text-primary);
+  }
+  :is(.vt-bot-page, .vt-ck) :is(input, select, textarea):focus { border-color: var(--accent); box-shadow: none; outline: none; }
+  :is(.vt-bot-page, .vt-ck) input::placeholder { font-family: inherit; text-transform: none; color: var(--tp-quiet); }
+  :is(.vt-bot-page, .vt-ck) select option { background: var(--bg-secondary); }
+
+  /* choices: plain words, the picked one underlined */
+  .vt-bot-page .vt-bot-tabs { gap: 0 24px; border-bottom: 1px solid var(--tp-line); padding: 0; }
+  .vt-bot-page .vt-bot-tab, .vt-bot-page[data-touch="true"] .vt-bot-tab { min-height: 44px; padding: 0; border: 0; border-radius: 0; background: none; font-size: 15px; color: var(--tp-quiet); }
+  .vt-bot-page .vt-bot-tab[data-active="true"] { color: var(--text-primary); background: none; box-shadow: inset 0 -2px 0 var(--accent); }
+  .vt-bot-page :is(.vt-bot-wbtn, .vt-bot-act), .vt-ck :is(.vt-fc-btn, .vt-ds-btn, .vt-br-btn) { min-height: 44px; padding: 0; border: 0; background: none; box-shadow: none; font-family: inherit; font-size: 15px; color: var(--accent); }
+
+  /* the bodies written for the wide page keep their parts and lose their boxes */
+  .vt-bot-page :is(.panel, .error-card, .empty-state, .fund-section, .best-stat, .mini-metric, .news-card, .vt-pl-card, .vt-tx-card), .vt-bot-page[data-world="trade"] .panel { margin: 0; padding: 16px 0; border: 0; border-top: 1px solid var(--tp-line); border-radius: 0; background: none; backdrop-filter: none; box-shadow: none; }
+  .vt-bot-page .panel .panel, .vt-bot-page .panel:first-child { border-top: 0; }
+  .vt-bot-page .panel-title { font-size: 17px; font-weight: 500; }
+  .vt-bot-page :is(.mini-label, .live-label, .fund-section-title, .range-label) { font-family: inherit; font-size: 14px; font-weight: 400; letter-spacing: 0; text-transform: none; color: var(--tp-quiet); }
+  .vt-bot-page :is(.mini-value, .live-value) { font-family: inherit; font-size: 19px; font-weight: 400; letter-spacing: -0.01em; }
+  .vt-bot-page .news-grid { gap: 0; grid-template-columns: 1fr; }
+  .vt-bot-page .news-card :is(span, button) { font-size: 13px !important; }
+  .vt-bot-page .news-card :is(h3, h4) { font-size: 17px !important; font-weight: 500; line-height: 1.35; letter-spacing: -0.01em; text-transform: none; }
+  .vt-bot-page .ticker-tag { padding: 0 4px; min-height: 44px; border: 0; background: none; font-family: inherit; font-size: 15px; }
+  .vt-bot-page .sentiment-badge { padding: 0; border: 0; background: none; font-size: 13.5px; font-weight: 500; }
+  .vt-bot-page .market-table { font-size: 15px; }
+  .vt-bot-page .market-table :is(th, td) { font-family: inherit; padding-inline: 0 8px; letter-spacing: 0; text-transform: none; font-variant-numeric: tabular-nums; }
+
+  /* parts styled in the page's own code carry a name here, and !important because that style is written on the tag */
+  .vt-bot-page .vt-tp-box { padding: 16px 0 !important; margin-bottom: 0 !important; border: 0 !important; border-top: 1px solid var(--tp-line) !important; border-radius: 0 !important; background: none !important; backdrop-filter: none !important; }
+  .vt-bot-page .vt-tp-box label { font-size: 14px !important; letter-spacing: 0 !important; color: var(--tp-quiet) !important; margin-bottom: 0 !important; }
+  .vt-bot-page :is(.vt-tp-box, .vt-scan, .vt-wl) :is(input:not([type="checkbox"], [type="radio"], [type="range"]), select) {
+    height: 48px !important; padding: 0 !important; border: 0 !important; border-bottom: 1px solid rgba(140, 170, 210, 0.28) !important; border-radius: 0 !important; background-color: transparent !important; font-family: inherit !important; font-size: 17px !important; letter-spacing: 0 !important;
+  }
+  .vt-bot-page :is(.vt-scan, .vt-wl) div:has(> svg + input) > input { padding-left: 30px !important; }
+  .vt-bot-page :is(.vt-scan, .vt-wl) div:has(> svg + input) > svg { left: 2px !important; }
+  .vt-bot-page .vt-tp-link { min-height: 44px; padding: 0 !important; border: 0 !important; background: none !important; font-size: 15px !important; color: var(--accent) !important; }
+  .vt-bot-page .vt-tp-choice { display: inline-block !important; min-height: 44px; margin-right: 14px; padding: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important; font-family: inherit !important; font-size: 15px !important; font-weight: 400 !important; letter-spacing: 0 !important; text-transform: lowercase !important; color: var(--tp-quiet) !important; }
+  .vt-bot-page .vt-tp-choice::first-letter { text-transform: uppercase; }
+  .vt-bot-page .vt-tp-choice[aria-pressed="true"] { color: var(--text-primary) !important; box-shadow: inset 0 -2px 0 var(--accent); }
+  .vt-bot-page .vt-tp-note { font-family: inherit !important; font-size: 13.5px !important; letter-spacing: 0 !important; text-align: left !important; color: var(--tp-quiet) !important; }
+  /* the scanner's table fits the page: the bar says again what the colour and the sign say */
+  .vt-bot-page .vt-tp-rows { padding: 0 !important; margin: 0 !important; border: 0 !important; border-radius: 0 !important; background: none !important; backdrop-filter: none !important; }
+  .vt-bot-page .vt-tp-rows table { min-width: 0 !important; font-family: inherit !important; }
+  .vt-bot-page .vt-tp-rows :is(th, td) { padding: 12px 0 12px 8px !important; text-align: right !important; font-variant-numeric: tabular-nums; }
+  .vt-bot-page .vt-tp-rows :is(th, td):first-child { padding-left: 0 !important; text-align: left !important; }
+  .vt-bot-page .vt-tp-rows :is(th, td):nth-child(6) { display: none; }
+  .vt-bot-page .vt-tp-rows th { font-size: 12px !important; font-weight: 400 !important; letter-spacing: 0 !important; background: none !important; }
+  .vt-bot-page .vt-tp-rows th[aria-sort="none"] span span { display: none; }
+  .vt-bot-page .vt-tp-rows td span { font-family: inherit !important; font-size: 15px !important; font-weight: 400 !important; letter-spacing: 0 !important; }
+  .vt-bot-page .vt-tp-rows td svg { display: none; }
+  .vt-bot-page .chip { min-height: 44px; min-width: 44px; padding: 0 16px 0 0; border: 0; background: none; font-family: inherit; font-size: 15px; letter-spacing: 0; color: var(--accent); }
+
+  /* Analyze: advice, signals and the best spread read as text under a hairline */
+  .vt-bot-page .vt-bot-panel .text-xs { font-size: 13.5px; line-height: 1.5; }
+  .vt-bot-page .vt-bot-panel .text-sm { font-size: 15px; }
+  .vt-bot-page .vt-bot-panel .panel [class*="rounded-lg"][class*="border"] { padding: 0; border: 0; background: none; align-items: flex-start; }
+  .vt-bot-page .vt-bot-panel .panel .flex.gap-2:has(> [class*="rounded-lg"][class*="border"]) { gap: 0 28px; }
+  .vt-bot-page .vt-tp-say { padding: 12px 0 0 !important; border: 0 !important; border-top: 1px solid var(--tp-line) !important; border-radius: 0 !important; background: none !important; }
+  .vt-bot-page .vt-tp-say p, .vt-bot-page .vt-tp-say .text-slate-500 { color: var(--tp-quiet); }
+
+  /* the look-up box: a line, the arrow and the help beside it */
+  .vt-bot-page[data-world="trade"] .vt-bot-stack > .vt-trade-lookup { background: var(--bg-primary); border-top: 0; margin: 0 -20px; padding: 0 20px !important; width: auto; }
+  .vt-bot-page[data-world="trade"] :is(.vt-trade-lookup, .vt-bot-area-centre > .vt-bot-row) .vt-lookup-box input { height: 48px; padding: 0; font-size: 17px; background: none; border: 0; border-bottom: 1px solid rgba(140, 170, 210, 0.28); }
+  .vt-bot-page .vt-bot-area-centre > .vt-bot-row > span:has(> .vt-lookup-box) { min-width: 0; }
+  .vt-bot-page :is(.vt-trade-lookup, .vt-bot-area-centre > .vt-bot-row) .vt-lookup-box button[type="submit"] { border: 0; background: none; }
+  .vt-bot-page .vt-bot-panel :is(.vt-scan, .vt-wl) div:has(> svg + input) > input { padding: 0 0 0 30px !important; }
+  .vt-bot-page .spread-card { padding: 12px 0; margin: 0; border: 0; border-top: 1px solid var(--tp-line); border-radius: 0; background: none; box-shadow: none; }
+  /* a title's note goes under it when the two do not fit side by side */
+  .vt-bot-page .panel-title { flex-wrap: wrap; row-gap: 2px; }
+  .vt-bot-page .panel-title > .ml-auto { margin-left: 0; flex: 1 1 100%; }
+
+  /* AI Engine: the one-line decision takes the lines it needs */
+  .vt-bot-page .vt-live-ev { white-space: normal; contain: none; font-size: 13.5px; }
+  .vt-bot-page .vt-perf-fig .k, .vt-bot-page .vt-perf-fig .s { font-family: inherit; font-size: 13px; letter-spacing: 0; text-transform: none; color: var(--tp-quiet); }
+  .vt-bot-page .vt-bot-panel svg.vt-perf-svg text { font-size: 11px; }
+
+  .vt-bot-page :is(.vt-why-row, .vt-why-ss, .vt-why-sb, .vt-why-say, .vt-perf-say, .vt-pick-why, .vt-pick-ln, .vt-pick-mrow, .vt-dl-hd) { font-size: 15px; line-height: 1.45; }
+  .vt-bot-page :is(.vt-why-row .r, .vt-why-row .n, .vt-why-src, .vt-why-more, .vt-why-sigr .mt, .vt-why-sigr .r, .vt-why-sigr .vd, .vt-perf-src, .vt-perf-note, .vt-perf-legend, .vt-pick-hd .sub, .vt-pick-hd .usd, .vt-pick-src, .vt-pick-leg, .vt-pick-mrow .t, .vt-picks-hd, .vt-exp-src, .vt-exp-src *, .vt-ev-feed, .vt-dl-notes, .vt-kpi-edge-cap, .vt-kpi-edge-log, .vt-kpi-today-ln, .vt-kpi-now-session, .vt-bot-killbanner-text span) { font-family: inherit; font-size: 13px !important; line-height: 1.4; opacity: 1; }
+  .vt-bot-page :is(.vt-why-gt, .vt-pick-sec, .vt-exp-eb, .vt-pick-ln .k) { font-size: 14px; letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--tp-quiet); }
+  .vt-bot-page .vt-why-row { grid-template-columns: minmax(0, 1fr) 48px auto 34px; padding: 8px 0; border-color: var(--tp-line); }
+  .vt-bot-page .vt-why-row .p, .vt-bot-page .vt-perf-fig .v { font-family: inherit; }
+  .vt-bot-page .vt-why-groups { gap: 18px; }
+  .vt-bot-page .vt-why-sec { padding-top: 10px; border-color: var(--tp-line); }
+  .vt-bot-page .vt-why-sh > button:not(.vt-help) { font-size: 17px; font-weight: 500; letter-spacing: -0.01em; }
+  .vt-bot-page .vt-bot-seg { gap: 24px; border: 0; border-radius: 0; }
+  .vt-bot-page .vt-bot-seg button { min-height: 44px; min-width: 32px; padding: 0; border: 0; font-size: 15px; color: var(--tp-quiet); }
+  .vt-bot-page .vt-bot-seg button[aria-pressed="true"] { background: none; color: var(--text-primary); }
+  /* a pick: a row with a hairline; the mark that its reason came from the journal stays */
+  .vt-bot-page .vt-picks { gap: 0; }
+  .vt-bot-page .vt-pick, .vt-bot-page .vt-pick[data-source] { background: none; border-radius: 0; box-shadow: none; border-bottom: 1px solid var(--tp-line); padding: 6px 0; }
+  .vt-bot-page .vt-pick-hd { padding: 4px 0 2px; }
+  .vt-bot-page .vt-pick-hd .sym { font-size: 16px; font-weight: 500; }
+  .vt-bot-page .vt-pick-hd .pl { font-family: inherit; font-size: 15px; }
+  .vt-bot-page .vt-pick-why { padding: 0; margin: 2px 0 6px; }
+  .vt-bot-page .vt-pick-more { padding: 10px 0; border-color: var(--tp-line); }
+  .vt-bot-page .vt-pick-ln { grid-template-columns: minmax(0, 1fr); }
+  .vt-bot-page .vt-dl-r { font-family: inherit; font-size: 13px; }
+  .vt-bot-page :is(.vt-dl-h, .vt-dl-r .x, .vt-dl-chip, .vt-shadow-chip) { font-size: 12px; letter-spacing: 0; text-transform: none; }
+  .vt-bot-page .vt-exp-t, .vt-bot-page .vt-exp-t td.s { font-family: inherit; font-size: 14px; }
+  .vt-bot-page .vt-exp-t :is(th, td.s i) { font-size: 12px; letter-spacing: 0; text-transform: none; }
+  .vt-bot-page .vt-exp-t td { height: 36px; }
+  .vt-bot-page .vt-exp-t :is(th.s, td.s) { background: var(--bg-primary); }
+  .vt-bot-page .vt-bot-killbanner { margin: 8px 20px 0; }
+  .vt-bot-page .vt-bot-killbanner-act button { min-height: 44px; }
+
+  .vt-bot-page .rank-badge { width: auto; height: auto; padding: 0; border: 0; background: none; box-shadow: none; font-size: 14px; }
+
+  /* Forecast, Brain, Dossier */
+  .page-container:has(> .vt-ck) { padding-inline: 15px !important; }
+  .vt-ck { gap: 14px; font-size: 15px; line-height: 1.5; overflow-wrap: break-word; }
+  .vt-ck .vt-ck-head { padding: 8px 0 0; gap: 8px 16px; }
+  .vt-ck .vt-ck-head h1 { font-size: 24px; font-weight: 500; letter-spacing: -0.02em; }
+  .vt-ck .vt-ck-head h1 > svg { display: none; }
+  .vt-ck .vt-ck-sub { font-size: 15px; line-height: 1.5; }
+  .vt-ck :is(.vt-ck-fresh, .vt-ck-meta, .vt-ck-foot) { font-family: inherit; font-size: 13.5px; line-height: 1.5; color: var(--tp-quiet); }
+  .vt-ck .vt-ck-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .vt-ck .vt-ck-panel { padding: 16px 0; border-top: 1px solid var(--tp-line); }
+  .vt-ck .vt-ck-ph { padding: 0 0 8px; }
+  .vt-ck .vt-ck-ti { font-size: 19px; font-weight: 500; letter-spacing: -0.015em; }
+  .vt-ck .vt-ck-pb { padding: 0; gap: 10px; }
+  .vt-ck .vt-ck-bar { padding: 14px 0 4px; }
+  .vt-ck .vt-ck-bar h2 { font-size: 19px; font-weight: 500; letter-spacing: -0.015em; text-transform: none; color: var(--text-primary); }
+  .vt-ck :is(.vt-fc-tile, .vt-ds-tile, .vt-ds-band, .vt-br-side, .vt-br-arm), .vt-ck .vt-ds-touch > div { padding: 12px 0; border: 0; border-top: 1px solid var(--tp-line); border-radius: 0; background: none; }
+  .vt-ck :is(.vt-fc-tiles, .vt-ds-tiles, .vt-ds-touch) { gap: 0 24px; }
+  .vt-ck .vt-fc-tl, .vt-ck .vt-ds-tile > span, .vt-ck .vt-ds-touch span { font-size: 14px; letter-spacing: 0; text-transform: none; font-weight: 400; color: var(--tp-quiet); }
+  /* choices that are picked, not pressed: the picked one underlined, as everywhere */
+  .vt-ck .vt-fc-horizon { gap: 24px; padding: 0; border: 0; border-bottom: 1px solid var(--tp-line); border-radius: 0; }
+  .vt-ck .vt-fc-horizon .vt-fc-btn { flex: 0 0 auto; }
+  .vt-ck .vt-fc-btn[aria-pressed="false"] { color: var(--tp-quiet); }
+  .vt-ck .vt-fc-btn[aria-pressed="true"] { color: var(--text-primary); background: none; border-radius: 0; box-shadow: inset 0 -2px 0 var(--accent); }
+  .vt-ck .vt-fc-btn[aria-pressed] + .vt-fc-btn[aria-pressed] { margin-left: 8px; }
+  .vt-ck .vt-fc-horizon .vt-fc-btn[aria-pressed] + .vt-fc-btn[aria-pressed] { margin-left: 0; }
+  .vt-ck .vt-ds-search { max-width: none; flex: 1 1 100%; padding: 0; border: 0; border-bottom: 1px solid rgba(140, 170, 210, 0.28); border-radius: 0; background: none; }
+  .vt-ck .vt-ds-search input { border: 0; }
+  /* a coloured edge says which way or which state; the words stand clear of it */
+  .vt-ck :is(.vt-br-card, .vt-ck-panel.vt-fc-call) { padding-left: 14px; }
+  .vt-ck .vt-fc-live { padding: 0; font-family: inherit; font-size: 13.5px; background: none; box-shadow: none; }
+  .vt-ck .vt-fc-m { font-family: inherit; font-size: 13.5px; font-variant-numeric: tabular-nums; }
+  .vt-ck .vt-br-sign { font-size: 12.5px; }
+  .vt-ck :is(.vt-fc-chip, .vt-fc-state-badge, .vt-ds-status, .vt-ds-tier) { font-size: 12px; }
+  .vt-ck .vt-help { width: 18px; height: 18px; position: relative; }
+  .vt-ck .vt-help::after { content: ""; position: absolute; inset: -13px; }
+  .vt-bot-page .text-\[8px\], .vt-bot-page div[style*="font-size: 8px"] { font-size: 11px !important; }
+}

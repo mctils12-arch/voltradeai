@@ -3,6 +3,26 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-30 (owner-asked, on a call, 18:03 ET Dec 29) [PRODUCT] — THE TRADING AND OWNER PAGES GET THE PHONE DESIGN THE DATA PAGES HAVE (client/src/tradePhone.css new, main.tsx, pages/{analyze,scanner,news,watchlist,planner,taxes}.tsx class names only) (v1.0.2026)
+TERRITORY: T-CLIENT, below 640 px wide only: Analyze, Scanner, News, Research, Watchlist, Planner, Taxes, AI Engine, Forecast, Brain, Dossier. No server file, no figure, no wording changed. From 640 px up nothing changes. The stock page is not touched (its own release has it).
+ASK (the owner): "building out the whole website's phone UI … it just doesn't look great"; "any phone in general".
+FOUND at 360 x 780 and 412 x 915: boxes inside boxes on a 412 px screen, so a sentence had half its width; 8 to 10.5 px code lettering (152 pieces of it on the AI Engine alone); the scanner's table hid its last columns behind a sideways slide; the last decision on the AI Engine ran past the edge; controls that move a panel into a window, which a phone has no room for, beside every title.
+CHANGED: 1 panels are sections of one page between hairlines. 2 13 to 17 px text in the site's own type, figures at 19 to 27 px. 3 a choice is a plain word, the picked one underlined, and says so to a screen reader; a field is a line. 4 the scanner's five figures fit the page (the sixth column repeated what the colour and the sign say). 5 the pin and window controls stay on the computer; hold stays. 6 the AI Engine's last decision takes the lines it needs.
+TESTS: visual_check --page phonepages on the 14 states of these pages at 360 x 780, 384 x 832 and 412 x 915: nothing past the edge or sideways, no cut text, no word broken in the middle, nothing on top of its neighbour. The pages' own checks at 390, 768 and 1440.
+FALSIFIED BY: a trading page on a phone that slides sideways, or a control missing that did something there.
+ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-30 (owner-asked, on a call, 18:03 ET Dec 29) [PRODUCT] — EVERY DATA PAGE HAS ONE PHONE DESIGN: PLAIN TYPE YOU CAN READ, A ROW'S NAME THEN ITS FACTS, NO BOXES (client/src/dataPhone.css new, lib/noteFold.ts new, main.tsx, pages/graph.tsx) (v1.0.2025)
+TERRITORY: T-CLIENT, the 59 pages built on .vt-filings-page, below 640 px wide only. No server file, no figure, no wording changed. From 640 px up nothing changes.
+ASK (the owner): "building out the whole website's phone UI … it just doesn't look great"; "any phone in general".
+FOUND, on all 90 pages at 360 x 780 and 412 x 915: the data pages were the desktop tables folded up. 11.5 px code lettering for whole paragraphs; the last figure of every row had lost its name (a price stood alone at the left); a row's name was squeezed beside its reason and broke inside words; the title bar and its text held a fifth of the screen while the list scrolled under them; Everything Graph crashed when one of its counts was missing.
+CHANGED: 1 one scroll per page, the way back always at the top. 2 a 24 px title, 14 to 17 px text in the site's own type. 3 a row is its name, then name and value pairs, the last one named too; a reason stands under the name at full width. 4 filters are plain words, a field is a line. 5 tiles, cards and charts stand on the page between hairlines. 6 a long note shows three lines and opens on a tap; its whole text is always in the page. 7 a missing count on Everything Graph reads 0.
+TESTS: noteFold (new); visual_check --page phonepages (new): every page this harness knows, at the sizes asked for: nothing past the edge or sideways, no cut text, no word broken in the middle, nothing on top of its neighbour. 59 of 59 data pages pass at 360 x 780 and 412 x 915.
+FALSIFIED BY: a data page on a phone that slides sideways, or a figure without its name.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.1997)
 - A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
 - New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.
