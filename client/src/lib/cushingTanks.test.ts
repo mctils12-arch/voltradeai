@@ -75,9 +75,9 @@ test("barrels are rounded to what the reading can carry", () => {
 });
 
 test("on, off, on again leaves nothing behind; far out the hub's symbol, close in the tanks, never neither", () => {
-  const src = new Map<string, unknown>(), lay = new Map<string, any>();
+  const src = new Map<string, unknown>(), lay = new Map<string, unknown>();
   const map = { getSource: (i: string) => src.get(i), addSource: (i: string, s: unknown) => void src.set(i, s), removeSource: (i: string) => void src.delete(i),
-    getLayer: (i: string) => lay.get(i), addLayer: (d: any) => void lay.set(d.id, d), removeLayer: (i: string) => void lay.delete(i) };
+    getLayer: (i: string) => lay.get(i), addLayer: (d: unknown) => void lay.set((d as { id: string }).id, d), removeLayer: (i: string) => void lay.delete(i) };
   for (let i = 0; i < 2; i++) {
     addTankLayers(map, doc, "#fbbf24"); addTankLayers(map, doc, "#fbbf24");
     assert.equal(src.size, 3); assert.equal(lay.size, 4);
