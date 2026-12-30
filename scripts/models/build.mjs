@@ -16,6 +16,7 @@ import { buildAircraft } from "./airframe.mjs";
 import { SHIPS, buildShip } from "./ships.mjs";
 import { SATS, buildSat } from "./sats.mjs";
 import { LANDERS, buildLander } from "./landers.mjs";
+import { MARS_LANDERS } from "./marslanders.mjs";
 
 const OUT = path.join(path.dirname(fileURLToPath(import.meta.url)), "../../client/public/models");
 const FLEET = [...FLEET1, ...FLEET2];
@@ -25,6 +26,7 @@ const jobs = [
   ...SHIPS.map((s) => ({ id: `ship_${s.id}`, kind: "ship", name: s.name, ref: "typical proportions of the class; a general shape, never a named ship", s, L: s.L })),
   ...SATS.map((s) => ({ id: `sat_${s.id}`, kind: "satellite", name: s.name, ref: s.ref, s, L: 0 })),
   ...LANDERS.map((s) => ({ id: `moon_${s.id}`, kind: "lander", name: s.name, ref: s.ref, s, L: 0 })),
+  ...MARS_LANDERS.map((s) => ({ id: `mars_${s.id}`, kind: "lander", name: s.name, ref: s.ref, s, L: 0 })),
 ];
 
 function build(j) {
