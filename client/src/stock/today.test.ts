@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { insidersOf, sitesOf } from "./facts";
-import { countWord, headline, lowReactors, myStocks, offSince, reactorCount, runsPlant, warnedPlants, type Mine } from "./today";
+import { countWord, headline, lowReactors, myStocks, offSince, placeOf, reactorCount, runsPlant, warnedPlants, type Mine } from "./today";
 
 const read = (f: string) => readFileSync(new URL(f, import.meta.url), "utf8");
 const FX = JSON.parse(read("../../../scripts/fixtures/stock_pages.json"));
@@ -67,4 +67,11 @@ test("the page asks for prices only for the owner, and shows no pick, score or u
   assert.match(page, /enabled: on && tickers\.length > 0/);
   assert.doesNotMatch(page, /\/api\/(analyze|news|insights|research|market\/news)/);
   assert.doesNotMatch(page + rules, /recommendation|top_spreads|gex|gamma|squeeze|rec_key|target_mean|composite_score/);
+});
+
+test("the map: neighbours with one stock share a dot, and nothing else does", () => {
+  const at = (idx: number, lat: number, lon: number) => ({ key: String(idx), name: "", nrc: "", power: 0, plant: { ...plants[0], idx, lat, lon } });
+  const low = [at(1, 39.468, -75.538), at(2, 39.463, -75.536), at(3, 38.06, -77.79), at(3, 38.06, -77.79)];
+  assert.deepEqual([0, 1, 2, 3].map((i) => placeOf(low, ["PEG", "PEG", "D", "D"], i)), ["p1", "p1", "p3", "p3"]);
+  assert.deepEqual([0, 1].map((i) => placeOf(low, [null, null, "D", "D"], i)), ["p1", "p2"], "two unmatched plants stay apart");
 });

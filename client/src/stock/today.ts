@@ -40,6 +40,11 @@ export function lowReactors(plants: readonly PlantReactorStatus[]): LowReactor[]
   }
   return out.sort((a, b) => a.power - b.power || a.name.localeCompare(b.name));
 }
+/** One dot for neighbours with one stock: Salem and Hope Creek share a site. The id is the first of them. */
+export function placeOf(low: readonly LowReactor[], tickers: ReadonlyArray<string | null>, i: number): string {
+  const p = low[i].plant, at = low.findIndex((r, k) => r.plant.idx === p.idx || (tickers[k] !== null && tickers[k] === tickers[i] && Math.abs(r.plant.lat - p.lat) < 0.1 && Math.abs(r.plant.lon - p.lon) < 0.1));
+  return `p${low[at].plant.idx}`;
+}
 export const reactorCount = (plants: readonly PlantReactorStatus[]): number => plants.reduce((n, p) => n + p.units.filter((u) => u.power !== null).length, 0);
 
 /** The listed company that runs a plant, from the plant's own record. A name the registry has out of date is left out, as on the stock page. */

@@ -9,7 +9,7 @@ Each entry: date · change · version tag · backtest result · hypothesis · (l
 
 **Built.** `#/today`, first in the Trade menu and the phone bar (News moves under More). Left: the account's own list, stocks with something to know on top (a reactor at 0%, then reduced, then a weather warning, then an insider's trade), each line with its source, by the stock page's own rules. Right: every US reactor under a third of full power, on a map, with the stock behind it and the day it went off; then the weather warnings over power plants. A press opens that stock's page.
 
-**Honest gaps.** A source that failed or is still filling is said to be missing; the page never calls the list quiet then. A plant with no matched listed company says "No stock". Start days need the shutdown record of the longer-charts update; without it they are left out.
+**Honest gaps.** A source that failed or is still filling is said to be missing; the page never calls the list quiet then. A plant with no matched listed company has no stock beside it. Start days need the shutdown record of the longer-charts update; without it they are left out.
 
 **Unchanged.** No server file. Prices are asked for only for the owner, in one request. No pick, score or direction.
 

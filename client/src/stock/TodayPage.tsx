@@ -3,7 +3,7 @@
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dayWords, insidersOf, money, shortCompany, signedPct, sitesOf, type GraphReply, type Site } from "./facts";
-import { countWord, headline, lowReactors, myStocks, offSince, reactorCount, runsPlant, warnedPlants, type LowReactor, type Mine, type MyStock } from "./today";
+import { countWord, headline, lowReactors, myStocks, offSince, reactorCount, runsPlant, placeOf, warnedPlants, type LowReactor, type Mine, type MyStock } from "./today";
 import { graphQuery, read, useInsiders, useList, useReactors, useWarnings } from "./useStock";
 import { useShutdowns } from "./chart/useChart";
 import { LookUp } from "./StockPage";
@@ -28,7 +28,7 @@ function usePrices(tickers: readonly string[], on: boolean) {
 }
 
 export default function TodayPage({ isOwner, authenticated, openStock }: { isOwner: boolean; authenticated: boolean; openStock: (sym: string) => void }) {
-  const [nowMs] = useState(Date.now), client = useQueryClient();
+  const [nowMs] = useState(Date.now), client = useQueryClient(), [sel, setSel] = useState<string | null>(null);
   const list = useList(authenticated), own = list.data?.tickers ?? [], mine = own.length ? own : list.isLoading ? [] : SAMPLE, shown = mine.slice(0, MOST);
   const graphs = useQueries({ queries: shown.map((t) => graphQuery(`company:${t}`)) });
   const reactors = useReactors(true), warnings = useWarnings(true), insiders = useInsiders(), prices = usePrices(shown, isOwner);
@@ -69,19 +69,19 @@ export default function TodayPage({ isOwner, authenticated, openStock }: { isOwn
         <section aria-label="Reactors today">
           <h2>{reactors.isError ? "Today’s reactor report didn’t load" : !reactors.data || reactors.data.warming_up ? "Reading the reactor report" : low.length ? `${countWord(low.length)} US ${low.length === 1 ? "reactor is" : "reactors are"} under a third of full power` : "Every US reactor that reported is above a third of full power"}</h2>
           {low.length > 0 && <>
-            <p className="sp-lead">Of {reactorCount(plants)} that reported, and the stock behind each. The report gives no reasons.</p>
-            <LowMap low={low} tickers={owners} open={openStock} />
+            <p className="sp-lead">Of {reactorCount(plants)} that reported, with the stock behind each where we have matched one. The report gives no reasons.</p>
+            <LowMap low={low} tickers={owners} picked={sel} open={(id) => { const i = low.findIndex((_, k) => placeOf(low, owners, k) === id), t = owners[i]; if (t) openStock(t); else setSel(id); }} />
             <ul className="sp-low">{low.map((r, i) => {
               const t = owners[i], since = offSince(r.nrc, off.data?.runs, day);
               return (
-                <li key={r.key}>
+                <li key={r.key} className={sel === placeOf(low, owners, i) ? "sp-on" : undefined}>
                   <span>{r.name}{since && <small>off since {dayWords(since, nowMs)}</small>}</span>
                   <b className={r.power <= 5 ? "sp-down" : "sp-warn"}>{Math.round(r.power)}%</b>
-                  {t ? <button type="button" className="sp-link" aria-label={`Open ${t}`} onClick={() => openStock(t)}>{t}</button> : <span className="sp-quiet">{runners[i]?.isLoading ? "" : "No stock"}</span>}
+                  {t ? <button type="button" className="sp-link" aria-label={`Open ${t}`} onClick={() => openStock(t)}>{t}</button> : <span />}
                 </li>
               );
             })}</ul>
-            <p className="sp-note">Nuclear Regulatory Commission{day ? `, ${dayWords(day, nowMs)}` : ""}. A stock shows only where we have matched the plant to a listed company.</p>
+            <p className="sp-note">Nuclear Regulatory Commission{day ? `, ${dayWords(day, nowMs)}` : ""}.</p>
           </>}
           {storms.length > 0 && <div className="sp-short">
             <h2>Weather warnings over power plants</h2>
@@ -109,17 +109,13 @@ function StockRow({ r, snap, open }: { r: MyStock; snap: Snap | undefined; open:
   );
 }
 
-/** where they are; pressing one opens its stock */
-function LowMap({ low, tickers, open }: { low: readonly LowReactor[]; tickers: ReadonlyArray<string | null>; open: (sym: string) => void }) {
+/** where they are; pressing one opens its stock, or marks its line where no stock is matched */
+function LowMap({ low, tickers, picked, open }: { low: readonly LowReactor[]; tickers: ReadonlyArray<string | null>; picked: string | null; open: (id: string) => void }) {
   const sites = new Map<string, Site>();
   low.forEach((r, i) => {
-    const id = `p${r.plant.idx}`, unit = { name: r.name, power: r.power, nrc: r.nrc }, was = sites.get(id);
+    const id = placeOf(low, tickers, i), unit = { name: r.name, power: r.power, nrc: r.nrc }, was = sites.get(id);
     if (was) was.units.push(unit);
     else sites.set(id, { id, name: tickers[i] ?? r.name.replace(/ \d+$/, ""), kind: "Nuclear", mw: r.plant.mw, lat: r.plant.lat, lon: r.plant.lon, owner: r.plant.owner, units: [unit], warning: null });
   });
-  return (
-    <Suspense fallback={<div className="sp-map" />}>
-      <SiteMap whole sites={[...sites.values()]} picked={null} onPick={(id) => { const t = tickers[low.findIndex((r) => `p${r.plant.idx}` === id)]; if (t) open(t); }} />
-    </Suspense>
-  );
+  return <Suspense fallback={<div className="sp-map" />}><SiteMap whole sites={[...sites.values()]} picked={picked} onPick={open} /></Suspense>;
 }

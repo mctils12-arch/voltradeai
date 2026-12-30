@@ -166,8 +166,9 @@ body:has(.sp-page)::after, body:has(.sp-page)::before { background: none; }
 .sp-page .sp-minenote a { color: inherit; }
 @media (hover: hover) { .sp-mine button:hover b, .sp-page .sp-minenote a:hover { color: var(--accent-bright); } }
 .sp-page .sp-todaybody .sp-lead { margin: 8px 0 20px; } .sp-page .sp-todaybody .sp-note { margin-top: 18px; } .sp-page .sp-low { margin-top: 18px; }
-.sp-low li { display: grid; grid-template-columns: minmax(0, 1fr) 52px 72px; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid var(--sp-line); }
+.sp-low li { display: grid; grid-template-columns: minmax(0, 1fr) 52px 84px; align-items: center; gap: 12px; min-height: 52px; border-top: 1px solid var(--sp-line); }
 .sp-low li > span:first-child { min-width: 0; } .sp-low small { display: block; font-size: 13px; color: var(--sp-quiet); overflow-wrap: anywhere; } .sp-low b { text-align: right; font-variant-numeric: tabular-nums; } .sp-low li > :last-child { justify-content: flex-end; text-align: right; }
+.sp-low .sp-on > span:first-child { color: var(--accent-bright); }
 .sp-storms li { grid-template-columns: minmax(0, 1fr) 52px; padding-block: 12px; }
 @media (max-width: 1020px) { .sp-two, .sp-today { grid-template-columns: minmax(0, 1fr); } .sp-bar { flex-direction: column; align-items: stretch; gap: 0; } .sp-ranges { justify-content: space-between; margin-inline: -12px; } .sp-tools { justify-content: space-between; margin-inline: -12px; border-top: 1px solid var(--sp-line); } }
 @media (max-width: 639px) {
