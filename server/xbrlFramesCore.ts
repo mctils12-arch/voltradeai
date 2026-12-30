@@ -273,3 +273,46 @@ export function dueNow(at: Date, lastDay: string | null, startHourEt: number, en
 export function filingUrl(cik: number, accn: string): string {
   return `https://www.sec.gov/Archives/edgar/data/${cik}/${accn.replace(/-/g, "")}/${accn}-index.htm`;
 }
+
+// ── joint reports ──────────────────────────────────────────────────────────
+/** A parent and its subsidiaries can file one joint report. SEC's frames may then list the parent's figures, under
+ *  the parent's name, at a subsidiary's number (found 2026-12-29: Duke Energy's second and third quarters of 2026 at
+ *  Duke Energy Carolinas' number, Constellation's third at its generation company's). Read by number alone, the parent
+ *  looks as if it had not reported, and the subsidiary as if it were the parent. */
+export const plainName = (s: string): string => s.toUpperCase().replace(/[^A-Z0-9]+/g, "");
+/** One fact as SEC lists it, with the name on that very row. */
+export interface ListedFact { name: string; cik: number; frame: string; accn: string; end: string; val: number }
+/** owners: whose name it is. rows: "number/report" -> that name, for each report listed at another company's number. */
+export interface JointListings { owners: Record<string, number>; rows: Record<string, string> }
+
+const newestAssets = (l: readonly ListedFact[]): number =>
+  l.filter((f) => f.frame.includes("/Assets/")).sort((a, b) => b.end.localeCompare(a.end))[0]?.val ?? 0;
+
+/** Which reports are listed at another company's number. The name's owner is the number that holds most facts under it, and once
+ *  known stays so (`known`), because the parent's own rows leave the record as they age. Two companies that merely
+ *  share a name are left alone: they report different figures for one period, or differ in size. */
+export function jointListings(facts: readonly ListedFact[], known: Record<string, number> = {}): JointListings {
+  const byName = new Map<string, Map<number, ListedFact[]>>();
+  for (const f of facts) {
+    const m = byName.get(f.name) ?? new Map<number, ListedFact[]>();
+    m.set(f.cik, [...(m.get(f.cik) ?? []), f]);
+    byName.set(f.name, m);
+  }
+  const out: JointListings = { owners: { ...known }, rows: {} };
+  for (const [name, m] of byName) {
+    // most facts, then the oldest: the parent was listed at its own number before a joint report moved it
+    const oldest = (l: readonly ListedFact[]) => l.reduce((o, f) => (f.end < o ? f.end : o), "9999");
+    const [first, second] = [...m].map(([cik, l]) => ({ cik, n: l.length, from: oldest(l) })).sort((a, b) => b.n - a.n || a.from.localeCompare(b.from));
+    const owner = known[name] ?? (second && (first.n > second.n || first.from < second.from) ? first.cik : null);
+    if (owner === null) continue;
+    const own = m.get(owner) ?? [], held = new Map(own.map((f) => [f.frame, f.val])), size = newestAssets(own);
+    for (const [cik, rows] of m) {
+      if (cik === owner || rows.some((f) => held.has(f.frame) && held.get(f.frame) !== f.val)) continue;
+      const assets = newestAssets(rows), near = size > 0 && assets > size / 3 && assets < size * 3;
+      if (!near && !(known[name] === owner && !own.length)) continue;
+      out.owners[name] = owner;
+      for (const f of rows) out.rows[`${cik}/${f.accn}`] = name;
+    }
+  }
+  return out;
+}

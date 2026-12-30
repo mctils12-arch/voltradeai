@@ -41,8 +41,8 @@ import { scheduleFirstTick } from "./firstTick";
 import { beat } from "./jobHeartbeat";
 import { getCikTickerMap } from "./sec8kEarnings";
 import {
-  FrameShrunkError, XBRL_CONCEPTS, diffFrame, dueNow, etDay, filingUrl, frameFileName, frameRoster, parseFrame,
-  type DiffStats, type FrameEntity, type FrameRef, type FrameSnapshot, type XbrlRow,
+  FrameShrunkError, XBRL_CONCEPTS, diffFrame, dueNow, etDay, filingUrl, frameFileName, frameRoster, jointListings, parseFrame, plainName,
+  type DiffStats, type FrameEntity, type FrameRef, type FrameSnapshot, type JointListings, type ListedFact, type XbrlRow,
 } from "./xbrlFramesCore";
 
 export const XBRL_STREAM = "xbrlframes";
@@ -103,6 +103,13 @@ type EntityTable = Record<string, [string, string | null]>;
 
 function loadEntities(dir: string): EntityTable {
   return readGzJson<EntityTable>(path.join(dir, "_entities.json.gz")) ?? {};
+}
+
+/** `names`: every name seen at two numbers, so the next night keeps all of its rows. */
+type JointFile = JointListings & { names: string[] };
+const jointPath = (dir: string): string => path.join(dir, "_joint.json.gz");
+export function loadJoint(dir: string): JointFile {
+  return readGzJson<JointFile>(jointPath(dir)) ?? { owners: {}, rows: {}, names: [] };
 }
 
 /** Compresses day files older than two days, as a stream: the first night's
@@ -231,6 +238,14 @@ export async function runXbrlNight(deps: XbrlNightDeps): Promise<XbrlRunSummary>
   const dayFile = path.join(dir, `${day}.jsonl`);
   const revised: XbrlRow[] = [];
   let refused: XbrlRefusedError | null = null;
+  // names at two numbers (joint reports): only their rows are kept through the night
+  const joint = loadJoint(dir), listed: ListedFact[] = [], namedAt = new Map<number, string>();
+  const holder = new Map<string, string>(), shared = new Set(joint.names);
+  for (const [cik, e] of Object.entries(entities)) {
+    const n = plainName(e[0]);
+    if (holder.has(n)) shared.add(n); else holder.set(n, cik);
+  }
+  const watched = new Set(shared); // a name first seen twice tonight waits for tomorrow: some of its rows have gone by
 
   for (let i = 0; i < roster.length; i++) {
     const ref = roster[i];
@@ -249,7 +264,16 @@ export async function runXbrlNight(deps: XbrlNightDeps): Promise<XbrlRunSummary>
         const diff = diffFrame(ref.key, prev, parsed.facts, seen);
         if (diff.rows.length) fs.appendFileSync(dayFile, diff.rows.map((r) => JSON.stringify(r)).join("\n") + "\n");
         saveSnapshot(dir, ref.key, diff.next); // after the rows: a crash between the two repeats rows, never loses them
-        for (const [cik, e] of parsed.entities) entities[String(cik)] = [e.name, e.loc];
+        for (const f of parsed.facts) {
+          const e = parsed.entities.get(f.cik);
+          if (!e) continue;
+          const name = plainName(e.name), at = holder.get(name);
+          if (at === undefined) holder.set(name, String(f.cik)); else if (at !== String(f.cik)) shared.add(name);
+          if (watched.has(name)) listed.push({ name, cik: f.cik, frame: ref.key, accn: f.accn, end: f.end, val: f.val });
+          if (f.end < (namedAt.get(f.cik) ?? "")) continue; // a company goes by the name on its newest period
+          entities[String(f.cik)] = [e.name, e.loc];
+          namedAt.set(f.cik, f.end);
+        }
         Object.assign(line, diff.stats);
         if (parsed.rejected) line.rejected = parsed.rejected;
         summary.frames.read++;
@@ -286,6 +310,11 @@ export async function runXbrlNight(deps: XbrlNightDeps): Promise<XbrlRunSummary>
   const runRow = { seen, kind: "run", status: summary.status, frames: summary.frames, rows: summary.rows, finished: summary.finished };
   fs.appendFileSync(dayFile, JSON.stringify(runRow) + "\n");
   writeAtomic(path.join(dir, "_entities.json.gz"), zlib.gzipSync(JSON.stringify(entities)));
+  if (!refused) {
+    const now = jointListings(listed, joint.owners);
+    const rows = summary.frames.failed ? { ...joint.rows, ...now.rows } : now.rows; // a frame that failed says nothing about its rows
+    writeAtomic(jointPath(dir), zlib.gzipSync(JSON.stringify({ owners: now.owners, rows, names: [...shared] })));
+  }
 
   let tickers = new Map<string, string>();
   if (revised.length) tickers = await (deps.tickers ?? (() => getCikTickerMap()))();
@@ -360,14 +389,18 @@ export function xbrlPublicView(baseDir?: string): XbrlPublicView {
 export interface XbrlCompanyView {
   kind: "raw"; source: string; attribution: string; note: string;
   cik: number; name: string | null; loc: string | null; ticker: string | null;
-  facts: Array<{ tag: string; label: string; unit: string; period: string; end: string; val: number; filing: string }>;
+  /** filed_under: the company number SEC lists this fact at, when a joint report puts it at a subsidiary's */
+  facts: Array<{ tag: string; label: string; unit: string; period: string; end: string; val: number; filing: string; filed_under?: number }>;
 }
 
-/** What the last read holds for one company, across every frame. Reads one
- *  snapshot per turn of the event loop. */
+/** What the last read holds for one company, across every frame. A joint
+ *  report listed at a subsidiary's number is read as the parent's and never
+ *  as the subsidiary's. Reads one snapshot per turn of the event loop. */
 export async function xbrlCompanyView(cik: number, baseDir?: string, now: Date = new Date(), ticker: string | null = null): Promise<XbrlCompanyView> {
   const dir = xbrlDir(baseDir);
   const id = String(cik);
+  const joint = loadJoint(dir), names = new Set(Object.keys(joint.owners).filter((n) => joint.owners[n] === cik));
+  const elsewhere = [...new Set(Object.keys(joint.rows).filter((k) => names.has(joint.rows[k])).map((k) => k.split("/")[0]))];
   const facts: XbrlCompanyView["facts"] = [];
   for (const ref of frameRoster(now)) {
     let buf: Buffer;
@@ -375,10 +408,19 @@ export async function xbrlCompanyView(cik: number, baseDir?: string, now: Date =
       if ((e as NodeJS.ErrnoException)?.code === "ENOENT") continue;
       throw e;
     }
-    const held = (JSON.parse(zlib.gunzipSync(buf).toString("utf8")) as FrameSnapshot)[id];
-    if (held) facts.push({ tag: ref.concept.tag, label: ref.concept.label, unit: ref.concept.unit, period: ref.period, end: held[2], val: held[0], filing: filingUrl(cik, held[1]) });
+    const snap = JSON.parse(zlib.gunzipSync(buf).toString("utf8")) as FrameSnapshot;
+    let held: FrameSnapshot[string] | undefined = snap[id], under: number | undefined;
+    if (held && joint.rows[`${id}/${held[1]}`]) held = undefined; // the parent's figures, at this company's number
+    if (!held) {
+      const at = elsewhere.filter((k) => snap[k] && names.has(joint.rows[`${k}/${snap[k][1]}`]));
+      if (at.length && at.every((k) => snap[k][0] === snap[at[0]][0])) { held = snap[at[0]]; under = Number(at[0]); }
+    }
+    if (held) facts.push({ tag: ref.concept.tag, label: ref.concept.label, unit: ref.concept.unit, period: ref.period, end: held[2], val: held[0], filing: filingUrl(cik, held[1]), ...(under ? { filed_under: under } : {}) });
   }
-  const entity: FrameEntity | null = (() => { const e = loadEntities(dir)[id]; return e ? { name: e[0], loc: e[1] } : null; })();
+  const entity: FrameEntity | null = (() => {
+    const e = loadEntities(dir)[id], owner = e ? joint.owners[plainName(e[0])] : undefined;
+    return e && (owner === undefined || owner === cik) ? { name: e[0], loc: e[1] } : null; // never the parent's name on a subsidiary
+  })();
   return { kind: "raw", source: SOURCE, attribution: ATTRIBUTION, note: NOTE, cik, name: entity?.name ?? null, loc: entity?.loc ?? null, ticker, facts };
 }
 
@@ -392,7 +434,8 @@ export async function resolveCompanyQuery(q: string, tickers: () => Promise<Map<
     return cik > 0 ? { cik, ticker: map.get(String(cik)) ?? null } : null;
   }
   if (!/^[A-Z][A-Z0-9.\-]{0,9}$/.test(s)) return null;
-  for (const [cik, t] of map) if (t.toUpperCase() === s) return { cik: Number(cik), ticker: t };
+  const dashed = s.replace(/\./g, "-"); // SEC writes a share class with a dash: BRK-B for BRK.B
+  for (const [cik, t] of map) if (t.toUpperCase() === s || t.toUpperCase() === dashed) return { cik: Number(cik), ticker: t };
   return null;
 }
 
