@@ -8396,17 +8396,6 @@ async function main() {
           await btn.click().catch(() => {});
           await page.waitForTimeout(120);
         }
-        // GROUP_ROW_CAP progressive disclosure: rows past a group's cap sit
-        // behind a visible "+N more — show all" button by DESIGN — expand
-        // them all so "reachable" means what the UX means. (First crossed
-        // 2026-07-15: biomass made environmental 13 > cap 12, hiding the
-        // forest row from this check while the app was working correctly.)
-        for (let round = 0; round < 8; round++) {
-          const more = page.locator(".vt-layer-showmore").first();
-          if (!(await more.count())) break;
-          await more.click().catch(() => {});
-          await page.waitForTimeout(120);
-        }
         const layerIds = FIXTURES["/api/data/layers"].layers.map((l) => l.id);
         const selfSee = await page.evaluate((ids) => {
           const fails = [];
@@ -8417,6 +8406,11 @@ async function main() {
           if (panel.scrollHeight > panel.clientHeight + 4) {
             const oy = getComputedStyle(panel).overflowY;
             if (!/(auto|scroll)/.test(oy)) fails.push("self-see: panel overflows without internal scrolling");
+          }
+          // 2026-12-29 (owner): the X stood half off his phone and the list slid sideways
+          if (panel.scrollWidth > panel.clientWidth) {
+            const wide = [...panel.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > pr.right + 0.5).slice(0, 3).map((e) => `<${e.tagName.toLowerCase()} class='${String(e.className).slice(0, 30)}'>`);
+            fails.push(`self-see: the panel slides sideways by ${panel.scrollWidth - panel.clientWidth}px (${wide.join(", ")})`);
           }
           for (const id of ids) {
             const row = panel.querySelector(`[data-vt-layer="${id}"]`);
@@ -8671,7 +8665,7 @@ async function main() {
                 open: !!body, sideways: body ? body.scrollWidth - body.clientWidth : 0, minFont, smallText, notes,
                 grip: (() => { const g = f.querySelector(".vt-legend-float-bar"); return g ? getComputedStyle(g).display : "none"; })(),
                 field: fcs ? { bg: fcs.backgroundColor, font: parseFloat(fcs.fontSize), h: Math.round(field.getBoundingClientRect().height) } : null,
-                airH: air ? Math.round(air.getBoundingClientRect().height) : null, chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
+                airCut: air ? [...air.querySelectorAll("button")].filter((b) => { const q = b.getBoundingClientRect(), a = air.getBoundingClientRect(); return q.left < a.left - 0.5 || q.right > a.right + 0.5 || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.textContent) : [], chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
             });
             let lg = await read();
             if (!lg || !lg.open) fail("the legend is not open after the parity step");
@@ -8691,7 +8685,7 @@ async function main() {
                 if (lg.field.font < 16) fail(`the Find plane field is ${lg.field.font}px: iPhone Safari zooms the page on focus under 16px`);
               }
               if (lg.chipH != null && lg.chipH < 32) fail(`an airline chip is ${lg.chipH}px tall (32px tap floor)`);
-              if (lg.airH != null && lg.airH > 44) fail(`the airline filter wraps to ${lg.airH}px instead of one sideways-scrolling row`);
+              if (lg.airCut.length) fail(`airline names cut off or reached only by sliding sideways: ${lg.airCut.join(", ")}`); // 2026-12-29, owner: every name whole
               // a cut note opens on tap and closes on the next
               if (longNote) {
                 const note = page.locator("[data-vt-legend-float] .vt-legend-note.vt-note-long").first();
@@ -8743,21 +8737,8 @@ async function main() {
       const SWITCH_READ_MS = 1500;
       const clickSwitchVerified = async (id, wantChecked) => {
         const sw = page.locator(`[data-vt-layer="${id}"] [role="switch"]`).first();
-        // DRIVER (2026-12-16, no assertion changed): a layer that is ON is listed under "On now", which shows 12
-        // rows and a "+N more — show all" control (#2083). A row behind that control is not in the DOM; press the
-        // control, as a person would, instead of waiting 30 s on every read of a row that cannot appear (measured:
-        // about 14 minutes per layer in the cost-budget battery, which turns 20 layers on).
-        const reveal = async () => {
-          for (let r = 0; r < 8; r++) {
-            if (await page.locator(`[data-vt-layer="${id}"]`).count()) return;
-            const more = page.locator(".vt-layer-showmore").first();
-            if (!(await more.count())) return;
-            await more.click({ timeout: 2000 }).catch(() => {});
-            await page.waitForTimeout(80);
-          }
-        };
+        // every layer of an open group, and every layer that is on, has its row in the page (2026-12-29)
         for (let attempt = 0; attempt < 3; attempt++) {
-          await reveal();
           // every read of the row is BOUNDED (SWITCH_READ_MS): a row that is not in the page costs that long, never
           // Playwright's 30 s default, so a panel change that hides rows shows up as a failed toggle in seconds
           const cur = await sw.getAttribute("aria-checked", { timeout: SWITCH_READ_MS }).catch(() => null);
@@ -9321,8 +9302,8 @@ async function main() {
 
   // ── LAYER-SCALE SYNTHETIC HARNESS (BUILD ORDER 4 #2, GIP Part 4 UI
   // SCALABILITY): datamap.tsx now reads registry-native `group`/`costTier`
-  // and caps each open panel group at GROUP_ROW_CAP (12) rows behind a
-  // "show all" control, with any group not explicitly opened-by-default
+  // and lists every layer of an open group (owner, 2026-12-29: "just show
+  // all, all the time"), with any group not explicitly opened-by-default
   // starting collapsed. This battery generates 50/100/200-layer synthetic
   // registries (round-robin across a mix of real + brand-new group ids and
   // all three cost tiers) via a per-context route override — the shared
@@ -9382,19 +9363,14 @@ async function main() {
         return { rows: panel ? panel.querySelectorAll("[data-vt-layer]").length : -1,
                  totalNodes: panel ? panel.querySelectorAll("*").length : -1 };
       });
-      // expand every group (as the existing self-see battery does) and use
-      // "show all" on each capped group — the real worst case a user causes,
-      // not a hypothetical one — then re-measure.
+      // no control may hide rows: "+N more" is gone, at any registry size
+      const moreButtons = await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel button")].filter((b) => /\bmore\b.*show all/i.test(b.textContent || "")).length);
+      // expand every group (as the existing self-see battery does) — the real
+      // worst case a user causes, not a hypothetical one — then re-measure.
       for (let round = 0; round < SCALE_GROUPS.length + 2; round++) {
         const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
         if (!(await btn.count())) break;
         await btn.click().catch(() => {});
-        await page.waitForTimeout(80);
-      }
-      for (let round = 0; round < SCALE_GROUPS.length + 2; round++) {
-        const more = page.locator(".vt-layer-showmore").first();
-        if (!(await more.count())) break;
-        await more.click().catch(() => {});
         await page.waitForTimeout(80);
       }
       const expandedAllDom = await page.evaluate(() => {
@@ -9411,7 +9387,8 @@ async function main() {
       // scale, not the cost-badge (that's exercised below with the real
       // fixture's genuinely wired layers, where toggling isn't blocked).
       scaleResults.push({ n, tti, openMs, defaultRows: defaultDom.rows, defaultTotalNodes: defaultDom.totalNodes,
-                          expandedAllRows: expandedAllDom });
+                          expandedAllRows: expandedAllDom, moreButtons,
+                          openGroupRows: syntheticLayers(n).filter((l) => l.group === "base" || l.group === "live").length });
       if (n === 200) await page.screenshot({ path: path.join(OUT, "data-scale-200.png") });
       await ctx.close();
     }
@@ -9419,18 +9396,19 @@ async function main() {
     for (const r of scaleResults) {
       console.log(`  n=${r.n}: tti=${r.tti}ms panelOpen=${r.openMs}ms defaultRows=${r.defaultRows} defaultDomNodes=${r.defaultTotalNodes} expandedAllRows=${r.expandedAllRows}`);
     }
-    // BUDGET ASSERTIONS: the default-open view must stay bounded regardless
-    // of total registry size (proves collapse-by-default + GROUP_ROW_CAP
-    // actually hold the DOM down, not just today's small registry), "show
-    // all" must still reach every synthetic layer (self-see holds at scale,
+    // BUDGET ASSERTIONS: the default-open view must hold exactly the rows of
+    // the two groups that start open, every one of them (collapse-by-default
+    // holds the DOM down, and no row hides behind a control), opening every
+    // group must reach every synthetic layer (self-see holds at scale,
     // not just for the 21-layer fixture), and TTI must not regress past the
     // existing 3000ms map-page gate used elsewhere in this file.
     const scaleFailures = [];
     for (const r of scaleResults) {
       if (r.tti == null) scaleFailures.push(`scale n=${r.n}: TTI never settled`);
       else if (r.tti > 3000) scaleFailures.push(`scale n=${r.n}: TTI ${r.tti}ms > 3000ms map-page gate at synthetic scale`);
-      if (r.defaultRows > 30) scaleFailures.push(`scale n=${r.n}: default-open panel rendered ${r.defaultRows} rows > 30 budget — collapse-by-default/GROUP_ROW_CAP not holding`);
-      if (r.expandedAllRows !== r.n) scaleFailures.push(`scale n=${r.n}: "show all" only reached ${r.expandedAllRows}/${r.n} layers — self-see broken at scale`);
+      if (r.defaultRows !== r.openGroupRows) scaleFailures.push(`scale n=${r.n}: default-open panel rendered ${r.defaultRows} rows, expected the ${r.openGroupRows} of Live tracking and Base — collapse-by-default not holding, or rows hidden`);
+      if (r.moreButtons) scaleFailures.push(`scale n=${r.n}: ${r.moreButtons} "more, show all" button(s) hide rows`);
+      if (r.expandedAllRows !== r.n) scaleFailures.push(`scale n=${r.n}: every group open only reached ${r.expandedAllRows}/${r.n} layers — self-see broken at scale`);
     }
     results.push({ page: "data-scale", width: 1440, label: "layer-scale", screenshot: path.join(OUT, "data-scale-200.png"),
                    tti: null, perf: {}, failures: scaleFailures, warnings: [], info: { scaleResults } });
@@ -13985,8 +13963,12 @@ async function main() {
   // outline layers, the source and the seam go (Law IV). Phase 2, the committed real file: every shelf with a published ceiling becomes a column (every Class E "overlying" area is outlined)
   // and the frame p95 with all of them on stays inside 2x + 20 ms of the map without them. `--page classairspace` runs
   // this battery alone.
+  // Phase 2 also (e5a, 2026-12-29): the NYC regional view keeps every transition-area sheet; a whole-CONUS view draws none
+  // and no transition-area outline (B/C/D walls and outlines stay, no shelf leaves the data); that view's frame p95 is
+  // recorded beside the map without the layer.
   if (!only || only === "data" || only === "classairspace") {
     const caFailures = [];
+    const caWarnings = [];
     const caInfo = {};
     const fail = (m) => caFailures.push("class airspace: " + m);
     const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
@@ -14012,7 +13994,7 @@ async function main() {
     };
     let useFixture = true;
     let fileReads = 0;
-    await page.route("**/airspace/class_airspace.json", (route) => { fileReads++; return useFixture
+    await page.route("**/airspace/class_airspace.json*", (route) => { fileReads++; return useFixture
       ? route.fulfill({ contentType: "application/json", body: JSON.stringify(FIXTURE_DOC) })
       : route.fulfill({ contentType: "application/json", body: readFileSync(path.join(ROOT, "client", "public", "airspace", "class_airspace.json"), "utf8") }); });
     await page.reload({ waitUntil: "load" });
@@ -14048,7 +14030,8 @@ async function main() {
                sheets: c ? c.getResult().sheets : null, sheetKinds: cols.filter((x) => x.sheet).map((x) => x.sheet),
                columns: cols.length, heights: cols.slice(0, 5).map((x) => [Math.round(x.floorM), Math.round(x.ceilM)]),
                top: c && cols[0] ? c.screenPointAt(0, cols[0].ceilM) : null, floor: c && cols[0] ? c.screenPointAt(0, cols[0].floorM) : null,
-               alpha: c ? c.getAlpha() : null, renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null,
+               alpha: c ? c.getAlpha() : null, sheetAlpha: c?.getSheetAlpha ? c.getSheetAlpha() : null, tris: c?.triangleCounts ? c.triangleCounts() : null,
+               renderErrors: c ? c.renderErrors : null, corners: c ? c.getResult().corners : null,
                outlined: c ? c.getResult().outlinedOnly : null,
                eOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "E").length; } catch { return null; } })(),
                tOutline: (() => { try { return m.querySourceFeatures("class-airspace").filter((f) => f.properties?.c === "T").length; } catch { return null; } })() };
@@ -14172,15 +14155,42 @@ async function main() {
       if (rs?.renderErrors) fail(`real file: ${rs.renderErrors} render failures`);
       if (!r2.includes(`${(doc.rows.length - ovl).toLocaleString("en-US")} shelves at their FAA limits`)) fail(`real file: the row reads "${r2.slice(0, 300)}"`);
       if (off0.p95Ms != null && on0.p95Ms != null && on0.p95Ms > off0.p95Ms * 2 + 20) fail(`frame p95 ${on0.p95Ms} ms with every shelf vs ${off0.p95Ms} ms without`);
+      // the sheets' envelope (open_questions e5a, 2026-12-29): the NYC regional view keeps every sheet; a whole-CONUS
+      // view draws none of them (the B/C/D walls and every outline stay), and its frame p95 stays inside the same bound
+      caInfo.real.nycSheetAlpha = rs?.sheetAlpha; caInfo.real.tris = rs?.tris;
+      if (!(rs?.sheetAlpha > 0.9)) fail(`real file: at the NYC regional view the sheets are at ${rs?.sheetAlpha} (want every sheet shown)`);
+      if (!(rs?.tris?.sheets > 0 && rs?.tris?.walls > 0)) fail(`real file: walls and sheets not in their own meshes ${JSON.stringify(rs?.tris)}`);
+      const e5Drawn = () => page.evaluate(() => { try { return window.__vtMap.queryRenderedFeatures({ layers: ["class-airspace-line-e5"] }).length; } catch { return null; } });
+      caInfo.real.nycE5Outlines = await e5Drawn();
+      if (!(caInfo.real.nycE5Outlines > 0)) fail(`real file: at the NYC regional view no transition-area outline is drawn (${caInfo.real.nycE5Outlines})`);
+      const conus = () => page.evaluate(() => window.__vtMap.jumpTo({ center: [-98.0, 39.0], zoom: 3.3, pitch: 0, bearing: 0 }));
+      await conus();
+      let cs = null;
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(250); cs = await state(); if (cs.sheetAlpha === 0) break; }
+      await page.screenshot({ path: path.join(OUT, "data-classairspace-conus-1440.png") }).catch(() => {});
+      const conusOn = await demandSample(page);
+      caInfo.conus = { sheetAlpha: cs?.sheetAlpha, alpha: cs?.alpha, columns: cs?.columns, onP95: conusOn.p95Ms, onMedian: conusOn.medianMs };
+      if (cs?.sheetAlpha !== 0) fail(`real file: at a whole-CONUS view the sheets are still drawn (${cs?.sheetAlpha})`);
+      if (!(cs?.alpha > 0.9)) fail(`real file: at a whole-CONUS view the walls faded too (${cs?.alpha})`);
+      if (cs?.columns !== rs?.columns) fail(`real file: zooming out dropped shelves from the data (${cs?.columns} vs ${rs?.columns})`);
+      caInfo.conus.e5Outlines = await e5Drawn();
+      if (caInfo.conus.e5Outlines !== 0) fail(`real file: at a whole-CONUS view ${caInfo.conus.e5Outlines} transition-area outlines are drawn (want none below zoom 6)`);
       if (!(await flip("class_airspace", false))) fail("real file: the layer would not switch off");
+      await conus();
+      await page.waitForTimeout(1500);
+      const conusOff = await demandSample(page);
+      caInfo.conus.offP95 = conusOff.p95Ms; caInfo.conus.offMedian = conusOff.medianMs;
+      // recorded, not a gate: on the harness's software GL the walls and outlines still cost a whole-CONUS view about
+      // 3.5x the map without the layer after the sheets left it (2026-12-29: p95 233 -> 200 ms vs 50 without)
+      if (conusOff.p95Ms != null && conusOn.p95Ms != null && conusOn.p95Ms > conusOff.p95Ms * 2 + 20) caWarnings.push(`class airspace: whole-CONUS frame p95 ${conusOn.p95Ms} ms with the layer vs ${conusOff.p95Ms} ms without (open_questions e5f)`);
     } catch (e) {
       fail("battery crashed: " + String(e?.message || e).split("\n")[0]);
     }
     for (const e of caErrors) fail("pageerror: " + e);
-    console.log("\n[CLASS AIRSPACE] " + JSON.stringify(caInfo) + (caFailures.length ? "\n  ✗ " + caFailures.join("\n  ✗ ") : ""));
+    console.log("\n[CLASS AIRSPACE] " + JSON.stringify(caInfo) + (caFailures.length ? "\n  ✗ " + caFailures.join("\n  ✗ ") : "") + (caWarnings.length ? "\n  ! " + caWarnings.join("\n  ! ") : ""));
     await ctx.close();
     results.push({ page: "data-classairspace", width: 1440, label: "class-airspace", screenshot: path.join(OUT, "data-classairspace-1440.png"),
-                   tti: null, perf: {}, failures: caFailures, warnings: [], info: { classAirspace: caInfo } });
+                   tti: null, perf: {}, failures: caFailures, warnings: caWarnings, info: { classAirspace: caInfo } });
   }
 
   // ── LEGEND BY HEIGHT battery (Map Master Prompt Part 19.2 / 19.5 step 2, 2026-12-19; lib/heightLegend.ts) ─────────
@@ -18892,7 +18902,7 @@ async function main() {
   // click on anything and it gives you the details"). A plane, a ship, a satellite, a place on the ground and a landing
   // site on the Moon, at a phone's and a computer's size: shrink leaves the one bar and nothing beside it (the altitude
   // chart and the satellite's camera buttons come on their own button), and ✕ leaves nothing at all.
-  // `--page cardclose` runs this battery alone.
+  // `--page cardclose` runs this battery alone, CC_SIZE=412x915 one size of it.
   if (!only || only === "data" || only === "cardclose") {
     const ccFailures = [], ccInfo = {};
     const reg = JSON.parse(JSON.stringify(FIXTURES["/api/data/layers"]));
@@ -18903,7 +18913,7 @@ async function main() {
     const gp = JSON.parse(readFileSync(path.join(ROOT, "scripts", "fixtures", "gp_sample.json"), "utf8")).records.filter((o) => num(o.NORAD_CAT_ID) != null)
       .map((o) => ({ noradId: num(o.NORAD_CAT_ID), name: o.OBJECT_NAME ?? null, epoch: o.EPOCH ?? null, inclination: num(o.INCLINATION), raan: num(o.RA_OF_ASC_NODE), ecc: num(o.ECCENTRICITY),
                      argp: num(o.ARG_OF_PERICENTER), meanAnomaly: num(o.MEAN_ANOMALY), meanMotion: num(o.MEAN_MOTION), bstar: num(o.BSTAR) }));
-    for (const [w, h] of [[412, 915], [360, 780], [780, 360], [820, 1180], [1280, 551], [1440, 900]]) {
+    for (const [w, h] of process.env.CC_SIZE ? [process.env.CC_SIZE.split("x").map(Number)] : [[412, 915], [360, 780], [780, 360], [820, 1180], [1280, 551], [1440, 900]]) {
       const touch = w < 1000 && !(w === 820);
       const ctx = await browser.newContext({ viewport: { width: w, height: h }, isMobile: touch, hasTouch: touch });
       const page = await ctx.newPage();
