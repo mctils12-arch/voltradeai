@@ -2,7 +2,7 @@
 // Every line comes from a record the site already reads and says which. Prices are asked for only for the owner, as on the stock page.
 import { lazy, Suspense, useMemo, useState } from "react";
 import { useQueries, useQueryClient } from "@tanstack/react-query";
-import { dayWords, insidersOf, money, shortCompany, signedPct, sitesOf, type GraphReply, type Site } from "./facts";
+import { dayWords, insidersOf, money, nameOf, signedPct, sitesOf, type GraphReply, type Site } from "./facts";
 import { countWord, headline, lowReactors, myStocks, offSince, reactorCount, runsPlant, placeOf, warnedPlants, type LowReactor, type Mine, type MyStock } from "./today";
 import { graphQuery, lastPrice, useInsiders, useList, usePrices, useReactors, useWarnings, type Snap } from "./useStock";
 import { useShutdowns } from "./chart/useChart";
@@ -12,12 +12,6 @@ import "./stock.css";
 const SiteMap = lazy(() => import("./SiteMap"));
 const MOST = 40;                       // each stock is one read
 const SAMPLE = ["CEG", "VST", "DUK", "SO", "NEE", "D"];
-
-/** a company's name where its record holds one; the record's label is only its symbol */
-const nameOf = (g: GraphReply | undefined, t: string, seen: string | null | undefined) => {
-  const a = g?.nodes?.find((x) => x.id === `company:${t}`)?.attrs, n = a?.name ?? a?.parent;
-  return shortCompany(typeof n === "string" ? n : seen, t);
-};
 
 export default function TodayPage({ isOwner, authenticated, openStock }: { isOwner: boolean; authenticated: boolean; openStock: (sym: string) => void }) {
   const [nowMs] = useState(Date.now), client = useQueryClient(), [sel, setSel] = useState<string | null>(null);

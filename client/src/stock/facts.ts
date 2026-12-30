@@ -11,7 +11,7 @@ import type { CompanyFact } from "@/lib/fundamentalsView";
 // ── dates and numbers ───────────────────────────────────────────────────────
 const MINUS = "\u2212";
 const DAY = 86_400_000;
-const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
+export const isNum = (x: unknown): x is number => typeof x === "number" && Number.isFinite(x);
 
 /** "Dec 29", with the year when the day is most of a year away or more. Takes a day ("2026-12-29") or a full time. */
 export function dayWords(iso: string | null | undefined, nowMs: number): string {
@@ -48,6 +48,12 @@ export function shortCompany(name: string | null | undefined, ticker: string): s
 export interface GraphNode { id: string; type: string; label: string; attrs: Record<string, unknown> }
 export interface GraphEdge { type: string; from: string; to: string; source: string; first_seen: string | null; last_seen: string | null; attrs: Record<string, unknown> }
 export interface GraphReply { warming_up?: boolean; built_at?: string; entity?: string; nodes?: GraphNode[]; edges?: GraphEdge[]; error?: string }
+
+/** a company's name where its record holds one; the record's label is only its symbol */
+export const nameOf = (g: GraphReply | undefined, t: string, seen: string | null | undefined) => {
+  const a = g?.nodes?.find((x) => x.id === `company:${t}`)?.attrs, n = a?.name ?? a?.parent;
+  return shortCompany(typeof n === "string" ? n : seen, t);
+};
 
 export interface UnitPower { name: string; power: number | null; /** the NRC's own name for it */ nrc?: string }
 export interface Site {

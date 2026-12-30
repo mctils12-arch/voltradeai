@@ -53,6 +53,10 @@ export function readChoices(raw: string | null): Choices {
     };
   } catch { return SIMPLE; }
 }
+/** Another page sends stocks to the chart: they take the place of the ones compared before. */
+export function compareWith(tickers: readonly string[]): void {
+  try { localStorage.setItem(KEY, JSON.stringify({ ...readChoices(localStorage.getItem(KEY)), compare: tickers.slice(0, MOST_COMPARED) })); } catch { return; } // a private window: the page opens without them
+}
 export function useChoices(): [Choices, (next: Partial<Choices>) => void] {
   const [c, set] = useState<Choices>(() => { try { return readChoices(localStorage.getItem(KEY)); } catch { return SIMPLE; } });
   const change = useCallback((next: Partial<Choices>) => set((was) => {
