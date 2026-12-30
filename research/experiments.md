@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (follow-up on the owner's "it can't be at the cost of a huge rendering project"; own finding, 17.7 s to the first cloud on his laptop) [PRODUCT] — THE 3D CLOUDS SHOW IN ABOUT 2 SECONDS, THEN FILL IN (client/src/lib/clouds3d/: line.ts new, worker, air, satellites, renderer, view, pace, cloudCard; hooks/useClouds3d.ts)
+TERRITORY: T-CLIENT, page only. Off by default, as before.
+- **Cause.** Nothing was drawn before 10 MB for the whole Earth was in, with the radar and the map's tiles on the same line. Reproduced at 10 Mbit a second, 60 ms: 17.4 s.
+- **Now.** The forecast model's own clouds first (half a megabyte, named as a forecast in the row and on a tap), then the GOES close-up where one looks, the world in sight, the far side. First cloud 17.4 to 2.0 s, sharp 21.4 to 6.2 (computer, US); 15.7 to 1.7 (globe); 14.0 to 1.9 (phone, Europe). Memory and download unchanged.
+- **Pace.** Giving way that makes no frame quicker is taken back: on that laptop the clouds had dropped to their least detail while the map itself was the slow part.
+- **Fixed on the way.** Phones lost every other row of the world's picture.
+NOT CHECKED: a real graphics card or phone with this version. Times above are software-drawn on a slowed line.
+TESTS: line.test.ts new; cloudView.test.ts (the blow-up helper it checked is gone, the rough picture is now one of the full one's halves: checked in line.test.ts).
+ROLLBACK: revert; page only.
+
 ## 2026-12-29 (owner, on a phone, 18:29 ET, locked on a satellite with the ground spot on: "i scroll around on the ground point, it like messes up ... almost switches it up") [REPAIR] — A SWIPE PAST STRAIGHT DOWN NO LONGER STANDS THE PICTURE ON ITS HEAD (client/src/lib/orbital/craftCamera.ts, client/src/components/MapNavCluster.tsx) (v1.0.1996)
 TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1988 (the full turn).
 BEFORE: since v1.0.1988 a drag went on over the top wherever it ran past straight down. A followed satellite opens on a view straight down, so any swipe down the screen did it at once: the picture upside down, the ground spot above the satellite instead of below it, and the next sideways drag turning the other way.

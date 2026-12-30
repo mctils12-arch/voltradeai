@@ -70,6 +70,36 @@ slowed 4 times for the computer and 6 times for the phone.
   good frames, and not within a minute of a slow spell. Everybody starts one step down.
 - A phone keeps one dot in four of the world's picture (about 16 km); its close-up of the Americas stays 2 to 4 km.
 
+## The first seconds
+
+On a real laptop the first cloud showed 17.7 s after the row was switched on, all of it after 24.7 s. A test page with the
+line held to 10 Mbit a second and 60 ms gives the same 17 s, and says why: nothing was drawn before the whole Earth was
+in, 10 MB of it, while the radar and the map's own tiles shared the line. Working the shapes out was 2 to 3 of those
+seconds, drawing them half of one. Now, same line (software-drawn, seconds after switching on, 2026-12-29):
+
+| | first cloud, before | now | sharpest here, before | now |
+|---|---|---|---|---|
+| Computer, United States, tilted | 17.4 | 2.0 | 21.4 | 6.2 |
+| Computer, the whole globe | 15.7 | 1.7 | 15.7 | 12.1 |
+| Phone, Europe, tilted | 14.0 | 1.9 | 14.0 | 5.5 |
+
+1. **The forecast model's own cloud** first: eight small grids, half a megabyte. It is a forecast, and the row and a tap
+   say so while it is on screen. Should the satellites' pictures fail, it stays, and says that too.
+2. **The GOES close-up** where one looks: it no longer waits for the rest of the world.
+3. **The part of the world in sight**, then the far side (`touches` in `satellites.ts`).
+4. **All of it in full size.** The rough pictures are the full one's own halves on the graphics chip, so nothing is blown up.
+
+`line.ts` decides who goes first; a request nobody waits for any more is never sent. Memory and download are what they
+were. Phones lost every other row of the world's picture (its width is an odd number, so half the
+rows were written between two dots, which is nowhere); that is fixed too.
+
+`pace.ts` now also checks that giving way helped. On that laptop a turn in 3D ran at 30 frames a second with the clouds at
+their least and at 60 with them at their most: the map was busy with its own tiles, and the clouds had given up detail
+for nothing. A step that makes no frame a tenth quicker is taken back, and not tried again for 15 seconds. With 14 layers
+on (9,000 made-up planes, terrain, airspace, satellites) the clouds take about 0.5 ms of the page's 13 ms a frame.
+**Not measured yet:** the faster start on real graphics hardware or a real phone, and the graphics chip's own time with
+many layers on.
+
 ## The horizon
 
 Low down the map draws its sky from a line that its ground does not reach, which left a dark strip; the layer lays air

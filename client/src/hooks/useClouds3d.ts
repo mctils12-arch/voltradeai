@@ -61,7 +61,7 @@ export function useClouds3d(a: UseClouds3dArgs): void {
         if (off) return;
         if (view?.error) { status(CLOUDS_ID, "error", undefined, "this device can't draw it"); return; }
         const t = times ?? view?.times;
-        if (t) status(CLOUDS_ID, t.skyMs == null ? (t.failed.world ? "error" : "loading") : "active", undefined, cloudNote(t, Date.now(), { mode: args.current.clock }));
+        if (t) status(CLOUDS_ID, t.skyMs == null ? (!t.failed.world ? "loading" : t.modelMs == null ? "error" : "active") : "active", undefined, cloudNote(t, Date.now(), { mode: args.current.clock }));
       };
       view = new View({ map, worker, loadBases, hidden: () => args.current.spaceActiveRef.current || document.hidden, onTimes: (t) => { times = t; report(); }, lean: onLittleData() });
       view.setStrength(args.current.pct / 100);

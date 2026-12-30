@@ -57,7 +57,8 @@ export class CloudRenderer {
   horizon: V3 = [0.725, 0.831, 0.933];
   /** 0 on the globe, 1 once it has begun to turn into the flat map, where the map's own sky begins */
   low = 0;
-  private worldFaces = 0;
+  /** the world's picture comes rough first and fine later, each in its own half of a half: which faces of each are there, and the half that is shown */
+  private faces: number[] = []; private half = -1;
   private seed = 0;
   /** pictures in half floats: a mean of eight in bytes would show bands */
   private fine = false;
@@ -123,12 +124,14 @@ export class CloudRenderer {
 
   // ── the data, a part at a time ────────────────────────────────────────────
   setNoise(n: Uint8Array): void { const gl = this.gl; this.unpack(); this.use(0, gl.TEXTURE_3D, this.tex.noise); gl.texSubImage3D(gl.TEXTURE_3D, 0, 0, 0, 0, NOISE_SIZE, NOISE_SIZE, NOISE_SIZE, gl.RGBA, gl.UNSIGNED_BYTE, n); }
-  /** one face; a coarser first one is spread over the same texels */
+  /** One face. A rougher one goes in the size it has among the picture's own halves; a set is shown once all six are there. */
   setFace(which: "world" | "low", face: number, dots: Uint8Array, n: number): void {
-    const gl = this.gl, size = which === "world" ? this.budget.world : 64;
+    const gl = this.gl, half = which === "world" ? Math.round(Math.log2(this.budget.world / n)) : 0;
     this.unpack(); this.use(0, gl.TEXTURE_CUBE_MAP, this.tex[which]);
-    gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, 0, 0, 0, size, size, gl.RGBA, gl.UNSIGNED_BYTE, n === size ? dots : spread(dots, n, size));
-    if (which === "world") { this.worldFaces |= 1 << face; if (face === 5) gl.generateMipmap(gl.TEXTURE_CUBE_MAP); }
+    gl.texSubImage2D(gl.TEXTURE_CUBE_MAP_POSITIVE_X + face, half, 0, 0, n, n, gl.RGBA, gl.UNSIGNED_BYTE, dots);
+    if (which !== "world" || (this.faces[half] = (this.faces[half] ?? 0) | (1 << face)) !== 63) return;
+    this.faces[half] = 0; this.half = half;
+    gl.texParameteri(gl.TEXTURE_CUBE_MAP, gl.TEXTURE_BASE_LEVEL, half); gl.generateMipmap(gl.TEXTURE_CUBE_MAP);
   }
   setClose(frame: Frame, dots: Uint8Array, sure: Uint8Array): void {
     const gl = this.gl, n = this.budget.close;
@@ -153,7 +156,7 @@ export class CloudRenderer {
     const gl = this.gl, flat = which === "close";
     for (const n of flat ? ["close", "sure"] : [which]) { gl.deleteTexture(this.tex[n]); this.make(n, flat ? gl.TEXTURE_2D : gl.TEXTURE_3D, gl.CLAMP_TO_EDGE, n === "close"); }
   }
-  get ready(): boolean { return this.worldFaces === 63; }
+  get ready(): boolean { return this.half >= 0; }
 
   /** Are the programs for this map made? Never waits for them where the browser can tell; sets `error` when one can't be. */
   made(flat: boolean): boolean {
@@ -215,7 +218,7 @@ export class CloudRenderer {
     this.rays(p, { ...wide, fwd: wide.fwd.map((x, i) => x + wide.right[i] * jx + wide.up[i] * jy) as unknown as V3 });
     this.v3(p, "sun", sun); this.v3(p, "sunRay", pose.flat ? sunOnFlat(pose, sun) : sun);
     gl.uniform1i(p.at("steps"), Math.round((sharp ? b.steps : b.movingSteps) * effort.steps));
-    gl.uniform1i(p.at("quick"), sharp ? 0 : 1);
+    gl.uniform1i(p.at("quick"), sharp ? 0 : 1); gl.uniform1f(p.at("rough"), Math.max(0, this.half));
     gl.uniform1f(p.at("grain"), sharp ? 0.09 : 0.35);
     gl.uniform1f(p.at("pixel"), (2 * Math.hypot(wide.up[0], wide.up[1], wide.up[2])) / ph);
     gl.uniform1f(p.at("nearKm"), Math.min(5, Math.max(0.8, pose.heightKm * 0.8)));
@@ -288,7 +291,7 @@ export class CloudRenderer {
     for (const s of [this.raw, ...(this.shots ?? [])]) if (s) gl.deleteFramebuffer(s.fbo);
     for (const p of [this.smooth, ...this.walk, ...this.join, ...this.air]) if (p) gl.deleteProgram(p.program);
     if (this.vao) gl.deleteVertexArray(this.vao);
-    this.tex = {}; this.walk = []; this.join = []; this.air = []; this.vao = null; this.worldFaces = 0;
+    this.tex = {}; this.walk = []; this.join = []; this.air = []; this.vao = null; this.half = -1; this.faces = [];
   }
 }
 
@@ -305,10 +308,4 @@ export function sunOnFlat(p: CloudPose, sun: V3): V3 {
   const lon = p.at[0] * 360 - 180, lat = (Math.atan(Math.sinh(Math.PI * (1 - 2 * p.at[1]))) * 180) / Math.PI, up = dirOf(lon, lat), a = (lon * Math.PI) / 180, e: V3 = [-Math.sin(a), Math.cos(a), 0];
   const n: V3 = [up[1] * e[2] - up[2] * e[1], up[2] * e[0] - up[0] * e[2], up[0] * e[1] - up[1] * e[0]], d = (v: V3): number => v[0] * sun[0] + v[1] * sun[1] + v[2] * sun[2];
   return [d(e), -d(n), d(up)];
-}
-/** a small square picture made larger, dot by dot */
-export function spread(d: Uint8Array, n: number, size: number): Uint8Array {
-  const s = new Uint32Array(d.buffer, d.byteOffset, n * n), o = new Uint32Array(size * size), k = n / size;
-  for (let y = 0, i = 0; y < size; y++) { const r = Math.floor(y * k) * n; for (let x = 0; x < size; x++, i++) o[i] = s[r + Math.floor(x * k)]; }
-  return new Uint8Array(o.buffer);
 }

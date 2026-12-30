@@ -8,7 +8,7 @@ import { cloudCard, cloudHeight, cloudNote, rainWords } from "./cloudCard";
 import { BASE_FROM } from "./column";
 import { EARTH_KM, dirOf, frameAt, kmBetween, lonLatOf, type V3 } from "./geo";
 import { NOISE_SIZE, noiseTexels } from "./noise";
-import { BUDGET, megabytes, movedKm, spread, sunOnFlat } from "./renderer";
+import { BUDGET, megabytes, movedKm, sunOnFlat } from "./renderer";
 import { CLOUD_FRAG, JOIN, SHELL_KM, SMOOTH } from "./shader";
 import { CloudView, maxFeatures, vramBudget, type CloudTimes, type WorkerLike } from "./view";
 import { CloudDesk, RAIN_WIDE, type Ask, type SpotReading, type Told } from "./worker";
@@ -57,7 +57,6 @@ test("pictures and memory: what is declared is what is made", () => {
   assert.equal(maxFeatures, 1); assert.equal(vramBudget, Math.ceil(megabytes(BUDGET.wide)));
   assert.ok(megabytes(BUDGET.wide) < 40 && megabytes(BUDGET.narrow) < 16, `${megabytes(BUDGET.wide)} ${megabytes(BUDGET.narrow)}`);
   for (const b of Object.values(BUDGET)) { assert.equal(b.world % 128, 0, "halves cleanly down to a few dots"); assert.equal(b.close % 128, 0); assert.ok(b.moving < b.pixels && b.movingSteps < b.steps); }
-  const four = Uint8Array.from({ length: 16 }, (_, i) => i), big = spread(four, 2, 4); assert.deepEqual([...big.slice(0, 16)], [0, 1, 2, 3, 0, 1, 2, 3, 4, 5, 6, 7, 4, 5, 6, 7]);
   const n = noiseTexels(); assert.equal(n.length, NOISE_SIZE ** 3 * 4); let sum = 0; for (let i = 0; i < n.length; i += 4) sum += n[i]; near(sum / (n.length / 4), 127.5, 4, "billows add as much as they take");
 });
 test("the drawing is at true height: nothing in the shader stretches it, and both maps have their own walk", () => {

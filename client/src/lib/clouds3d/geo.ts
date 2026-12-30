@@ -21,6 +21,8 @@ export const lonLatOf = (d: V3): [number, number] => [Math.atan2(d[1], d[0]) / R
 /** NOAA's global mosaic (GMGSI): 4999 x 3000 dots, 72.7 S to 72.7 N, read off the files' own lat and lon. */
 export const MOSAIC = { w: 4999, h: 3000, lon0: -180.00038, dLon: 0.07202148, y0: 1.887187, dy: 0.00125703, latMax: 72.7 } as const;
 export const mercY = (latDeg: number): number => Math.log(Math.tan(Math.PI / 4 + (latDeg * RAD) / 2));
+/** ...and back: the place a column and a row stand for */
+export const mosaicSpot = (x: number, y: number): [number, number] => [MOSAIC.lon0 + x * MOSAIC.dLon, (2 * Math.atan(Math.exp(MOSAIC.y0 - y * MOSAIC.dy)) - Math.PI / 2) / RAD];
 /** column and row (not rounded) in the mosaic; rows outside it mean no satellite looks there */
 export const mosaicAt = (lon: number, lat: number): [number, number] => [((((lon - MOSAIC.lon0) % 360) + 360) % 360) / MOSAIC.dLon, (MOSAIC.y0 - mercY(lat)) / MOSAIC.dy];
 

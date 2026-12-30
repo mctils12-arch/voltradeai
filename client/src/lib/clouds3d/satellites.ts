@@ -5,12 +5,12 @@
 //
 // Pure except for the fetch that is passed in.
 
-import { NX, NY, TK0, TK_N, TK_STEP, sampleGrid, topTable, type Air } from "./air.ts";
+import { NX, NY, TK0, TK_N, TK_STEP, sampleGrid, topTable, type Air, type Ground } from "./air.ts";
 import { listStore, type FetchLike } from "./bytes.ts";
 import { BASE_FROM, M_STEP, TAU_MAX, cloudChance, columnOf, condensesAt, depthFromTemps, hang, kelvinOf, topOf, type Column, type Seen } from "./column.ts";
 import type { RainField } from "./radar.ts";
-import { MOSAIC, cubeDir, frameDir, lonLatOf, mosaicAt, nearestSatellite, scanOf, seemsAt, type Frame } from "./geo.ts";
-import { chunksIn, openDataset, pagedReader, readChunks } from "./h5.ts";
+import { EARTH_KM, MOSAIC, RAD, cubeDir, dirOf, frameDir, kmBetween, lonLatOf, mosaicAt, mosaicSpot, nearestSatellite, scanOf, seemsAt, type Frame } from "./geo.ts";
+import { chunksIn, openDataset, pagedReader, readChunks, type H5Chunk, type H5Dataset } from "./h5.ts";
 
 const HOUR = 3_600_000;
 const p2 = (n: number): string => String(n).padStart(2, "0");
@@ -20,10 +20,16 @@ const ymd = (ms: number, sep = ""): string => { const d = new Date(ms); return [
 
 const MOSAIC_HOST = "https://noaa-gmgsi-pds.s3.amazonaws.com";
 /** `step`: every dot the file has (1), or one for each four (2, a phone: 6 MB less than 30) */
-export interface Mosaic { atMs: number; ir: Uint8Array; wv: Uint8Array; bytes: number; step?: 1 | 2; key?: string }
+export interface Mosaic { atMs: number; ir: Uint8Array; wv: Uint8Array; bytes: number; step?: 1 | 2; key?: string;
+  /** still coming in: a dot counts once both pictures have it */
+  partly?: boolean }
+/** where someone looks, and how far round that spot they can see (degrees of the globe) */
+export interface Look { lon: number; lat: number; deg: number }
+/** `rest`: the line for the parts out of sight; `near` is told once all in sight is there and something is left */
+export interface Nearer { look: Look; rest: FetchLike; near: (m: Mosaic) => void }
 
 /** The newest hour whose infrared and water vapour pictures are both up. */
-export async function loadMosaic(atMs: number, get: FetchLike, step: 1 | 2 = 1, had: Mosaic | null = null): Promise<Mosaic> {
+export async function loadMosaic(atMs: number, get: FetchLike, step: 1 | 2 = 1, had: Mosaic | null = null, nearer?: Nearer): Promise<Mosaic> {
   const first = Math.floor(atMs / HOUR) * HOUR;
   let last: unknown = null;
   for (let i = 0; i < 6; i++) {
@@ -33,32 +39,48 @@ export async function loadMosaic(atMs: number, get: FetchLike, step: 1 | 2 = 1, 
       if (!ir.length || !wv.length) continue;
       const fa = ir[ir.length - 1], fb = wv[wv.length - 1], key = `${fa.key},${fb.key},${step}`;
       if (had?.key === key) return had; // the hour is not over: nothing to read again
-      const a = await readMosaic(`${MOSAIC_HOST}/${fa.key}`, fa.size, get, step), b = await readMosaic(`${MOSAIC_HOST}/${fb.key}`, fb.size, get, step);
-      return { atMs: ms, ir: a.dots, wv: b.dots, bytes: a.bytes + b.bytes, step, key };
+      const [a, b] = await Promise.all([fa, fb].map((f) => openMosaic(`${MOSAIC_HOST}/${f.key}`, f.size, get, step))), m: Mosaic = { atMs: ms, ir: a.dots, wv: b.dots, bytes: 0, step, key, partly: true };
+      // a phone unpacks one part of each at a time: they are 4 MB apiece
+      const both = async (by: FetchLike, want: (c: H5Chunk) => boolean): Promise<void> => { for (const n of await Promise.all([a, b].map((p) => readParts(p, by, p.chunks.filter(want), step === 2 ? 1 : 2)))) m.bytes += n; };
+      const inSight = (c: H5Chunk): boolean => !nearer || touches(c, a.set, nearer.look);
+      await both(get, inSight);
+      if (nearer && !a.chunks.every(inSight)) { nearer.near(m); await both(nearer.rest, (c) => !inSight(c)); }
+      m.partly = false;
+      return m;
     } catch (e) { if ((e as Error)?.name === "AbortError") throw e; last = e; }
   }
   throw last instanceof Error ? last : new Error("no world satellite picture in the last six hours");
 }
 
-/** The whole numbers 0..255 the file keeps as 32-bit floats; 0 = no data. */
-export async function readMosaic(url: string, size: number, get: FetchLike, step: 1 | 2 = 1): Promise<{ dots: Uint8Array; bytes: number }> {
+/** Does this part of the mosaic hold any of what can be seen from there? */
+export function touches(c: Pick<H5Chunk, "offset">, set: Pick<H5Dataset, "chunk">, look: Look): boolean {
+  const eye = dirOf(look.lon, look.lat), far = look.deg * RAD * EARTH_KM, [, ch, cw] = set.chunk, [, y0, x0] = c.offset;
+  for (let j = 0; j <= 8; j++) for (let i = 0; i <= 8; i++) if (kmBetween(eye, dirOf(...mosaicSpot(Math.min(MOSAIC.w, x0 + (cw * i) / 8), Math.min(MOSAIC.h, y0 + (ch * j) / 8)))) < far) return true;
+  return false;
+}
+
+interface Opened { url: string; set: H5Dataset; chunks: H5Chunk[]; dots: Uint8Array; step: 1 | 2 }
+async function openMosaic(url: string, size: number, get: FetchLike, step: 1 | 2): Promise<Opened> {
   const read = pagedReader(url, size, get), set = await openDataset(read, "data", undefined, size);
   const { h, w } = MOSAIC, wide = set.dims[2]; // some months hold one column more, the first one again
   if (set.dims[1] !== h || wide < w || wide > w + 2 || set.bytes !== 4 || !set.shuffle) throw new Error("world picture is not the kind expected");
-  const W = w / step, dots = new Uint8Array(W * (h / step)), chunks = await chunksIn(read, set, [0, 0, 0], set.dims);
-  const bytes = await readChunks(url, set, chunks, get, (c, b, n) => {
+  return { url, set, step, dots: new Uint8Array(Math.ceil(w / step) * (h / step)), chunks: await chunksIn(read, set, [0, 0, 0], set.dims) };
+}
+/** The whole numbers 0..255 the file keeps as 32-bit floats; 0 = no data. */
+function readParts({ url, set, dots, step }: Opened, get: FetchLike, chunks: readonly H5Chunk[], width: number): Promise<number> {
+  const { h, w } = MOSAIC, W = Math.ceil(w / step);
+  return readChunks(url, set, chunks, get, (c, b, n) => {
     // shuffled: all first bytes, all second ones... only the top two say anything about a whole number under 256
     const hi = b.subarray(n * 3), lo = b.subarray(n * 2, n * 3), [, ch, cw] = set.chunk, [, y0, x0] = c.offset;
     for (let y = (step - (y0 % step)) % step; y < ch && y0 + y < h; y += step) for (let x = (step - (x0 % step)) % step, i = y * cw + x, o = ((y0 + y) / step) * W + (x0 + x) / step; x < cw && x0 + x < w; x += step, i += step, o++) {
       const e = (hi[i] << 1) | (lo[i] >> 7); // sign and exponent; a missing dot is negative
       dots[o] = e >= 256 || e < 127 ? 0 : Math.min(255, (1 + (lo[i] & 127) / 128) * 2 ** (e - 127));
     }
-  }, 2);
-  return { dots, bytes };
+  }, width);
 }
 
 const mosaicDot = (g: Uint8Array, lon: number, lat: number, step = 1): number => {
-  const W = MOSAIC.w / step, H = MOSAIC.h / step, p = mosaicAt(lon, lat), x = p[0] / step, y = p[1] / step, x0 = Math.floor(x), y0 = Math.floor(y);
+  const W = Math.ceil(MOSAIC.w / step), H = MOSAIC.h / step, p = mosaicAt(lon, lat), x = p[0] / step, y = p[1] / step, x0 = Math.floor(x), y0 = Math.floor(y);
   if (y0 < 0 || y0 >= H - 1) return 0;
   const xa = x0 % W, xb = (x0 + 1) % W, r = y0 * W, s = r + W, a = g[r + xa], b = g[r + xb], c = g[s + xa], d = g[s + xb];
   if (!a || !b || !c || !d) return a || b || c || d;
@@ -68,19 +90,21 @@ const mosaicDot = (g: Uint8Array, lon: number, lat: number, step = 1): number =>
 
 /** Everything the columns are worked out from, held by the worker while the layer is on. */
 export class Sky {
-  readonly tops: Uint16Array;
+  /** null: only the model's ground is there yet, and the usual fall of temperature with height stands in */
+  readonly tops: Uint16Array | null;
   /** what is still asked of the model; its levels are given back once the table stands */
   readonly air: Pick<Air, "runMs" | "validMs" | "fields">;
   readonly mosaic: Mosaic;
   /** the model anew, or the one another sky has already worked out */
-  constructor(air: Air | Sky, mosaic: Mosaic) {
+  constructor(air: Air | Ground | Sky, mosaic: Mosaic) {
     this.mosaic = mosaic;
     if (air instanceof Sky) { this.tops = air.tops; this.air = air.air; return; }
-    this.tops = topTable(air); const { ground, t2, td2, tSkin, land, low, mid, high } = air.fields; this.air = { runMs: air.runMs, validMs: air.validMs, fields: { ground, t2, td2, tSkin, land, low, mid, high } as Air["fields"] };
+    this.tops = "t" in air ? topTable(air) : null; const { ground, t2, td2, tSkin, land, low, mid, high } = air.fields; this.air = { runMs: air.runMs, validMs: air.validMs, fields: { ground, t2, td2, tSkin, land, low, mid, high } as Air["fields"] };
   }
 
   /** height (m) where the air over a spot is as cold as this */
   heightOf(lon: number, lat: number, k: number): number {
+    if (!this.tops) return Math.max(0, sampleGrid(this.air.fields.ground, lon, lat)) + Math.max(0, sampleGrid(this.air.fields.t2, lon, lat) - k) * 154;
     const x = ((lon % 360) + 360) % 360, y = Math.min(NY - 1, Math.max(0, 90 - lat)), x0 = Math.floor(x), y0 = Math.min(NY - 2, Math.floor(y)), fx = x - x0, fy = y - y0;
     const j = Math.min(TK_N - 1.001, Math.max(0, (k - TK0) / TK_STEP)), j0 = Math.floor(j), fj = j - j0;
     const t = this.tops, r = y0 * NX, a = (r + x0) * TK_N + j0, b = (r + ((x0 + 1) % NX)) * TK_N + j0, d = NX * TK_N; // d: one row south
@@ -100,12 +124,12 @@ export class Sky {
 
   private look(u: Under, atLon: number, atLat: number): Seen & { some: boolean } {
     const ir = mosaicDot(this.mosaic.ir, atLon, atLat, this.mosaic.step), wv = mosaicDot(this.mosaic.wv, atLon, atLat, this.mosaic.step);
-    return { ...u, some: ir > 0, ir: kelvinOf(ir), wv: wv > 0 ? kelvinOf(wv) : 240 };
+    return { ...u, some: ir > 0 && !(this.mosaic.partly && !wv), ir: kelvinOf(ir), wv: wv > 0 ? kelvinOf(wv) : 240 };
   }
 
   /** The cloud the world mosaic shows over a spot. */
   world(lon: number, lat: number, u: Under = this.under(lon, lat)): { topM: number; depth: number; chance: number; modelled: boolean } {
-    if (Math.abs(lat) < MOSAIC.latMax - 0.1) {
+    if (Math.abs(lat) < MOSAIC.latMax - 0.1 && this.mosaic !== NO_MOSAIC) {
       let s = this.look(u, lon, lat), top = 0;
       if (s.some) {
         // the cloud over this spot is seen beside it: look there, by its own height
@@ -169,6 +193,9 @@ export function mend(out: Uint8Array, n: number, deep = 4): void {
     edge = next;
   }
 }
+
+/** no satellite picture yet */
+export const NO_MOSAIC: Mosaic = { atMs: NaN, ir: new Uint8Array(0), wv: new Uint8Array(0), bytes: 0 };
 
 /** One face of the world's cube: top, density, base, low cloud underneath. Clear dots carry the height low cloud would have. */
 export function worldFace(sky: Sky, face: number, n: number): Uint8Array {

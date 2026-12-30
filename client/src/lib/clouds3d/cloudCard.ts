@@ -19,12 +19,15 @@ export function cloudHeight(m: number, units: UnitSystem): string {
 /** the row's line: how old each part is, and what is missing */
 export function cloudNote(t: CloudTimes, nowMs: number, clock: ClockOpts = {}): string {
   const at = (ms: number): string => fmtClockDay(ms, nowMs, clock), out: string[] = [];
-  if (t.skyMs == null) return t.failed.world ? "the satellite pictures did not load, trying again" : "loading the satellite pictures";
-  out.push(t.close ? `clouds ${at(t.close.atMs)} here (${t.close.name}), ${at(t.skyMs)} worldwide` : `clouds seen ${at(t.skyMs)}`);
+  if (t.skyMs == null) {
+    if (t.modelMs == null) return t.failed.world ? "the satellite pictures did not load, trying again" : "loading the satellite pictures";
+    const model = `NOAA's forecast for ${at(t.modelMs)}`;
+    out.push(t.close ? `clouds ${at(t.close.atMs)} here (${t.close.name}), elsewhere ${model}` : `clouds from ${model}`, t.failed.world ? "the satellite pictures did not load, trying again" : "the satellite pictures are loading");
+  } else out.push(t.close ? `clouds ${at(t.close.atMs)} here (${t.close.name}), ${at(t.skyMs)} worldwide` : `clouds seen ${at(t.skyMs)}`);
   if (t.failed.rain && t.rainMs == null) out.push("rain radar did not load");
   else if (t.rainMs != null) out.push(`US rain ${at(t.rainMs)}`);
   out.push(t.stations > 0 ? `cloud bases measured at ${t.stations.toLocaleString("en-US")} airports, estimated between them` : "cloud bases estimated");
-  if (t.failed.world) out.push("the newest satellite picture did not load");
+  if (t.failed.world && t.skyMs != null) out.push("the newest satellite picture did not load");
   return `${out.join(", ")}. ${NOT_FOR_FLYING}`;
 }
 
@@ -42,14 +45,14 @@ const COVER: Record<string, string> = { CLR: "clear", SKC: "clear", NSC: "no clo
 export function cloudCard(s: SpotReading, lon: number, lat: number, units: UnitSystem, clock: ClockOpts = {}, nowMs = Date.now()): CloudCard {
   const at = (ms: number): string => fmtClockDay(ms, nowMs, clock), h = (m: number): string => cloudHeight(m, units), a = s.airport;
   const airport = a ? `${a.id}, ${fmtKm(a.km, 0, units)} away, at ${at(a.atMs)}` : "";
-  const top = s.topBy === "goes" ? `measured by ${s.satellite} at ${at(s.skyAtMs)}` : s.topBy === "mosaic" ? `estimated from how cold the cloud is, seen from space at ${at(s.skyAtMs)}` : "from a forecast: no satellite sees this far north or south well";
+  const top = s.topBy === "goes" ? `measured by ${s.satellite} at ${at(s.skyAtMs)}` : s.topBy === "mosaic" ? `estimated from how cold the cloud is, seen from space at ${at(s.skyAtMs)}` : s.early ? `from NOAA's forecast for ${at(s.skyAtMs)}: the satellite picture is still loading` : "from a forecast: no satellite sees this far north or south well", seen = s.topBy === "model" ? "NOAA's forecast for" : "Seen from space at";
   const base = s.from === BASE_FROM.airport ? `measured at ${airport}` : s.from === BASE_FROM.model ? "estimated: where NOAA's forecast says rising air starts to form cloud" : "estimated from how thick the cloud looks from space";
   const rain = s.rain && s.rain.dbz >= 10 ? s.rain : null, low = Math.max(0, s.baseM);
   return {
     kind: "weather",
     title: s.cloud ? `Cloud, ${h(low).replace(/ \D+$/, "")} to ${h(s.topM)}` : rain ? "Rain, with little cloud seen above it" : "Little or no cloud here",
-    subtitle: rain ? `${rainWords(rain.dbz)[0].toUpperCase()}${rainWords(rain.dbz).slice(1)} at ${at(rain.atMs)}` : `Seen from space at ${at(s.skyAtMs)}`,
-    peek: s.cloud ? `Base ${s.from === BASE_FROM.airport ? "measured" : "estimated"}, seen ${fmtClock(s.skyAtMs, clock)}` : `Seen ${fmtClock(s.skyAtMs, clock)}`,
+    subtitle: rain ? `${rainWords(rain.dbz)[0].toUpperCase()}${rainWords(rain.dbz).slice(1)} at ${at(rain.atMs)}` : `${seen} ${at(s.skyAtMs)}`,
+    peek: s.cloud ? `Base ${s.from === BASE_FROM.airport ? "measured" : "estimated"}, ${s.topBy === "model" ? "forecast for" : "seen"} ${fmtClock(s.skyAtMs, clock)}` : `${s.topBy === "model" ? "Forecast for" : "Seen"} ${fmtClock(s.skyAtMs, clock)}`,
     stats: s.cloud ? [{ label: "BASE", value: h(low) }, { label: "TOP", value: h(s.topM) }, { label: "BASE IS", value: s.from === BASE_FROM.airport ? "measured" : "estimated" }] : [],
     facts: [
       ...(s.cloud ? [
