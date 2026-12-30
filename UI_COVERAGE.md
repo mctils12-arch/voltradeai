@@ -19,7 +19,11 @@ page requests it, not that the page shows every field.
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
 | HTTP routes | 345 | 4 | 2 | 25 | 11 |
+<<<<<<< HEAD
 | Diagnostic probes (token-gated) | 38 | 19 | 1 | 14 | 0 |
+=======
+| Diagnostic probes (token-gated) | 38 | 18 | 1 | 14 | 0 |
+>>>>>>> origin/claude/deep-space-craft
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
 Map layers: 304 in `datacore/layers.json` (303 live). The /data layers panel, the legend and
@@ -324,6 +328,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/eu-generation-mix` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/eu-day-ahead-prices` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/air-quality` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/deep-space` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/grid-demand` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/grid-generation` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/plant-operations` | `server/routes.ts` | a page calls it |
