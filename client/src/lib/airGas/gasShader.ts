@@ -9,7 +9,7 @@
 // exactly, and keeps the numbers small enough for half floats.
 
 import { VT_PROJECT_3D_GLSL, VT_PROJ_ELEV_GLSL } from "../glElev.ts";
-import { FAINT_WEIGHT, MARK_FAINT, MARK_OPEN, OPEN_FADE_M, OPEN_WEIGHT } from "./gasModel.ts";
+import { MARK_CORNER, MARK_END, MARK_FAINT, MARK_KIND, MARK_OPEN, MAX_KINDS, OPEN_FADE_M, OPEN_TOP_M } from "./gasModel.ts";
 
 /** distance to the ground along a pixel's ray, in clip w, and the km one w is worth there */
 const GROUND = `
@@ -68,63 +68,68 @@ layout(location = 2) in vec2 a_next;
 export const TOP_VERT = (prelude: string, define: string): string => `${HEAD(prelude, define)}
 uniform float u_side; // 1 the ceiling, 0 the floor
 flat out int v_mark;
-flat out highp float v_floor;
+flat out highp float v_thin;
 out highp float v_high;
 void main() {
-  v_mark = int(a_up.z); v_floor = a_up.x; v_high = u_side > 0.5 ? a_up.y : a_up.x;
+  v_mark = int(a_up.z); v_thin = a_up.y - ${OPEN_TOP_M.toFixed(1)}; v_high = u_side > 0.5 ? a_up.y : a_up.x;
   gl_Position = vtProject3D(a_at, v_high);
   gl_Position.z = 0.0; // never cut off by the map's near and far: only what is behind the eye is
 }`;
 
-/** walls: two triangles from a corner to the next */
+/** walls: a strip of four from a corner to the next */
 export const WALL_VERT = (prelude: string, define: string): string => `${HEAD(prelude, define)}
 flat out int v_mark;
-flat out highp float v_floor;
+flat out highp float v_thin;
 out highp float v_high;
 void main() {
-  v_mark = int(a_up.z); v_floor = a_up.x; v_high = 0.0;
-  if ((int(a_up.z) & 8) != 0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
-  int i = gl_VertexID % 6;
-  bool q = i == 1 || i == 2 || i == 4, t = i == 2 || i == 4 || i == 5;
+  v_mark = int(a_up.z); v_thin = a_up.y - ${OPEN_TOP_M.toFixed(1)}; v_high = 0.0;
+  if ((int(a_up.z) & ${MARK_END}) != 0) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  bool q = (gl_VertexID & 1) != 0, t = (gl_VertexID & 2) != 0;
   v_high = t ? a_up.y : a_up.x;
   gl_Position = vtProject3D(q ? a_next : a_at, v_high);
   gl_Position.z = 0.0;
 }`;
 
-/** how steeply a ray climbs (up is more), never quite level: an open shelf's gas is summed by height, and that divides by it */
-const CLIMB = `
+/** an open shelf's gas is summed by height, so it needs a ray's height at a point and how steeply it climbs there (never quite level: the sum divides by it) */
+const HEIGHT = `
 highp float climb(highp vec2 n, highp float w) {
   highp float s;
   if (u_t >= 0.5) { highp vec3 d = u_gFwd + n.x * u_gRight + n.y * u_gUp; s = dot(normalize(d), normalize(u_gEye + w * d)); }
   else s = normalize(u_fFwd + n.x * u_fRight + n.y * u_fUp).z;
   return s < 0.0 ? min(s, -0.02) : max(s, 0.02);
+}
+highp float heightM(highp vec2 n, highp float w) {
+  if (u_t >= 0.5) { highp vec3 d = u_gFwd + n.x * u_gRight + n.y * u_gUp; highp float c = u_gC + w * (2.0 * dot(u_gEye, d) + w * dot(d, d)); return c / (1.0 + sqrt(max(0.0, 1.0 + c))) * u_km.x * 1000.0; }
+  return (u_fZ + w * (u_fFwd.z + n.x * u_fRight.z + n.y * u_fUp.z)) * u_km.y * 1000.0;
+}
+// km of gas above a height
+highp float openAbove(highp float z, highp float thin) {
+  return ${(OPEN_FADE_M / 1000).toFixed(3)} * (z > thin ? exp((thin - z) / ${OPEN_FADE_M.toFixed(1)}) : 1.0 + (thin - z) / ${OPEN_FADE_M.toFixed(1)});
 }`;
 
-/** adds each side's height above the ground along the ray: the near side's plus, the far side's minus */
+/** adds each side's height above the ground along the ray: the near side's plus, the far side's minus. rgb: that times the kind's colour */
 export const THROUGH_FRAG = `#version 300 es
 precision highp float;
 precision highp int;
 ${GROUND}
-${CLIMB}
+${HEIGHT}
 uniform vec2 u_size;
 uniform float u_turn; // -1 where the triangles are wound the other way
-uniform float u_faint; // how far the transition areas have faded in
+uniform float u_faint; // how far the faint kinds have faded in
+uniform vec3 u_color[${MAX_KINDS}];
+uniform float u_dense[${MAX_KINDS}]; // what a km of each kind counts for
 flat in int v_mark;
-flat in highp float v_floor;
+flat in highp float v_thin;
 in highp float v_high;
 out vec4 o;
 void main() {
   vec2 n = gl_FragCoord.xy / u_size * 2.0 - 1.0;
   float per = kmPerW(n), g = ground(n, per), w = 1.0 / gl_FragCoord.w, v;
-  int kind = v_mark & 3;
   if ((v_mark & ${MARK_OPEN}) == 0) v = max(0.0, g - w) * per;
-  else {
-    // thinning by height, exp(-(z - floor) / fade): summed along the ray it is that times fade / climb, taken where the side is or the ground stops it
-    float c = climb(n, min(w, g)), z = v_high - max(0.0, w - g) * per * c * 1000.0;
-    v = exp(-max(-4.0, (z - v_floor) / ${OPEN_FADE_M.toFixed(1)})) * ${(OPEN_FADE_M / 1000).toFixed(3)} / c * ((v_mark & ${MARK_FAINT}) != 0 ? ${FAINT_WEIGHT.toFixed(2)} * u_faint : ${OPEN_WEIGHT.toFixed(2)});
-  }
+  else v = openAbove(w > g ? heightM(n, g) : v_high, v_thin) / climb(n, min(w, g));
+  v *= u_dense[v_mark & ${MARK_KIND}] * ((v_mark & ${MARK_FAINT}) != 0 ? u_faint : 1.0);
   if (!gl_FrontFacing) v = -v;
-  o = vec4(kind == 0, kind == 1, kind == 2, kind == 3) * v * u_turn;
+  o = vec4(u_color[v_mark & ${MARK_KIND}], 1.0) * v * u_turn;
 }`;
 
 export const LAY_VERT = `#version 300 es
@@ -136,16 +141,15 @@ export const TINT_FRAG = `#version 300 es
 precision highp float;
 precision highp sampler3D;
 ${GROUND}
-${CLIMB}
+${HEIGHT}
 uniform sampler2D u_through;
 uniform sampler3D u_noise;
-uniform vec4 u_inside; // shelves of each kind the camera is in: their near side is behind it
-uniform float u_insideOpen;
-uniform vec3 u_color[4];
-uniform vec4 u_dense;
+uniform vec4 u_inside, u_insideOpen; // the shelves the camera is in, whose near side is behind it: how many (or how much gas is above it), times their colours
 uniform vec3 u_grain;  // km one repeat of the noise covers, twice that, and how far from the first to the second
+uniform float u_most; // the most it ever hides
 in highp vec2 v_n;
 out vec4 o;
+const float PI = radians(180.0);
 // where the ray is at a height, on the unit sphere (one frame for globe and flat map, so the grain stays put); w <= 0: behind the eye or never
 vec4 at(float km) {
   if (u_t >= 0.5) {
@@ -158,7 +162,7 @@ vec4 at(float km) {
   vec3 d = u_fFwd + v_n.x * u_fRight + v_n.y * u_fUp;
   float w = (km / u_km.y - u_fZ) / d.z;
   vec2 m = vec2(u_fEye) + w * d.xy;
-  float lon = m.x * 6.28318531 + 3.14159265, s = 3.14159265 * (1.0 - 2.0 * m.y), c = 1.0 / cosh(s);
+  float lon = m.x * 2.0 * PI + PI, s = PI * (1.0 - 2.0 * m.y), c = 1.0 / cosh(s);
   return vec4(sin(lon) * c, tanh(s), cos(lon) * c, w);
 }
 float grain(vec3 p) {
@@ -167,16 +171,11 @@ float grain(vec3 p) {
 }
 void main() {
   float per = kmPerW(v_n);
-  vec4 km = texture(u_through, v_n * 0.5 + 0.5);
-  if (dot(u_inside, vec4(1.0)) + u_insideOpen > 0.0) {
-    float g = ground(v_n, per);
-    km += u_inside * g * per;
-    km.w += u_insideOpen * ${(OPEN_FADE_M / 1000).toFixed(3)} / climb(v_n, 0.0);
-  }
-  km = max(km, 0.0) * u_dense;
-  float all = km.x + km.y + km.z + km.w;
+  vec4 km = texelFetch(u_through, ivec2(gl_FragCoord.xy), 0);
+  if (u_inside.a + u_insideOpen.a > 0.0) km += u_inside * ground(v_n, per) * per + u_insideOpen / climb(v_n, 0.0);
+  float all = km.a;
   if (all < 0.003) { o = vec4(0.0); return; }
-  vec3 c = (km.x * u_color[0] + km.y * u_color[1] + km.z * u_color[2] + km.w * u_color[3]) / all;
+  vec3 c = clamp(km.rgb / all, 0.0, 1.0);
   // uneven inside, like gas: three layers of it at their own heights, so it moves against itself as one goes round. An edge is never moved by it
   float sum = 0.0, by = 0.0;
   for (int i = 0; i < 3; i++) {
@@ -187,8 +186,8 @@ void main() {
   float soft = by > 0.0 ? sum / by : 0.5;
   // a few km straight down must read apart, a hundred km from the side must stay see-through
   float thick = all * mix(0.62, 1.38, smoothstep(0.25, 0.75, soft));
-  float a = 0.64 * (1.0 - exp(-0.3 * pow(thick, 0.85)));
-  o = vec4(mix(c, vec3(1.0), 0.3 * smoothstep(0.45, 0.95, soft)) * a, a * 0.9);
+  float a = u_most * (1.0 - exp(-0.4 * pow(thick, 0.85)));
+  o = vec4(mix(c, vec3(1.0), 0.3 * smoothstep(0.45, 0.95, soft)) * a, a * 0.9) + (fract(52.983 * fract(dot(gl_FragCoord.xy, vec2(0.0671106, 0.0058372)))) - 0.5) / 255.0; // no bands in eight bits
 }`;
 
 /** lays it over the map */
@@ -201,7 +200,6 @@ out vec4 o;
 void main() {
   o = texture(u_gas, v_n * 0.5 + 0.5) * u_alpha;
   if (o.a < 0.002) discard;
-  o += (fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715)))) - 0.5) / 255.0 * o.a; // no bands
 }`;
 
 /** edges: a line of its own width from a corner to the next, at the ceiling, the floor, or up a post */
@@ -212,28 +210,28 @@ uniform float u_wide;    // line width, pixels
 uniform float u_pxKm;    // pixels one km is wide at w = 1
 uniform float u_glow;    // how far its glow reaches, pixels
 uniform float u_faint;
+uniform float u_kindLine[${MAX_KINDS}];
 out float v_off;
 out float v_alpha;
 flat out int v_kind;
 void main() {
   gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
-  v_kind = int(a_up.z) & 3; v_off = 0.0; v_alpha = 0.0;
-  if ((int(a_up.z) & 8) != 0 || (u_line == 1 && a_up.x <= 0.0) || (u_line == 2 && (int(a_up.z) & 4) == 0)) return;
+  v_kind = int(a_up.z) & ${MARK_KIND}; v_off = 0.0; v_alpha = 0.0;
+  if ((int(a_up.z) & ${MARK_END}) != 0 || (u_line == 1 && a_up.x <= 0.0) || (u_line == 2 && (int(a_up.z) & ${MARK_CORNER}) == 0)) return;
   vec4 p = vtProject3D(a_at, u_line == 1 ? a_up.x : a_up.y), q = vtProject3D(u_line == 2 ? a_at : a_next, u_line == 0 ? a_up.y : a_up.x);
   // a shelf a few pixels tall is only its outline on the ground: its lines come in as its height begins to show
-  bool open = (int(a_up.z) & 16) != 0;
+  bool open = (int(a_up.z) & ${MARK_OPEN}) != 0;
   if (open && u_line != 1) return; // no top edge where the FAA states none
   float tall = (open ? a_up.x : a_up.y - a_up.x) * 0.001 * u_pxKm / max(1e-9, max(p.w, q.w));
-  v_alpha = smoothstep(2.0, 9.0, tall) * ((int(a_up.z) & 32) != 0 ? 0.7 * u_faint : 1.0);
+  v_alpha = smoothstep(2.0, 9.0, tall) * ((int(a_up.z) & ${MARK_FAINT}) != 0 ? u_faint : 1.0) * u_kindLine[v_kind];
   float e = 1e-3 * max(abs(p.w), abs(q.w));
   if (v_alpha <= 0.0 || (p.w < e && q.w < e)) return;
   if (p.w < e) p = mix(q, p, (q.w - e) / (q.w - p.w)); else if (q.w < e) q = mix(p, q, (p.w - e) / (p.w - q.w));
   vec2 a = p.xy / p.w * u_size * 0.5, b = q.xy / q.w * u_size * 0.5, d = b - a;
   float l = length(d);
   d = l > 1e-4 ? d / l : vec2(1.0, 0.0);
-  int i = gl_VertexID % 6;
-  bool end = i == 1 || i == 2 || i == 4;
-  float side = i == 2 || i == 4 || i == 5 ? 1.0 : -1.0, half_ = max(u_wide * 0.5 + 0.75, u_glow);
+  bool end = (gl_VertexID & 1) != 0;
+  float side = (gl_VertexID & 2) != 0 ? 1.0 : -1.0, half_ = max(u_wide * 0.5 + 0.75, u_glow);
   vec4 c = end ? q : p;
   vec2 s = (end ? b + d * 0.4 : a - d * 0.4) + vec2(-d.y, d.x) * side * half_;
   v_off = side * half_;
@@ -247,7 +245,7 @@ ${GROUND}
 uniform vec2 u_size;
 uniform float u_wide;
 uniform float u_glow;
-uniform vec3 u_color[4];
+uniform vec3 u_color[${MAX_KINDS}];
 uniform float u_strong;
 in float v_off;
 in float v_alpha;

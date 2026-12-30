@@ -22,30 +22,35 @@ import { GLOBE_RADIUS_M } from "../orbital/occlusion.ts";
 
 /** floats a corner: mercator x, y, floor (m), ceiling (m), marks */
 export const GAS_STRIDE = 5;
-/** marks: the kind (0..3) plus these. OPEN: the FAA gives no ceiling, so the gas thins out upward and has no top edge. FAINT: a transition area. */
-export const MARK_CORNER = 4, MARK_END = 8, MARK_OPEN = 16, MARK_FAINT = 32;
-/** an open shelf's gas is down to a third this many metres above its floor, and to nothing four times as high */
+/** marks: the kind (0..15) plus these. OPEN: no published ceiling, so the gas thins out upward and has no top edge. FAINT: fades with its own opacity. */
+export const MARK_KIND = 15, MARK_CORNER = 16, MARK_END = 32, MARK_OPEN = 64, MARK_FAINT = 128;
+/** an open shelf's gas is down to a third this many metres above where it starts to thin, and to nothing four times as high */
 export const OPEN_FADE_M = 260, OPEN_TOP_M = OPEN_FADE_M * 4;
 /** a ring that turns by more than this at a corner gets a post there; an arc's many small turns don't */
 export const POST_TURN_DEG = 28;
 
+/** how a kind looks. dense: what a km of its gas counts for beside a plain one's; line: its edges' strength */
+export interface GasKind { color: string; dense: number; line: number }
+export const MAX_KINDS = 16;
 export interface GasShelf {
-  /** which of the four colours */
-  kind: 0 | 1 | 2 | 3;
+  /** which kind (0..15) */
+  kind: number;
   floorM: number;
-  /** null: "to the overlying airspace", not a height */
+  /** null: no height is published ("to the overlying airspace") */
   ceilM: number | null;
+  /** an open shelf thins out from here up; its floor when left out. For one that starts at the surface: about where the ground is */
+  thinM?: number;
   /** a transition area: fainter, and only from close enough for its floor to be told from the ground */
   faint?: boolean;
   /** closed rings [lon, lat]; the first is the outside, the others holes */
   rings: ReadonlyArray<ReadonlyArray<readonly [number, number]>>;
 }
 /** a run of shelves that lie together: from, to in corners and in indices, and a ball round them (lon, lat, km) */
-export interface GasRun { faint: boolean; v0: number; v1: number; i0: number; i1: number; lon: number; lat: number; km: number }
+export interface GasRun { faint: boolean; v0: number; v1: number; i0: number; i1: number; lon: number; lat: number; km: number; /** its tallest shelf, or highest floor of an open one */ tallKm: number }
 export interface GasGeometry { corners: Float32Array; tops: Uint32Array; count: number; runs: GasRun[] }
 /** shelves are grouped by squares of this many degrees, so only those in view are drawn */
-export const RUN_DEG = 6;
-const ceilingOf = (s: GasShelf): number => s.ceilM ?? s.floorM + OPEN_TOP_M;
+export const RUN_DEG = 2;
+const ceilingOf = (s: GasShelf): number => s.ceilM ?? Math.max(s.floorM, s.thinM ?? 0) + OPEN_TOP_M;
 const middle = (s: GasShelf): [number, number] => { let x = 0, y = 0; const r = s.rings[0] ?? []; for (const p of r) { x += p[0]; y += p[1]; } return [x / (r.length || 1), y / (r.length || 1)]; };
 const runKey = (s: GasShelf): string => { const [x, y] = middle(s); return `${s.faint ? 1 : 0},${Math.floor(x / RUN_DEG)},${Math.floor(y / RUN_DEG)}`; };
 /** the order they are kept in: transition areas last, neighbours together */
@@ -74,7 +79,8 @@ export function gasGeometry(shelves: readonly GasShelf[]): GasGeometry {
   let v = 0;
   for (const s of shelves) {
     const own = runKey(s);
-    if (own !== key) { close(); key = own; box = [999, 99, -999, -99]; run = { faint: !!s.faint, v0: v, v1: v, i0: tops.length, i1: tops.length, lon: 0, lat: 0, km: 0 }; }
+    if (own !== key) { close(); key = own; box = [999, 99, -999, -99]; run = { faint: !!s.faint, v0: v, v1: v, i0: tops.length, i1: tops.length, lon: 0, lat: 0, km: 0, tallKm: 0 }; }
+    run!.tallKm = Math.max(run!.tallKm, (s.ceilM == null ? Math.max(s.floorM, OPEN_FADE_M) : s.ceilM - s.floorM) / 1000);
     for (const [x, y] of s.rings[0] ?? []) { box[0] = Math.min(box[0], x); box[1] = Math.min(box[1], y); box[2] = Math.max(box[2], x); box[3] = Math.max(box[3], y); }
     const flat: number[] = [], holes: number[] = [], at: number[] = [];
     s.rings.forEach((ring, k) => {
@@ -145,27 +151,31 @@ export function gasBoxes(shelves: readonly GasShelf[]): GasBoxes {
   });
   return { box, ranges, n: shelves.length };
 }
-/** what an open shelf's gas counts for beside a closed one's, by kind of area */
-export const OPEN_WEIGHT = 4.2, FAINT_WEIGHT = 1.5;
-/** How many shelves of each kind the camera is inside of: their near side is behind it, so the drawing never meets it.
- *  out[4]: the same for the open ones, as how thick their gas is where the camera is. */
-export function insideOf(g: Pick<GasGeometry, "corners">, b: GasBoxes, at: { x: number; y: number; altM: number }, out: Float32Array, faint = 1): Float32Array {
-  out.fill(0);
+/** the gas above a height in an open shelf that thins from `thinM` up, in km of full gas */
+export const openAbove = (altM: number, thinM: number): number => (altM > thinM ? OPEN_FADE_M * Math.exp(-(altM - thinM) / OPEN_FADE_M) : OPEN_FADE_M + thinM - altM) / 1000;
+/** Every shelf the camera is inside of: its near side is behind the camera, so the drawing never meets it and it is added here. deepM: how far in, to the nearest side. */
+export function insideOf(g: Pick<GasGeometry, "corners">, b: GasBoxes, at: { x: number; y: number; altM: number }, hit: (marks: number, ceilM: number, deepM: number) => void): void {
   for (let k = 0; k < b.n; k++) {
     const o = k * 6;
-    if (at.altM <= b.box[o + 4] || at.altM >= b.box[o + 5] || at.x < b.box[o] || at.x > b.box[o + 2] || at.y < b.box[o + 1] || at.y > b.box[o + 3]) continue;
-    let hit = false;
-    for (let v = b.ranges[k * 2]; v + 1 < b.ranges[k * 2 + 1]; v++) {
+    if (at.x < b.box[o] || at.y < b.box[o + 1] || at.x > b.box[o + 2] || at.y > b.box[o + 3] || at.altM <= b.box[o + 4] || at.altM >= b.box[o + 5]) continue;
+    let inside = false, near = Infinity;
+    for (let v = b.ranges[k * 2]; v < b.ranges[k * 2 + 1]; v++) {
       const i = v * GAS_STRIDE;
       if (g.corners[i + 4] & MARK_END) continue;
-      const ay = g.corners[i + 1], by = g.corners[i + GAS_STRIDE + 1];
-      if ((ay > at.y) !== (by > at.y) && at.x < ((g.corners[i + GAS_STRIDE] - g.corners[i]) * (at.y - ay)) / (by - ay) + g.corners[i]) hit = !hit;
+      const x0 = g.corners[i], y0 = g.corners[i + 1], x1 = g.corners[i + GAS_STRIDE], y1 = g.corners[i + GAS_STRIDE + 1];
+      if (y0 > at.y !== y1 > at.y && at.x < ((x1 - x0) * (at.y - y0)) / (y1 - y0) + x0) inside = !inside;
+      const dx = x1 - x0, dy = y1 - y0, l = dx * dx + dy * dy, t = l > 0 ? Math.min(1, Math.max(0, ((at.x - x0) * dx + (at.y - y0) * dy) / l)) : 0;
+      near = Math.min(near, Math.hypot(x0 + t * dx - at.x, y0 + t * dy - at.y));
     }
-    if (!hit) continue;
-    const mark = g.corners[b.ranges[k * 2] * GAS_STRIDE + 4];
-    if (mark & MARK_OPEN) out[4] += Math.exp(-(at.altM - b.box[o + 4]) / OPEN_FADE_M) * (mark & MARK_FAINT ? FAINT_WEIGHT * faint : OPEN_WEIGHT); else out[mark & 3]++;
+    if (inside) hit(g.corners[b.ranges[k * 2] * GAS_STRIDE + 4], b.box[o + 5], Math.min(at.altM - b.box[o + 4], b.box[o + 5] - at.altM, near * MAPLIBRE_WORLD_CIRCUMFERENCE_M / Math.cosh(Math.PI * (1 - 2 * at.y))));
   }
-  return out;
+}
+
+/** km from the camera to the middle of a run, straight through */
+export function runAwayKm(run: Pick<GasRun, "lon" | "lat">, at: { x: number; y: number; altM: number }): number {
+  const R = GLOBE_RADIUS_M / 1000, r = R + at.altM / 1000, lat = Math.atan(Math.sinh(Math.PI * (1 - 2 * at.y))), la = (run.lat * Math.PI) / 180, dl = (at.x * 360 - 180 - run.lon) * (Math.PI / 180);
+  const c = Math.sin(lat) * Math.sin(la) + Math.cos(lat) * Math.cos(la) * Math.cos(dl);
+  return Math.sqrt(Math.max(0, r * r + R * R - 2 * r * R * c));
 }
 
 /** Can any of a run show? Its ball against the four sides of the window and the earth's own edge. Generous: a run is only left out when none of it can. */
@@ -194,10 +204,12 @@ export function runShows(run: GasRun, r: GasRays, globe: boolean): boolean {
 
 /** Soft noise that repeats, one byte a point, for the gas' own unevenness. The same every time: no chance in it. */
 export const NOISE_N = 64;
-export function gasNoise(n = NOISE_N): Uint8Array {
+let noise: Uint8Array | null = null;
+export function gasNoise(): Uint8Array { return (noise ??= makeNoise(NOISE_N)); }
+function makeNoise(n: number): Uint8Array {
   const out = new Float32Array(n ** 3);
   let seed = 20261229;
-  const rnd = (): number => { seed = (Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x6d2b79f5) | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 4294967296; };
+  const rnd = (): number => { seed = (Math.imul(seed ^ (seed >>> 15), 2246822519) + 0x6d2b79f5) | 0; return ((seed ^ (seed >>> 13)) >>> 0) / 2 ** 32; };
   for (const [cells, weight] of [[4, 0.56], [8, 0.29], [16, 0.15]]) {
     const at = Float32Array.from({ length: cells ** 3 }, rnd), step = cells / n;
     const lo = new Int32Array(n), hi = new Int32Array(n), f = new Float32Array(n);

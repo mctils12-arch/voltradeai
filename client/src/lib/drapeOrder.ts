@@ -136,6 +136,29 @@ export function firstUndrapedId(map: MapLike): string | undefined {
   return fullLayerOrder(map).find((l) => !DRAPED_TYPES.has(l.type))?.id;
 }
 
+/** Layers that also belong right over the ground, and that see-through airspace is laid over: the clouds and the drawn city. */
+export const UNDER_AIRSPACE: ReadonlySet<string> = new Set(["clouds-3d-view", "vt-city3d"]);
+
+/** The layer see-through airspace goes beneath: under every icon, label and craft, over the ground, the city and the clouds. */
+export function airspaceBeforeId(map: MapLike): string | undefined {
+  return fullLayerOrder(map).find((l) => !DRAPED_TYPES.has(l.type) && !UNDER_AIRSPACE.has(l.id) && !AIRSPACE_GAS.has(l.id))?.id;
+}
+const AIRSPACE_GAS: ReadonlySet<string> = new Set(["class-airspace-columns", "flight-restrictions-columns"]);
+
+/** Puts an airspace layer back there: whatever is switched on later lands above it, and pass 1 may have floated it to the top. True
+ *  when it moved; once it lies right it never moves again, so this can listen to styledata beside the guard. No-throw. */
+export function settleAirspace(map: MapLike, id: string): boolean {
+  try {
+    const order = fullLayerOrder(map), at = order.findIndex((l) => l.id === id);
+    if (at < 0) return false;
+    const before = airspaceBeforeId(map), first = before === undefined ? order.length : order.findIndex((l) => l.id === before);
+    // right already: under the first of them, with nothing but airspace between, and over the clouds and the city
+    if (at < first && order.slice(at + 1).every((l) => !UNDER_AIRSPACE.has(l.id))) return false;
+    map.moveLayer(id, before);
+    return true;
+  } catch { return false; /* style torn down */ }
+}
+
 /** Float every buried custom layer to the top (relative order preserved —
  *  they are moved bottom-most first). Returns how many moved. No-throw. */
 export function floatBuriedCustomLayers(map: MapLike): number {

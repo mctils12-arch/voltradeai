@@ -5,14 +5,14 @@ import { FrameLoop, type FrameHost } from "../../render/frameCore.ts";
 import { liveLayers, verifyLayerContract, fitsBudget } from "../../render/layerContract.ts";
 import * as layerModule from "./classAirspaceLayer.ts";
 import { ClassAirspaceLayer } from "./classAirspaceLayer.ts";
-import { VOLUME_STRIDE } from "../volume/volumeRenderer.ts";
+import { GAS_STRIDE, MARK_OPEN, MAX_KINDS, OPEN_TOP_M, gasGeometry } from "../airGas/gasModel.ts";
 import {
-  buildColumnGeometry, classAirspaceCard, classAirspaceStatusNote, columnsOf, limitM, limitWords, hoursWords, outlineFeatures,
-  outlineLayerDefs, pickColumn, removeClassAirspaceOutlines, rimHeightM, thinRing, worstCaseBytes, vramBudget, maxFeatures,
+  GAS_KINDS, gasShelvesOf, classAirspaceCard, classAirspaceStatusNote, columnsOf, limitM, limitWords, hoursWords, outlineFeatures,
+  outlineLayerDefs, pickColumn, removeClassAirspaceOutlines, thinRing, worstCaseBytes, vramBudget, maxFeatures,
   AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_ORDER, isOverlyingCeiling, CLASS_AIRSPACE_BAND_CEIL_M, CLASS_AIRSPACE_BAND_FLOOR_M, CLASS_AIRSPACE_HEIGHT_NOTE,
   CLASS_AIRSPACE_LAYER_ID, CLASS_AIRSPACE_LINE_DASHED, CLASS_AIRSPACE_LINE_SOLID, CLASS_AIRSPACE_REGISTRY_ID,
-  CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_STRIDE, CLASS_AIRSPACE_URL, MAX_TOTAL_CORNERS, MAX_WALL_CORNERS, type CaDoc, type CaRow,
-  sheetKindOf, SHEET_BAND_M, SHEET_COLOR, SHEET_KIND_ORDER, MAX_SHEET_CORNERS, MAX_SHEET_RING_CORNERS, CLASS_AIRSPACE_LINE_TRANSITION, CLASS_AIRSPACE_LINE_LAYERS,
+  CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, MAX_TOTAL_CORNERS, MAX_WALL_CORNERS, type CaDoc, type CaRow,
+  CLASS_AIRSPACE_SHEET_LOD, CLASS_AIRSPACE_TRANSITION_MINZOOM, sheetKindOf, SHEET_BAND_M, SHEET_COLOR, SHEET_KIND_ORDER, MAX_SHEET_CORNERS, MAX_SHEET_RING_CORNERS, CLASS_AIRSPACE_LINE_TRANSITION, CLASS_AIRSPACE_LINE_LAYERS,
 } from "./classAirspaceModel.ts";
 import type { Map as MapLibreMap } from "maplibre-gl";
 
@@ -36,7 +36,7 @@ const U = { meters: (m: number) => `${Math.round(m / FT)} ft` };
 test("contract: Law IV caps and teardown declared; the worst case fits the budget", () => {
   assert.deepEqual(verifyLayerContract("classAirspace", { maxFeatures: layerModule.maxFeatures, vramBudget: layerModule.vramBudget, dispose: () => {} }), []);
   assert.ok(fitsBudget(worstCaseBytes(), vramBudget), `worst case ${worstCaseBytes()} B must fit ${vramBudget} MB`);
-  assert.equal(CLASS_AIRSPACE_STRIDE, VOLUME_STRIDE, "the shared volume renderer's vertex layout");
+  assert.ok(GAS_KINDS.length <= MAX_KINDS, "every kind has its own colour on the chip");
   assert.equal(CLASS_AIRSPACE_URL, "/airspace/class_airspace.json");
 });
 
@@ -53,7 +53,7 @@ test("columns: one per shelf at its published limits, a hole kept as a second ri
   const r = columnsOf(DOC);
   assert.equal(r.columns.length, 3);
   assert.deepEqual(r.byClass, { B: 2, C: 0, D: 1, E: 0 });
-  assert.equal(r.outlinedOnly, 0);
+  assert.equal(r.openSurface, 0);
   assert.equal(r.skipped, 0);
   const [core, ring, dee] = r.columns;
   assert.deepEqual([core.floorM, Math.round(core.ceilM)], [0, 2134]);
@@ -70,13 +70,13 @@ test("columns: one per shelf at its published limits, a hole kept as a second ri
 
 test("columns: above the corner budget every ring is thinned in proportion, and the result says so", () => {
   const big: number[][] = [];
-  for (let k = 0; k < 200; k++) { const a = (k / 200) * 2 * Math.PI; big.push([-100 + Math.cos(a), 40 + Math.sin(a)]); }
+  for (let k = 0; k < 5000; k++) { const a = (k / 5000) * 2 * Math.PI; big.push([-100 + Math.cos(a), 40 + Math.sin(a)]); }
   big.push(big[0]);
   const n = Math.ceil(MAX_TOTAL_CORNERS / MAX_WALL_CORNERS) + 20;
   const r = columnsOf({ rows: Array.from({ length: n }, () => row({ r: [big] })) });
   assert.equal(r.thinnedForBudget, true);
   assert.ok(r.corners <= MAX_TOTAL_CORNERS, `${r.corners} corners`);
-  assert.match(classAirspaceStatusNote({ rows: [] }, r), /walls simplified to stay inside the memory budget/);
+  assert.match(classAirspaceStatusNote({ rows: [] }, r), /shelf outlines simplified to stay inside the memory budget/);
   assert.equal(columnsOf(DOC).thinnedForBudget, false);
 });
 
@@ -87,26 +87,22 @@ test("columns: above maxFeatures the cut is counted", () => {
 });
 
 test("thinning: at most MAX_WALL_CORNERS corners, closed; a degenerate ring is dropped", () => {
-  const ring = Array.from({ length: 300 }, (_, k) => [k * 0.001, Math.sin(k)]);
+  const ring = Array.from({ length: MAX_WALL_CORNERS + 200 }, (_, k) => [k * 0.001, Math.sin(k)]);
   const t = thinRing(ring);
   assert.equal(t.length, MAX_WALL_CORNERS + 1);
   assert.deepEqual(t[0], t[t.length - 1]);
   assert.deepEqual(thinRing([[0, 0], [1, 1], [0, 0]]), []);
 });
 
-test("geometry: walls floor to ceiling, a ceiling rim, a floor rim only when the floor is raised; class colours", () => {
-  const cols = columnsOf({ rows: [CORE] }).columns;
-  const g = buildColumnGeometry(cols);
-  assert.equal(g.verts.length, 4 * 8 * CLASS_AIRSPACE_STRIDE, "4 edges x (wall + ceiling rim) x 4 verts");
-  const zs = new Set<number>();
-  for (let v = 0; v < g.verts.length / CLASS_AIRSPACE_STRIDE; v++) zs.add(Math.round(g.verts[v * CLASS_AIRSPACE_STRIDE + 2]));
-  assert.ok(zs.has(0) && zs.has(2134));
-  const raised = buildColumnGeometry(columnsOf({ rows: [RING] }).columns);
-  assert.equal(raised.verts.length, 8 * 12 * CLASS_AIRSPACE_STRIDE, "8 edges (both rings) x 3 quads x 4 verts");
-  const c = AIRSPACE_CLASS_COLOR.B;
-  const rgb = [parseInt(c.slice(1, 3), 16) / 255, parseInt(c.slice(3, 5), 16) / 255, parseInt(c.slice(5, 7), 16) / 255];
-  for (let k = 0; k < 3; k++) assert.ok(Math.abs(g.verts[3 + k] - rgb[k]) < 1e-6);
-  assert.ok(rimHeightM({ floorM: 0, ceilM: 100 }) <= 100 / 3);
+test("gas: every shelf keeps every corner, its published floor and ceiling and its class colour; a raised floor is raised", () => {
+  const cols = columnsOf({ rows: [CORE, RING] }).columns, shelves = gasShelvesOf(cols), g = gasGeometry(shelves);
+  assert.deepEqual(shelves.map((x) => [Math.round(x.floorM), Math.round(x.ceilM!)]), [[0, 2134], [610, 2134]]);
+  assert.equal(g.count, 5 * 3, "one vertex a corner, each ring's first kept twice");
+  const seen = new Set<string>();
+  for (let v = 0; v < g.count; v++) seen.add(`${Math.round(g.corners[v * GAS_STRIDE + 2])}-${Math.round(g.corners[v * GAS_STRIDE + 3])}`);
+  assert.deepEqual([...seen].sort(), ["0-2134", "610-2134"], "no height but the published ones");
+  assert.equal(GAS_KINDS[shelves[0].kind].color, AIRSPACE_CLASS_COLOR.B);
+  assert.equal(new Set(["B", "C", "D"].map((c) => GAS_KINDS[AIRSPACE_CLASS_ORDER.indexOf(c as "B")].dense)).size, 1, "B, C and D count alike: darker is deeper, never another class");
 });
 
 test("pick: a tap inside a projected ceiling picks the shelf; inside the hole -> the core; behind the camera -> none", () => {
@@ -168,13 +164,13 @@ test("words: the row says what stands, the FAA date and what was left out; the c
   assert.equal(facts.Floor, "2000 ft above sea level");
   assert.equal(facts.Ceiling, "7000 ft above sea level");
   assert.equal(facts.Airport, "BOS / KBOS · Boston, MA");
-  assert.equal(facts["Drawn in 3D"], "a column from 2000 ft to 7000 ft, with the hole the FAA's outline leaves");
+  assert.equal(facts["Drawn in 3D"], "a see-through volume from 2000 ft to 7000 ft, with the hole the FAA's outline leaves");
   assert.match(facts.Source, /data of 2026-12-23; feature 38$/);
   assert.match(card.body, /NOT FOR NAVIGATION/);
   assert.deepEqual(card.stats.map((s) => s.value), ["2000 ft", "7000 ft", "B"]);
   const d = classAirspaceCard(2, DOC, U)!;
   assert.equal(d.title, "Bedford Class D");
-  assert.match(Object.fromEntries(d.facts.map((f) => [f.label, f.value]))["Drawn in 3D"], /from the surface to 2600 ft \(the surface is drawn at sea level/);
+  assert.match(Object.fromEntries(d.facts.map((f) => [f.label, f.value]))["Drawn in 3D"], /from the surface to 2600 ft \(from sea level up; what lies under the ground is hidden/);
   assert.equal(classAirspaceCard(9, DOC, U), null);
   assert.doesNotMatch(JSON.stringify([card, d]), /NaN|undefined|null/);
 });
@@ -196,19 +192,24 @@ test("the committed file: every row draws, every height inside the band, the hig
   const r = columnsOf(doc);
   const ovl = doc.rows!.filter((x) => isOverlyingCeiling(x)).length;
   assert.ok(ovl > 0 && doc.rows!.every((x) => !isOverlyingCeiling(x) || x.c === "E"), "only Class E rises to the overlying airspace");
-  // an "overlying" ceiling is either a surface area outlined (floor = the surface) or a transition-area sheet (floor above it)
+  // an "overlying" ceiling is either a surface area (floor = the surface) or a transition-area sheet (floor above it)
   const sheetRows = doc.rows!.filter((x) => sheetKindOf(x) != null).length;
   assert.ok(sheetRows > 3000, `${sheetRows} transition areas`);
   assert.equal(r.sheets, sheetRows, "every transition area stands as a sheet");
-  assert.equal(r.outlinedOnly + r.sheets, ovl);
+  assert.equal(r.openSurface + r.sheets, ovl);
+  assert.equal(r.columns.filter((c) => c.open).length, ovl, "and each of them is open upward, never given a top");
   assert.equal(r.sheetsThinned, false, "the real file fits the sheet budget without thinning");
-  assert.equal(r.columns.length + r.outlinedOnly, doc.rows!.length, "every row either stands as a column or sheet, or is outlined");
+  assert.equal(r.columns.length, doc.rows!.length, "every row is drawn in 3D");
   assert.equal(r.skipped, 0);
   assert.equal(outlineFeatures(doc).features.length, doc.rows!.length, "every row, E included, has its surface outline");
   assert.equal(r.thinnedForBudget, false, "the real file fits the corner budget without thinning");
   let top = 0;
   for (const c of r.columns) { top = Math.max(top, c.ceilM); assert.ok(c.floorM >= 0 && c.ceilM > c.floorM); }
   assert.equal(Math.round(top), CLASS_AIRSPACE_BAND_CEIL_M);
+  // no corner of the file is thinned away: a limit is where the FAA drew it
+  const corners = doc.rows!.reduce((n, x) => n + x.r.reduce((m, ring) => m + ring.length - 1, 0), 0);
+  assert.equal(r.corners + r.sheetCorners, corners);
+  assert.ok(gasGeometry(gasShelvesOf(r.columns)).tops.length > corners, "and every one of them has a top and a bottom");
   for (let i = 0; i < doc.rows!.length; i += 97) assert.ok(classAirspaceCard(i, doc, U), `row ${i} opens a card`);
 });
 
@@ -217,34 +218,36 @@ const E_OVL = row({ c: "E", et: "E2", id: "ACK", icao: "KACK", n: "NANTUCKET CLA
 const E_MSL = row({ c: "E", et: "E2", id: "MVY", icao: "KMVY", n: "MARTHAS VINEYARD CLASS E2", s: undefined, city: "VINEYARD HAVEN", lo: { ref: "SFC" }, hi: { ref: "MSL", ft: 2500 }, h: "NOTAM", r: [box(41.39, -70.61, 0.05)] });
 const E_EXT = row({ c: "E", et: "E4", id: "ACK", icao: "KACK", n: "NANTUCKET CLASS E4", s: undefined, city: "NANTUCKET", lo: { ref: "SFC" }, hi: { ref: "OVL" }, h: "NOTAM", r: [box(41.2, -70.0, 0.02)] });
 
-test("class E: the 'overlying airspace' ceiling is never a height — outlined, no column; a published ceiling stands", () => {
+test("class E: the 'overlying airspace' ceiling is never a height — open upward, no top; a published ceiling stands", () => {
   assert.equal(limitM({ ref: "OVL" }), null);
   assert.equal(isOverlyingCeiling(E_OVL), true);
   assert.equal(isOverlyingCeiling(E_MSL), false);
   assert.deepEqual(AIRSPACE_CLASS_ORDER, ["B", "C", "D", "E"]);
   const doc: CaDoc = { source_date: "2026-12-23T12:04:33Z", summary: { airports: 3 }, rows: [CORE, E_OVL, E_MSL, E_EXT] };
   const r = columnsOf(doc);
-  assert.equal(r.outlinedOnly, 2);
-  assert.equal(r.skipped, 0, "an outlined E area is not a failure to draw");
-  assert.deepEqual(r.columns.map((c) => c.i), [0, 2], "only the shelf and the E2 with a published ceiling stand");
-  assert.deepEqual(r.byClass, { B: 1, C: 0, D: 0, E: 1 });
+  assert.equal(r.openSurface, 2);
+  assert.equal(r.skipped, 0, "an open E area is not a failure to draw");
+  assert.deepEqual(r.columns.filter((c) => !c.open).map((c) => c.i), [0, 2], "only the shelf and the E2 with a published ceiling have a top");
+  assert.deepEqual(r.columns.filter((c) => c.open).map((c) => c.i), [1, 3]);
+  assert.deepEqual(r.byClass, { B: 1, C: 0, D: 0, E: 3 });
   assert.ok(Math.abs(r.columns[1].ceilM - 2500 * FT) < 1e-9);
   // the OVL ceiling is allowed for Class E only: a B shelf "to the overlying airspace" is not drawable
   const bad = columnsOf({ rows: [row({ hi: { ref: "OVL" } })] });
   assert.equal(bad.skipped, 1);
-  assert.equal(bad.outlinedOnly, 0);
-  // geometry is built only for columns
-  const g = buildColumnGeometry(r.columns);
-  assert.equal(g.verts.length, buildColumnGeometry(columnsOf({ rows: [CORE, E_MSL] }).columns).verts.length);
+  assert.equal(bad.openSurface, 0);
+  // what is drawn: no ceiling for the open ones, and a mark that says so
+  const shelves = gasShelvesOf(r.columns), g = gasGeometry(shelves);
+  assert.deepEqual(shelves.map((x) => x.ceilM == null), [false, false, true, true]);
+  for (let v = 0; v < g.count; v++) assert.equal((g.corners[v * GAS_STRIDE + 4] & MARK_OPEN) !== 0, v >= 10, "the two closed boxes first, then the two open ones");
   // outlines carry every row, E dashed
   const fc = outlineFeatures(doc);
   assert.deepEqual(fc.features.map((f) => (f as { properties: { c: string } }).properties.c), ["B", "E", "E", "E"]);
   // the row says how many are outlined and why
   assert.equal(classAirspaceStatusNote(doc, r),
-    "2 shelves at their FAA limits around 3 airports · 2 Class E surface areas outlined, no column (ceiling \"to the overlying airspace\" is not a height) · 1 B · 0 C · 0 D · 3 E · FAA data of 2026-12-23");
+    "4 shelves at their FAA limits around 3 airports · 2 Class E surface areas thinning out upward with no top (ceiling \"to the overlying airspace\" is not a height) · 1 B · 0 C · 0 D · 3 E · FAA data of 2026-12-23");
 });
 
-test("class E card: the type, the surface floor, the overlying ceiling in words, and why no column is drawn", () => {
+test("class E card: the type, the surface floor, the overlying ceiling in words, and why no top is drawn", () => {
   const doc: CaDoc = { source_date: "2026-12-23T12:04:33Z", rows: [E_OVL, E_MSL, E_EXT] };
   const c = classAirspaceCard(0, doc, U)!;
   assert.ok(c, "an outlined E area opens a card");
@@ -254,13 +257,13 @@ test("class E card: the type, the surface floor, the overlying ceiling in words,
   assert.equal(f.Class, "Class E to the surface (untowered airports) · surface area (E2)");
   assert.equal(f.Floor, "the surface");
   assert.match(f.Ceiling, /^up to the overlying airspace — the FAA states no height/);
-  assert.match(f["Drawn in 3D"], /^its outline on the surface only: the FAA publishes no ceiling height/);
+  assert.match(f["Drawn in 3D"], /^its outline on the surface, see-through from there up and thinning out with no top edge: the FAA publishes no ceiling height/);
   assert.deepEqual(c.stats.map((s) => s.value), ["surface", "overlying airspace", "E"]);
   const ext = Object.fromEntries(classAirspaceCard(2, doc, U)!.facts.map((x) => [x.label, x.value]));
   assert.match(ext.Class, /extension to a Class D or E surface area \(E4\)$/);
   const m = Object.fromEntries(classAirspaceCard(1, doc, U)!.facts.map((x) => [x.label, x.value]));
   assert.equal(m.Ceiling, "2500 ft above sea level");
-  assert.match(m["Drawn in 3D"], /^a column from the surface to 2500 ft/);
+  assert.match(m["Drawn in 3D"], /^a see-through volume from the surface to 2500 ft/);
   assert.doesNotMatch(JSON.stringify([c, m, ext]), /NaN|undefined|null/);
   // the legend colour for E is distinct from every other class's
   assert.equal(new Set(Object.values(AIRSPACE_CLASS_COLOR)).size, 4);
@@ -339,14 +342,14 @@ test("transition areas: an above-ground floor is a height only with the builder'
   assert.deepEqual([...SHEET_KIND_ORDER], ["700", "1200", "msl"]);
 });
 
-test("transition areas: one thin band at the floor, no walls, own corner budget; a published ceiling still stands", () => {
+test("transition areas: open upward from the floor, no top, own corner budget; a published ceiling still stands", () => {
   const doc: CaDoc = { source_date: "2026-12-23T12:04:33Z", rows: [CORE, T700, T1200, TMSL, TCOL, E_OVL] };
   const r = columnsOf(doc);
   assert.equal(r.sheets, 3);
-  assert.equal(r.outlinedOnly, 1);
+  assert.equal(r.openSurface, 1);
   assert.equal(r.skipped, 0);
-  assert.equal(r.columns.length, 5, "CORE + 3 sheets + Port Heiden's column");
-  assert.deepEqual(r.byClass, { B: 1, C: 0, D: 0, E: 4 });
+  assert.equal(r.columns.length, 6, "CORE + 3 sheets + Port Heiden's column + the surface area");
+  assert.deepEqual(r.byClass, { B: 1, C: 0, D: 0, E: 5 });
   const sheets = r.columns.filter((c) => c.sheet);
   assert.deepEqual(sheets.map((c) => c.sheet), ["700", "1200", "msl"]);
   for (const c of sheets) assert.ok(Math.abs(c.ceilM - c.floorM - SHEET_BAND_M) < 1e-9);
@@ -356,17 +359,19 @@ test("transition areas: one thin band at the floor, no walls, own corner budget;
   assert.equal(col.sheet, undefined);
   assert.ok(Math.abs(col.ceilM - 14500 * FT) < 1e-9);
   assert.equal(r.corners, 4 + 4, "sheet corners never count against the wall budget");
-  assert.equal(r.sheetCorners, 12);
+  assert.equal(r.sheetCorners, 16, "the open areas' own budget: three sheets and the surface area");
   for (const c of r.columns) assert.ok(c.ceilM <= CLASS_AIRSPACE_BAND_CEIL_M);
-  // geometry: a sheet is one quad per edge (4 verts), in its floor kind's colour, between floor and floor + band
-  const g = buildColumnGeometry([sheets[0]]);
-  assert.equal(g.verts.length, 4 * 4 * CLASS_AIRSPACE_STRIDE);
-  assert.equal(g.indices.length, 4 * 6);
-  const zs = new Set<number>();
-  for (let v = 0; v < g.verts.length / CLASS_AIRSPACE_STRIDE; v++) zs.add(Math.round(g.verts[v * CLASS_AIRSPACE_STRIDE + 2] * 10) / 10);
-  assert.deepEqual([...zs].sort((a, b) => a - b), [Math.round(sheets[0].floorM * 10) / 10, Math.round(sheets[0].ceilM * 10) / 10]);
-  const hex = SHEET_COLOR["700"];
-  assert.ok(Math.abs(g.verts[3] - parseInt(hex.slice(1, 3), 16) / 255) < 1e-6);
+  // what is drawn: from the published floor, in its floor kind's colour, with no ceiling, thinning from the floor up
+  const [t700] = gasShelvesOf([sheets[0]]);
+  assert.deepEqual([t700.floorM, t700.ceilM, t700.thinM, t700.faint], [sheets[0].floorM, null, sheets[0].floorM, true]);
+  assert.equal(GAS_KINDS[t700.kind].color, SHEET_COLOR["700"]);
+  const g = gasGeometry([t700]);
+  assert.equal(g.corners[2], Math.fround(sheets[0].floorM));
+  assert.equal(g.corners[3], Math.fround(sheets[0].floorM + OPEN_TOP_M), "it ends where nothing of it is left to see");
+  // a surface area with no ceiling begins to thin at the ground read for the area round it, never at the sea under a mountain airport
+  const high = { ...E_OVL, r: [box(45.1, -113.9, 0.05)] };
+  assert.equal(columnsOf({ rows: [T1200, high] }).columns.find((c) => c.i === 1)!.thinM, 2102.6);
+  assert.equal(columnsOf({ rows: [high] }).columns[0].thinM, 0);
   // a sheet is pickable inside its outline; a smaller shelf inside it wins
   const project = (lon: number, lat: number) => ({ x: (lon + 77) * 1000, y: (40 - lat) * 1000 });
   assert.equal(r.columns[pickColumn(r.columns, project, (-76.17 + 0.1 + 77) * 1000, (40 - 39.46) * 1000)].sheet, "700");
@@ -374,7 +379,7 @@ test("transition areas: one thin band at the floor, no walls, own corner budget;
 
 test("transition areas: over the sheet budget sheets thin, walls do not; the row says so", () => {
   const big: number[][] = [];
-  for (let k = 0; k < 200; k++) { const a = (k / 200) * 2 * Math.PI; big.push([-100 + Math.cos(a), 40 + Math.sin(a)]); }
+  for (let k = 0; k < 5000; k++) { const a = (k / 5000) * 2 * Math.PI; big.push([-100 + Math.cos(a), 40 + Math.sin(a)]); }
   big.push(big[0]);
   const n = Math.ceil(MAX_SHEET_CORNERS / MAX_SHEET_RING_CORNERS) + 20;
   const r = columnsOf({ rows: [CORE, ...Array.from({ length: n }, () => ({ ...T700, r: [big] }))] });
@@ -382,7 +387,7 @@ test("transition areas: over the sheet budget sheets thin, walls do not; the row
   assert.equal(r.thinnedForBudget, false, "the B/C/D walls keep their corners");
   assert.ok(r.sheetCorners <= MAX_SHEET_CORNERS, `${r.sheetCorners} sheet corners`);
   assert.equal(r.corners, 4);
-  assert.match(classAirspaceStatusNote({ rows: [] }, r), /transition-area sheets simplified to stay inside the memory budget/);
+  assert.match(classAirspaceStatusNote({ rows: [] }, r), /Class E areas without a ceiling simplified to stay inside the memory budget/);
 });
 
 test("transition areas: outlined thin on the surface as class T with the floor kind; never on the B/C or D/E layers", () => {
@@ -393,6 +398,8 @@ test("transition areas: outlined thin on the surface as class T with the floor k
   assert.deepEqual(defs.map((d) => d.id), [...CLASS_AIRSPACE_LINE_LAYERS]);
   const t = defs.find((d) => d.id === CLASS_AIRSPACE_LINE_TRANSITION)!;
   assert.deepEqual(t.filter, ["==", ["get", "c"], "T"]);
+  assert.equal((t as { minzoom?: number }).minzoom, CLASS_AIRSPACE_TRANSITION_MINZOOM, "transition outlines start at a regional zoom (e5a)");
+  for (const d of defs.filter((x) => x.id !== CLASS_AIRSPACE_LINE_TRANSITION)) assert.equal((d as { minzoom?: number }).minzoom, undefined, `${d.id} keeps every zoom`);
   assert.equal(t.paint["line-dasharray"], undefined);
   assert.deepEqual(t.paint["line-color"], ["match", ["get", "k"], "1200", SHEET_COLOR["1200"], "msl", SHEET_COLOR.msl, SHEET_COLOR["700"]]);
   // the teardown removes the transition layer too
@@ -407,22 +414,66 @@ test("transition areas: the row counts the sheets; the card says the floor is dr
   const doc: CaDoc = { source_date: "2026-12-23T12:04:33Z", summary: { airports: 1, dropped: { ground_not_read: 2 } }, rows: [CORE, T700, T1200, TMSL, TCOL] };
   const r = columnsOf(doc);
   assert.equal(classAirspaceStatusNote(doc, r),
-    "5 shelves at their FAA limits around 1 airport · 3 transition areas as a sheet at its floor (above the median ground under each) · 1 B · 0 C · 0 D · 4 E · FAA data of 2026-12-23 · 2 transition areas left out: the ground under it could not be read");
+    "5 shelves at their FAA limits around 1 airport · 3 transition areas thinning out above their floor (from the median ground under each; outlines shown from a regional view in, the fill only from close enough for that height to be seen) · 1 B · 0 C · 0 D · 4 E · FAA data of 2026-12-23 · 2 transition areas left out: the ground under it could not be read");
   const c = classAirspaceCard(2, doc, U)!;
   const f = Object.fromEntries(c.facts.map((x) => [x.label, x.value]));
   assert.equal(c.title, "Salmon Class E5");
   assert.equal(f.Class, "Class E · transition area (E5): its floor is above the ground");
   assert.equal(f.Floor, `1200 ft above the ground — drawn at ${Math.round((2102.6 + 1200 * FT) / FT)} ft above sea level: the terrain model's median ground under the area (${Math.round(2102.6 / FT)} ft) + 1200 ft; the ground under it runs from ${Math.round(1249.1 / FT)} ft to ${Math.round(2589.5 / FT)} ft above sea level, so the real floor rises and falls with it`);
   assert.match(f.Ceiling, /^up to the overlying airspace/);
-  assert.match(f["Drawn in 3D"], /^a thin sheet at its floor .* with no walls: the ceiling is the overlying airspace, which the FAA states as no height\. The floor is drawn level, from the median ground under the area$/);
+  assert.match(f["Drawn in 3D"], /^see-through from its floor .* up, thinning out with no top edge: the ceiling is the overlying airspace, which the FAA states as no height\. The floor is drawn level, from the median ground under the area$/);
   assert.deepEqual(c.stats.map((s) => s.value), ["1200 ft above ground", "overlying airspace", "E"]);
   const msl = Object.fromEntries(classAirspaceCard(3, doc, U)!.facts.map((x) => [x.label, x.value]));
   assert.equal(msl.Floor, "13100 ft above sea level");
-  assert.match(msl["Drawn in 3D"], /^a thin sheet at its floor \(13100 ft above sea level\), with no walls: .*no height$/);
+  assert.match(msl["Drawn in 3D"], /^see-through from its floor \(13100 ft above sea level\) up, thinning out with no top edge: .*no height$/);
   const col = Object.fromEntries(classAirspaceCard(4, doc, U)!.facts.map((x) => [x.label, x.value]));
   assert.equal(col.Class, "Class E · transition area (E5): its floor is above the ground", "never 'to the surface' for an E5");
-  assert.match(col["Drawn in 3D"], /^a column from 1200 ft to 14500 ft/);
+  assert.match(col["Drawn in 3D"], /^a see-through volume from 1200 ft to 14500 ft/);
   // an above-ground floor without its ground read opens no card
   assert.equal(classAirspaceCard(0, { rows: [{ ...T700, lo: { ref: "AGL", ft: 700 } }] }, U), null);
   assert.doesNotMatch(JSON.stringify(c), /NaN|undefined|null/);
+});
+
+// ── the sheets' own camera-height envelope (open_questions e5a, 2026-12-29) ──
+test("sheet envelope: sheets fade out far up and back in close; B/C/D walls never do", () => {
+  let altM = 270_000; // the harness's NYC regional view, about 270 km up
+  const fm = fakeMap();
+  (fm.map as unknown as { transform: { getCameraAltitude: () => number } }).transform = { getCameraAltitude: () => altM };
+  const { loop, step } = manualLoop();
+  const layer = new ClassAirspaceLayer({ map: fm.map, loop });
+  layer.setDoc({ ...DOC, rows: [CORE, RING, DEE, T700, T1200] });
+  step(16, 80);
+  assert.deepEqual(gasShelvesOf(layer.getColumns()).map((x) => x.faint), [false, false, false, true, true], "only the two transition areas fade with the envelope");
+  assert.ok(layer.getSheetAlpha() > 0.95, "close in, every sheet shows");
+  assert.ok(layer.getAlpha() > 0.95);
+  altM = 7_200_000; // a whole-CONUS view
+  step(16, 120);
+  assert.equal(layer.getSheetAlpha(), 0, "far up, the sheets are not drawn at all");
+  assert.ok(layer.getAlpha() > 0.95, "the walls keep the layer's opacity");
+  assert.equal(layer.getColumns().length, 5, "nothing is dropped from the data: a render choice only");
+  altM = (CLASS_AIRSPACE_SHEET_LOD.camMaxKm - CLASS_AIRSPACE_SHEET_LOD.fadeBandKm / 2) * 1000;
+  step(16, 80);
+  assert.ok(Math.abs(layer.getSheetAlpha() - 0.5) < 0.02, `inside the fade band the sheets are half drawn (${layer.getSheetAlpha()})`);
+  altM = 100_000;
+  step(16, 2);
+  const mid = layer.getSheetAlpha();
+  assert.ok(mid > 0.5 && mid < 0.99, "back in, the sheets come back by a lerp, not a pop");
+  step(16, 80);
+  assert.ok(layer.getSheetAlpha() > 0.95);
+  layer.dispose();
+  assert.equal(layer.getSheetAlpha(), 0);
+});
+
+test("sheet envelope: the bounds follow from a 700 ft (213 m) height under a pixel, and the NYC view keeps the sheets", () => {
+  const { camMaxKm, fadeBandKm } = CLASS_AIRSPACE_SHEET_LOD;
+  // top-down metres per pixel at a camera height H in a 900 px tall window: H / (0.5 x 900 / tan(fov / 2))
+  const mPerPx = (km: number) => (km * 1000) / (0.5 * 900 / Math.tan((36.87 / 2) * Math.PI / 180));
+  assert.ok(213 / mPerPx(camMaxKm - fadeBandKm) < 0.75, "the fade starts where 213 m is under 0.75 px");
+  assert.ok(213 / mPerPx(camMaxKm) < 0.5, "fully hidden only where 213 m is under 0.5 px");
+  assert.ok(camMaxKm - fadeBandKm > 300, "the NYC regional view (about 270 km up) keeps every sheet at full strength");
+  // the outlines start at zoom 6, below the NYC view's 7.2 and above a whole-CONUS 3.3, and before the sheets do:
+  // at zoom 6 and 40 deg N the camera is about 1,300 km up, over the sheets' 600 km bound
+  assert.ok(CLASS_AIRSPACE_TRANSITION_MINZOOM > 3.3 && CLASS_AIRSPACE_TRANSITION_MINZOOM < 7.2);
+  const camKmAtZoom = (z: number) => (78271.51696 * Math.cos(40 * Math.PI / 180) / 2 ** z) * (0.5 * 900 / Math.tan((36.87 / 2) * Math.PI / 180)) / 1000;
+  assert.ok(camKmAtZoom(CLASS_AIRSPACE_TRANSITION_MINZOOM) > camMaxKm, "an outline is never hidden where its sheet shows");
 });

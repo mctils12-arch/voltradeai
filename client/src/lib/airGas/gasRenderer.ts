@@ -1,7 +1,7 @@
 // The airspace gas on the graphics chip.
 //
 //  prerender: every shelf's sides are added up into a small picture of "km
-//             looked through", one channel a kind. Skipped while the camera and
+//             looked through" and what colour that is. Skipped while the camera and
 //             the ground stand still, so a resting map redrawn for a moving
 //             plane costs one plain picture.
 //  render:    that picture tints the map, then the shelves' edges are drawn at
@@ -15,19 +15,18 @@ import { craftShaderKind } from "../models/programCache.ts";
 import { FrameProjection, customLayerTransition, inDoubles, projectFrameToScreen } from "../glElev.ts";
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
 import { EDGE_FRAG, EDGE_VERT, LAY_FRAG, LAY_VERT, THROUGH_FRAG, TINT_FRAG, TOP_VERT, WALL_VERT } from "./gasShader.ts";
-import { GAS_STRIDE, NOISE_N, flatRays, gasBoxes, gasGeometry, gasNoise, gasOrder, globeRays, insideOf, runShows, standOf, type GasBoxes, type GasGeometry, type GasRays, type GasRun, type GasShelf } from "./gasModel.ts";
+import { GAS_STRIDE, MARK_FAINT, MARK_KIND, MARK_OPEN, MAX_KINDS, NOISE_N, OPEN_TOP_M, flatRays, gasBoxes, gasGeometry, gasNoise, gasOrder, globeRays, insideOf, openAbove, runAwayKm, runShows, standOf, type GasBoxes, type GasGeometry, type GasKind, type GasRays, type GasRun, type GasShelf } from "./gasModel.ts";
 
 type Gl = WebGL2RenderingContext;
 interface Pass { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }
 
 /** the most pixels the see-through picture has: a phone's window whole, a computer's at about half */
 export const GAS_PIXELS = 420_000;
-/** MB on the chip: 20 bytes a corner, 4 an index, 8 a pixel of each of the two pictures, the noise */
-export const gasMegabytes = (corners: number, indices: number): number => (corners * GAS_STRIDE * 4 + indices * 4 + GAS_PIXELS * 16 + NOISE_N ** 3 * 1.15) / 2 ** 20;
+/** MB on the chip: 20 bytes a corner, 4 an index, 8 and 4 a pixel of the two pictures, the noise */
+export const gasMegabytes = (corners: number, indices: number): number => (corners * GAS_STRIDE * 4 + indices * 4 + GAS_PIXELS * 12 + NOISE_N ** 3 * 1.15) / 2 ** 20;
 /** after this many failed frames it stops trying; the map goes on */
 const MAX_ERRORS = 5;
 
-export interface GasLook { colors: readonly [string, string, string, string]; /** how thick each kind's gas is */ dense: readonly [number, number, number, number] }
 
 const rgb = (h: string): [number, number, number] => { const n = parseInt(h.slice(1), 16); return [((n >> 16) & 255) / 255, ((n >> 8) & 255) / 255, (n & 255) / 255]; };
 
@@ -50,25 +49,32 @@ export class GasMesh {
   /** km looked through, and the gas as it is laid down */
   private pics: { tex: WebGLTexture; fbo: WebGLFramebuffer }[] = [];
   private noise: WebGLTexture | null = null;
-  private seen: GasRun[] = [];
+  /** the runs in view; those whose heights are big enough to see get walls, and bigger, lines */
+  private seen: GasRun[] = []; private walled: GasRun[] = []; private lined: GasRun[] = [];
   /** km up; a transition area's fade */
   private upKm = 0; private faint = 1;
   private pw = 0; private ph = 0;
   private dirty = true; private key = ""; private disposed = false;
-  private readonly inside = new Float32Array(5);
+  /** the shelves the camera is in: how many and their colours, then the open ones' gas above it and its */
+  private readonly inside = new Float32Array(8);
+  /** 0 outside, 1 well inside one: from in there it must stay easy to look out */
+  private deep = 0;
   private g: GasRays | null = null; private f: GasRays | null = null; private t = 0; private farKm = 1000;
   private readonly colors: Float32Array;
 
-  private readonly label: string; private readonly map: MapLibreMap; private readonly look: GasLook;
-  constructor(label: string, map: MapLibreMap, look: GasLook) {
-    this.label = label; this.map = map; this.look = look;
-    this.colors = Float32Array.from(look.colors.flatMap(rgb));
+  private readonly label: string; private readonly map: MapLibreMap;
+  private readonly dense = new Float32Array(MAX_KINDS); private readonly line = new Float32Array(MAX_KINDS);
+  constructor(label: string, map: MapLibreMap, kinds: readonly GasKind[]) {
+    this.label = label; this.map = map; this.colors = new Float32Array(MAX_KINDS * 3);
+    kinds.slice(0, MAX_KINDS).forEach((k, i) => { this.colors.set(rgb(k.color), i * 3); this.dense[i] = k.dense; this.line[i] = k.line; });
   }
 
   setShelves(shelves: readonly GasShelf[]): void {
     if (this.disposed) return;
-    const kept = gasOrder(shelves);
-    this.geo = gasGeometry(kept); this.boxes = gasBoxes(kept);
+    const kept = gasOrder(shelves), geo = gasGeometry(kept), old = this.geo;
+    // the same shelves read again (a list that is asked for every minute): nothing to do
+    if (old && old.corners.length === geo.corners.length && old.tops.length === geo.tops.length && old.corners.every((v, i) => v === geo.corners[i])) return;
+    this.geo = geo; this.boxes = gasBoxes(kept);
     this.dirty = true; this.key = "";
   }
   cornerCount(): number { return this.geo?.count ?? 0; }
@@ -103,7 +109,13 @@ export class GasMesh {
       const at = standOf(one, !!this.g), R = 6371, up = Math.max(0, at.altM / 1000);
       // the horizon, and as far past it as something 6 km up can still show
       this.upKm = up; this.farKm = Math.sqrt(up * (2 * R + up)) + 280; this.faint = faint;
-      insideOf(geo, this.boxes!, at, this.inside, faint);
+      this.inside.fill(0); this.deep = 0;
+      insideOf(geo, this.boxes!, at, (marks, ceilM, deepM) => {
+        const open = marks & MARK_OPEN, v = (open ? openAbove(at.altM, ceilM - OPEN_TOP_M) : 1) * this.dense[marks & MARK_KIND] * (marks & MARK_FAINT ? faint : 1), o = open ? 4 : 0, c = (marks & MARK_KIND) * 3;
+        for (let i = 0; i < 3; i++) this.inside[o + i] += this.colors[c + i] * v;
+        this.inside[o + 3] += v;
+        if (!open) this.deep = Math.max(this.deep, Math.min(1, deepM / 900));
+      });
       const W = gl.drawingBufferWidth, H = gl.drawingBufferHeight, el = this.map.getContainer();
       const k = Math.min(1, (el.clientWidth || W) / W, Math.sqrt(GAS_PIXELS / (W * H))), w = Math.max(8, Math.round(W * k)), h = Math.max(8, Math.round(H * k));
       const m = this.map as unknown as MapInside;
@@ -112,6 +124,9 @@ export class GasMesh {
       if (key === this.key) return;
       this.key = key; this.made++;
       this.seen = geo.runs.filter((r) => (!r.faint || faint > 0.004) && runShows(r, one, !!this.g));
+      // pixels a run's tallest shelf can be: at the run's nearest, seen straight from the side
+      const px = H / 2 / Math.hypot(...(one.up as [number, number, number])) * Math.hypot(...(one.fwd as [number, number, number])), tallPx = (r: GasRun): number => (px * r.tallKm) / Math.max(0.01, runAwayKm(r, at) - r.km) ;
+      this.walled = this.seen.filter((r) => tallPx(r) > 0.35 * (W / (el.clientWidth || W))); this.lined = this.walled.filter((r) => tallPx(r) > 2);
       this.size(gl, w, h);
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.pics[0].fbo);
       gl.viewport(0, 0, w, h);
@@ -124,7 +139,7 @@ export class GasMesh {
       for (const side of [1, 0]) { gl.uniform1f(top.u("u_side"), side); gl.uniform1f(top.u("u_turn"), side ? 1 : -1); for (const [a, b] of spans(this.seen, "i0", "i1")) gl.drawElements(gl.TRIANGLES, b - a, gl.UNSIGNED_INT, a * 4); }
       gl.useProgram(wall.p); this.camera(gl, wall, args, w, h);
       gl.uniform1f(wall.u("u_turn"), 1);
-      this.edges(gl);
+      this.edges(gl, this.walled);
       // and what that looks like
       gl.bindFramebuffer(gl.FRAMEBUFFER, this.pics[1].fbo);
       gl.disable(gl.BLEND);
@@ -132,8 +147,10 @@ export class GasMesh {
       gl.bindVertexArray(this.vaoNone);
       gl.activeTexture(gl.TEXTURE2); gl.bindTexture(gl.TEXTURE_3D, this.noise); gl.uniform1i(tint.u("u_noise"), 2);
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.pics[0].tex); gl.uniform1i(tint.u("u_through"), 0);
-      gl.uniform4f(tint.u("u_inside"), this.inside[0], this.inside[1], this.inside[2], this.inside[3]); gl.uniform1f(tint.u("u_insideOpen"), this.inside[4]);
-      gl.uniform3fv(tint.u("u_color"), this.colors); gl.uniform4f(tint.u("u_dense"), ...this.look.dense);
+      gl.uniform4fv(tint.u("u_inside"), this.inside.subarray(0, 4)); gl.uniform4fv(tint.u("u_insideOpen"), this.inside.subarray(4, 8));
+      // low down one shelf can fill the window, and what one came to see lies under it
+      const low = Math.min(1, Math.max(0, (60 - up) / 48)), ease = (v: number): number => v * v * (3 - 2 * v);
+      gl.uniform1f(tint.u("u_most"), 0.66 - Math.max(0.24 * ease(low), 0.28 * ease(this.deep)));
       // the grain keeps about the same size on the screen: two sizes of it, one fading into the other as one goes down
       const size = Math.log2(Math.min(4096, Math.max(6, this.viewKm(one, w, h) * 0.75))), lo = Math.floor(size);
       gl.uniform3f(tint.u("u_grain"), 2 ** lo, 2 ** (lo + 1), size - lo);
@@ -147,14 +164,14 @@ export class GasMesh {
     const l = (v: readonly number[]): number => Math.hypot(v[0], v[1], v[2]), down = Math.max(0.12, -(this.g ? (r.fwd[0] * r.eye[0] + r.fwd[1] * r.eye[1] + r.fwd[2] * r.eye[2]) / (l(r.fwd) * l(r.eye)) : r.fwd[2] / l(r.fwd)));
     return (2 * l(w > h ? r.right : r.up) / l(r.fwd)) * (Math.max(1, this.upKm) / down);
   }
-  private edges(gl: Gl): void {
+  private edges(gl: Gl, runs: readonly GasRun[]): void {
     // from a corner to the next: the run's first corner is where the buffer starts
-    for (const [a, b] of spans(this.seen, "v0", "v1")) {
+    for (const [a, b] of spans(runs, "v0", "v1")) {
       if (b - a < 2) continue;
       gl.bindVertexArray(this.vaoEdge); gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
       const B = GAS_STRIDE * 4, o = a * B;
       gl.vertexAttribPointer(0, 2, gl.FLOAT, false, B, o); gl.vertexAttribPointer(1, 3, gl.FLOAT, false, B, o + 8); gl.vertexAttribPointer(2, 2, gl.FLOAT, false, B, o + B);
-      gl.drawArraysInstanced(gl.TRIANGLES, 0, 6, b - a - 1);
+      gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, b - a - 1);
     }
   }
 
@@ -170,15 +187,15 @@ export class GasMesh {
       gl.activeTexture(gl.TEXTURE0); gl.bindTexture(gl.TEXTURE_2D, this.pics[1].tex); gl.uniform1i(lay.u("u_gas"), 0);
       gl.uniform1f(lay.u("u_alpha"), alpha);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (this.lined.length) {
       gl.useProgram(edge.p); this.camera(gl, edge, args, W, H);
       const one = (this.g ?? this.f)!, len = (v: readonly number[]): number => Math.hypot(v[0], v[1], v[2]);
       const css = W / (this.map.getContainer().clientWidth || W);
       gl.uniform1f(edge.u("u_pxKm"), H / 2 / (len(one.up) * one.km) / css);
-      gl.uniform3fv(edge.u("u_color"), this.colors);
-      gl.uniform1f(edge.u("u_faint"), this.faint);
       for (const [line, wide, strong, glow] of [[1, 1.1, 0.45, 0], [2, 1.0, 0.4, 0], [0, 1.4, 0.85, 7]] as const) {
         gl.uniform1i(edge.u("u_line"), line); gl.uniform1f(edge.u("u_wide"), wide * css); gl.uniform1f(edge.u("u_strong"), strong * alpha); gl.uniform1f(edge.u("u_glow"), glow * css);
-        this.edges(gl);
+        this.edges(gl, this.lined);
+      }
       }
       this.end(gl);
       this.laid++;
@@ -210,7 +227,7 @@ export class GasMesh {
     if (g) gl.uniform1f(p.u("u_gC"), g.eye[0] ** 2 + g.eye[1] ** 2 + g.eye[2] ** 2 - 1);
     v3("u_fFwd", f?.fwd); v3("u_fRight", f?.right); v3("u_fUp", f?.up);
     if (f) { gl.uniform1f(p.u("u_fZ"), f.eye[2]); gl.uniform2f(p.u("u_fEye"), f.eye[0], f.eye[1]); }
-    gl.uniform1f(p.u("u_faint"), this.faint);
+    gl.uniform1f(p.u("u_faint"), this.faint); gl.uniform3fv(p.u("u_color"), this.colors); gl.uniform1fv(p.u("u_dense"), this.dense); gl.uniform1fv(p.u("u_kindLine"), this.line);
     gl.uniform2f(p.u("u_km"), g?.km ?? 1, f?.km ?? 1);
     const one = (g ?? f)!;
     gl.uniform2f(p.u("u_z"), one.z0, one.z1);
@@ -273,9 +290,9 @@ export class GasMesh {
     if (this.pics.length && this.pw === w && this.ph === h) return;
     this.pw = w; this.ph = h;
     if (!this.pics.length) this.pics = [0, 1].map(() => ({ tex: gl.createTexture()!, fbo: gl.createFramebuffer()! }));
-    for (const { tex, fbo } of this.pics) {
+    for (const [i, { tex, fbo }] of this.pics.entries()) {
       gl.bindTexture(gl.TEXTURE_2D, tex);
-      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null);
+      if (i === 0) gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA16F, w, h, 0, gl.RGBA, gl.HALF_FLOAT, null); else gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, w, h, 0, gl.RGBA, gl.UNSIGNED_BYTE, null);
       for (const [k, v] of [[gl.TEXTURE_MIN_FILTER, gl.LINEAR], [gl.TEXTURE_MAG_FILTER, gl.LINEAR], [gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE], [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE]]) gl.texParameteri(gl.TEXTURE_2D, k, v);
       gl.bindFramebuffer(gl.FRAMEBUFFER, fbo); gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, tex, 0);
       if (gl.checkFramebufferStatus(gl.FRAMEBUFFER) !== gl.FRAMEBUFFER_COMPLETE && !gl.isContextLost()) throw new Error(`${this.label}: the see-through picture can't be drawn into`);

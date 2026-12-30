@@ -5,11 +5,11 @@ import { FrameLoop, type FrameHost } from "../../render/frameCore.ts";
 import { liveLayers, verifyLayerContract, fitsBudget } from "../../render/layerContract.ts";
 import * as layerModule from "./tfrColumnLayer.ts";
 import { TfrColumnLayer, GROUND_CHECK_MS, GROUND_WAIT_MS } from "./tfrColumnLayer.ts";
-import { VOLUME_STRIDE } from "../volume/volumeRenderer.ts";
+import { GAS_STRIDE, MAX_KINDS, gasGeometry } from "../airGas/gasModel.ts";
 import { parseFlightRestrictions, RESTRICTION_KIND_COLOR, type FlightRestriction } from "../air/flightRestrictions.ts";
 import {
-  areaCentre, buildColumnGeometry, columnFact, columnsOf, TFR_GROUND_SOURCE, columnStatusNote, limitHeight, pickColumn, rimHeightM, thinRing, worstCaseBytes,
-  MAX_WALL_CORNERS, TFR_BAND_CEIL_M, TFR_BAND_FLOOR_M, TFR_COLUMN_LAYER_ID, TFR_COLUMN_STRIDE, TFR_HEIGHT_NOTE, TFR_REGISTRY_ID,
+  areaCentre, gasShelvesOf, TFR_GAS_KINDS, columnFact, columnsOf, TFR_GROUND_SOURCE, columnStatusNote, limitHeight, pickColumn, thinRing, worstCaseBytes,
+  MAX_WALL_CORNERS, TFR_BAND_CEIL_M, TFR_BAND_FLOOR_M, TFR_COLUMN_LAYER_ID, TFR_HEIGHT_NOTE, TFR_REGISTRY_ID,
   maxFeatures, vramBudget,
 } from "./tfrColumnModel.ts";
 import type { Map as MapLibreMap } from "maplibre-gl";
@@ -51,7 +51,7 @@ const U = { meters: (m: number) => `${Math.round(m)} m`, km: (km: number) => `${
 test("contract: Law IV caps and teardown declared; the worst case fits the budget", () => {
   assert.deepEqual(verifyLayerContract("tfrColumns", { maxFeatures: layerModule.maxFeatures, vramBudget: layerModule.vramBudget, dispose: () => {} }), []);
   assert.ok(fitsBudget(worstCaseBytes(), vramBudget), `worst case ${worstCaseBytes()} B must fit ${vramBudget} MB`);
-  assert.equal(TFR_COLUMN_STRIDE, VOLUME_STRIDE, "the shared volume renderer's vertex layout");
+  assert.ok(TFR_GAS_KINDS.length <= MAX_KINDS, "every kind has its own colour on the chip");
 });
 
 test("limits: each FAA reference becomes a height one way only; feet with no reference is not a height", () => {
@@ -107,7 +107,7 @@ test("columns: above the cap the restrictions in force are kept first and the cu
 
 test("thinning: a long outline keeps at most MAX_WALL_CORNERS corners and stays closed", () => {
   const long: Array<[number, number]> = [];
-  for (let i = 0; i < 300; i++) long.push([Math.cos(i / 300 * 2 * Math.PI), Math.sin(i / 300 * 2 * Math.PI)]);
+  for (let i = 0; i < 900; i++) long.push([Math.cos(i / 900 * 2 * Math.PI), Math.sin(i / 900 * 2 * Math.PI)]);
   long.push(long[0]);
   const t = thinRing(long);
   assert.equal(t.length, MAX_WALL_CORNERS + 1);
@@ -116,36 +116,21 @@ test("thinning: a long outline keeps at most MAX_WALL_CORNERS corners and stays 
   assert.equal(short.length, 4);
 });
 
-test("geometry: walls from floor to ceiling, a rim at the ceiling, a floor rim only when the floor is raised", () => {
-  const r = columnsOf(rowsOf([MAYPORT]));
-  const g = buildColumnGeometry(r.columns);
-  assert.equal(g.verts.length % TFR_COLUMN_STRIDE, 0);
-  const nv = g.verts.length / TFR_COLUMN_STRIDE;
-  for (const i of g.indices) assert.ok(i < nv, "no index past the vertices");
-  // area A (surface floor): 4 edges x (wall + ceiling rim) x 4 verts; B and C (raised): 4 edges x 3 quads x 4
-  assert.equal(nv, 4 * 2 * 4 + 2 * 4 * 3 * 4);
+test("gas: every area keeps its corners, its published floor and ceiling and its kind's colour", () => {
+  const r = columnsOf(rowsOf([MAYPORT])), shelves = gasShelvesOf(r.columns), g = gasGeometry(shelves);
+  assert.equal(g.count, 3 * 5, "one vertex a corner, each outline's first kept twice");
   const heights = new Set<number>();
-  for (let i = 0; i < g.verts.length; i += TFR_COLUMN_STRIDE) {
-    heights.add(g.verts[i + 2]);
-    assert.ok(g.verts[i] >= 0 && g.verts[i] <= 1 && g.verts[i + 1] >= 0 && g.verts[i + 1] <= 1, "mercator 0..1");
-  }
-  const A = r.columns[0];
-  assert.ok(heights.has(Math.fround(A.floorM)) && heights.has(Math.fround(A.ceilM)) && heights.has(Math.fround(A.ceilM - rimHeightM(A))));
-  const maxH = Math.max(...heights), minH = Math.min(...heights);
-  assert.equal(minH, 0);
-  assert.equal(maxH, Math.fround(180 * 30.48), "nothing drawn above the highest published limit");
-  // colour = the kind's legend colour; the wall is fainter at the floor than at the ceiling
-  const n = parseInt(RESTRICTION_KIND_COLOR.security.slice(1), 16);
-  assert.ok(Math.abs(g.verts[3] - ((n >> 16) & 255) / 255) < 1e-6);
-  assert.ok(g.verts[6] < g.verts[2 * TFR_COLUMN_STRIDE + 6], "floor corner fainter than ceiling corner");
+  for (let v = 0; v < g.count; v++) { heights.add(g.corners[v * GAS_STRIDE + 2]); heights.add(g.corners[v * GAS_STRIDE + 3]); }
+  assert.deepEqual([...heights].sort((a, b) => a - b), [...new Set(r.columns.flatMap((c) => [Math.fround(c.floorM), Math.fround(c.ceilM)]))].sort((a, b) => a - b), "no height but the published ones");
+  assert.equal(Math.max(...heights), Math.fround(180 * 30.48), "nothing drawn above the highest published limit");
+  for (const x of shelves) assert.equal(TFR_GAS_KINDS[x.kind].color, RESTRICTION_KIND_COLOR.security);
 });
 
-test("geometry: a restriction not yet in force is drawn at half strength", () => {
-  const now = columnsOf(rowsOf([DISNEY])).columns;
-  const later = columnsOf(rowsOf([LATER])).columns;
-  assert.equal(later[0].inForce, false);
-  const a = buildColumnGeometry(now).verts, b = buildColumnGeometry(later).verts;
-  assert.ok(Math.abs(b[2 * TFR_COLUMN_STRIDE + 6] * 2 - a[2 * TFR_COLUMN_STRIDE + 6]) < 1e-6);
+test("gas: a restriction not yet in force is drawn at half strength, in the same colour", () => {
+  const [now] = gasShelvesOf(columnsOf(rowsOf([DISNEY])).columns), [later] = gasShelvesOf(columnsOf(rowsOf([LATER])).columns);
+  const kinds = [now, later].map((x) => TFR_GAS_KINDS[x.kind]);
+  assert.equal(kinds[1].dense * 2, kinds[0].dense); assert.equal(kinds[1].line * 2, kinds[0].line);
+  assert.equal(kinds[1].color, RESTRICTION_KIND_COLOR.hazard);
 });
 
 test("pick: a tap inside a projected ceiling picks it; nested -> the smaller; behind the camera -> none", () => {
@@ -167,9 +152,9 @@ test("words: the row counts what stands and what stays flat; the card says how e
   assert.equal(columnStatusNote(columnsOf([])), "0 areas at their FAA limits");
   const disney = columnFact(rows.find((x) => x.id === "FAA:6/6924")!, r.columns, U);
   assert.equal(disney.label, "Drawn in 3D");
-  assert.match(disney.value, /^a column from the surface to 914 m \(above the ground, drawn above sea level\)\. A limit above the ground is drawn above sea level/);
+  assert.match(disney.value, /^a see-through volume from the surface to 914 m \(above the ground, drawn above sea level\)\. A limit above the ground is drawn above sea level/);
   const may = columnFact(rows.find((x) => x.id === "FAA:6/4823")!, r.columns, U);
-  assert.match(may.value, /^3 columns: Area A the surface to 762 m; Area B 518 m to 4267 m; Area C 762 m to 5486 m \(flight level, at standard pressure\)$/);
+  assert.match(may.value, /^3 see-through volumes: Area A the surface to 762 m; Area B 518 m to 4267 m; Area C 762 m to 5486 m \(flight level, at standard pressure\)$/);
   assert.match(columnFact(rows.find((x) => x.id === "FAA:6/2481")!, r.columns, U).value, /^flat on the surface/);
   assert.match(columnFact(rows.find((x) => x.id === "LDZL:A4134/2026")!, r.columns, U).value, /index levels/);
   for (const s of [disney.value, may.value]) assert.doesNotMatch(s, /NaN|undefined|null/);
@@ -299,7 +284,7 @@ test("ground words: the row and the card say which limits stand on the measured 
     "2 areas at their FAA limits · 1 with an above-ground limit on the measured ground · 1 with an above-ground limit drawn from sea level (ground not read yet)");
   const bel = columnFact(rows.find((x) => x.id === "FAA:6/4981")!, r.columns, U);
   assert.equal(bel.value,
-    `a column from the surface to 2874 m (1524 m above a measured ground of 1350 m). A limit above the ground stands on the ground measured by ${TFR_GROUND_SOURCE}; across a large area the real ground varies`);
+    `a see-through volume from the surface to 2874 m (1524 m above a measured ground of 1350 m). A limit above the ground stands on the ground measured by ${TFR_GROUND_SOURCE}; across a large area the real ground varies`);
   const dis = columnFact(rows.find((x) => x.id === "FAA:6/6924")!, r.columns, U);
   assert.match(dis.value, /drawn above sea level\)\. A limit above the ground is drawn above sea level/, "the unread one keeps its caveat");
   assert.doesNotMatch(dis.value, /measured ground/);
