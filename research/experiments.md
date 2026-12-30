@@ -3,6 +3,14 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner on a call: "Can we make the dot, the icon, the toggle attribution ... even smaller?") [PRODUCT] — THE MAP'S CREDITS BUTTON IS A SMALL FAINT DOT, AND ONE TAP OPENS IT (client/src/index.css, lib/credits.ts, pages/datamap.tsx) (v1.0.2028)
+TERRITORY: T-CLIENT. Page only, no restart.
+BEFORE: MapLibre's own round "i", 24 px on a light disc. And its first tap did nothing: the page shut the credits at load by taking away [open] but not MapLibre's own class, so the first tap opened and shut them at once.
+NOW: an 8 px dot, half see-through, in the corner; brighter under the mouse or by keyboard. What takes the tap is unseen: 28 px with a mouse, 44 px under a finger, below the round 2D/3D button. One tap opens every credit the licenses ask for (Esri, Maxar, Mapterhorn, OpenStreetMap and the rest); a tap or a drag of the map shuts them. Open, the text is lighter, a long list scrolls in its box, and on a phone it takes the bottom edge while the scale line and the closed Legend step aside.
+TESTED: credits.test.ts plays MapLibre's own button, as installed, tap by tap (fails without the fix). Drawn at computer and phone width on dark sea and light sand, shut and open.
+NOT CHECKED YET: a real screen and phone. No cost per frame: styles only.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.1997)
 - A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
 - New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.

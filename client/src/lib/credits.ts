@@ -105,3 +105,11 @@ export function tripwireItems(): Array<{ id: string; name: string; license: stri
     .filter((s) => s.commercial_ok !== true)
     .map((s) => ({ id: s.id, name: s.name, license: s.license, commercial_ok: s.commercial_ok }));
 }
+
+/** Shut the map's credits when it opens. MapLibre's own button keeps a class beside the browser's [open]; with only
+ *  [open] taken away the first tap opened and shut the credits at once, and it took a second tap to read them. */
+export function shutCredits(root: { querySelector(s: string): { removeAttribute(n: string): void; classList: { remove(c: string): void } } | null } | null | undefined): void {
+  const el = root?.querySelector(".maplibregl-ctrl-attrib");
+  el?.removeAttribute("open");
+  el?.classList.remove("maplibregl-compact-show");
+}
