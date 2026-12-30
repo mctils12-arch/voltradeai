@@ -217,6 +217,15 @@ test("a subsidiary's own smaller report is never picked for the parent, even in 
   }
 });
 
+test("one number can hold the subsidiary's own annual report beside a joint quarterly one, even under one name", async () => {
+  // Jersey Central Power & Light's number on 2026-12-29: FirstEnergy's Q2 2026 (58.2) with FirstEnergy's own comparative (54.2),
+  // and its own Q1 2026 (11.4, where FirstEnergy has 56.9). A comparative may be restated by a rounding.
+  const FE = 1031296, JCPL = 53456, N = "FIRSTENERGY CORP.";
+  const { read } = await twoNights([[FE, "CY2026Q1", 56.917, N], [FE, "CY2025Q3", 55.884, N], [FE, "CY2025Q2", 54.23, N], [JCPL, "CY2026Q2", 58.221, N, FE], [JCPL, "CY2025Q2", 54.225, N, FE], [JCPL, "CY2026Q1", 11.444, N]]);
+  assert.deepEqual((await read(FE)).assets, { "2026Q2": [58.221, JCPL], "2026Q1": [56.917, null], "2025Q3": [55.884, null], "2025Q2": [54.23, null] });
+  assert.deepEqual((await read(JCPL)).assets, { "2026Q1": [11.444, null] });
+});
+
 test("two companies that only share a name are left as SEC lists them", async () => {
   const other = 555, base: Report[] = [[DUKE, "CY2026Q1", 198, NAME], [DUKE, "CY2025Q3", 190, NAME], [DUKE, "CY2025Q2", 189, NAME]];
   for (const l of [[...base, [other, "CY2026Q3", 0.2, NAME]], [...base, [other, "CY2026Q3", 210, NAME], [other, "CY2026Q1", 205, NAME]]] as Report[][]) {
