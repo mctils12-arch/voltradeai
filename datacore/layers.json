@@ -4334,14 +4334,37 @@
   },
   {
    "id": "tank_fill",
-   "name": "Tank-fill % (Sentinel-2)",
-   "kind": "signal",
-   "status": "planned",
-   "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured"},
-   "group": "signals",
+   "name": "Oil tank levels (Cushing)",
+   "kind": "raw",
+   "status": "live",
+   "band": {
+    "id": "surface",
+    "floorM": 0,
+    "ceilM": 0,
+    "basis": "measured"
+   },
+   "group": "facilities",
    "costTier": "light",
-   "source": "Copernicus Sentinel-2 shadow analysis",
-   "description": "GATED: may not surface before ladder gate 2 (statistical validation vs EIA ground truth)."
+   "source": "Copernicus Sentinel-2 (levels read by cushing_tanks.py), USGS 3DEP laser survey of December 31, 2022 (tank sizes), US EIA weekly Cushing crude stocks (government count), OpenStreetMap (tank outlines).",
+   "description": "How full each open-roof oil tank at Cushing, Oklahoma is, estimated from the shadow inside it in the newest clear satellite picture. The roof floats on the oil, so the lower the oil, the longer the shadow. Every level carries the picture's date. Closed roofs hide their level and small tanks can't be read well: those are grey, with no number. The card shows how far off such readings were when checked, each tank's past year, and the hub's total beside the government's weekly count. A clear picture comes about once a week. Not a trading signal.",
+   "field": false,
+   "altitudeRef": "surface",
+   "time": {
+    "mode": "live",
+    "historyStart": "2017-01"
+   },
+   "renderKind": "vector",
+   "lod": {
+    "camMaxKm": 40000
+   },
+   "provenance": {
+    "license": "Copernicus Sentinel data terms (free, any use, with notice); USGS and EIA public domain; OpenStreetMap ODbL 1.0",
+    "commercialOk": true,
+    "updateFreq": "each clear satellite picture, about weekly; looked for daily",
+    "resolution": "10 m pictures; tank sizes from the laser survey",
+    "coverage": "Cushing, Oklahoma",
+    "confidence": "estimated"
+   }
   }
  ]
 }

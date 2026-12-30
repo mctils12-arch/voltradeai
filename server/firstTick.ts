@@ -44,6 +44,7 @@ export const FIRST_TICK_S = {
   earnings_qoq_weekly: 210,
   github_gate2_weekly: 220,
   gtrends_archive_nightly: 230,
+  cushing_tanks_daily: 235,
   filings13f_clusters_nightly: 240,
   filings13f_completeness_nightly: 250,
   dtcc_trs_gate2_weekly: 260,

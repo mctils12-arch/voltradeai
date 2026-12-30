@@ -1,0 +1,25 @@
+/* Chart in the oil tank card (CushingTanksPanel.tsx). */
+.vt-tanks { padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); color: var(--text-secondary); font-size: 13px; --sat: #d97706; --eia: #3b82f6; }
+.vt-tanks-chart { margin: 0; max-width: 460px; }
+.vt-tanks-chart figcaption { color: var(--text-primary); font-weight: 600; }
+.vt-tanks-read { display: flex; flex-wrap: wrap; gap: 2px 14px; margin: 5px 0 2px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.vt-tanks-read span { display: inline-flex; align-items: center; gap: 5px; white-space: nowrap; }
+.vt-tanks-read b { color: var(--text-primary); font-weight: 600; }
+.vt-tanks-read i { width: 12px; height: 3px; border-radius: 2px; }
+.vt-tanks-read i.sat { background: var(--sat); } .vt-tanks-read i.eia { background: var(--eia); }
+.vt-tanks-chart svg { display: block; width: 100%; height: auto; touch-action: pan-y; cursor: crosshair; }
+.vt-tanks-chart path { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; }
+.vt-tanks-chart path.sat { stroke: var(--sat); } .vt-tanks-chart path.eia { stroke: var(--eia); }
+.vt-tanks-chart circle.sat { fill: var(--sat); } .vt-tanks-chart circle.eia { fill: var(--eia); }
+.vt-tanks-chart circle.now { stroke: var(--bg-secondary); stroke-width: 2; }
+.vt-tanks-chart .grid { stroke: var(--border-subtle); stroke-width: 1; }
+.vt-tanks-chart .cross { stroke: var(--text-tertiary); stroke-width: 1; }
+.vt-tanks-chart text { fill: var(--text-tertiary); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.vt-tanks summary { min-height: 44px; display: flex; align-items: center; color: var(--accent-bright); cursor: pointer; }
+.vt-tanks-tables { display: flex; gap: 18px; max-height: 220px; overflow: auto; font-size: 12px; font-variant-numeric: tabular-nums; }
+.vt-tanks-tables table { border-collapse: collapse; align-self: flex-start; }
+.vt-tanks-tables caption { padding-bottom: 4px; text-align: left; color: var(--text-primary); font-weight: 600; }
+.vt-tanks-tables th, .vt-tanks-tables td { padding: 3px 0; font-weight: 400; text-align: left; white-space: nowrap; }
+.vt-tanks-tables td { padding-left: 12px; color: var(--text-primary); text-align: right; }
+.vt-tanks-note { padding: 6px 0; color: var(--text-tertiary); }
+.vt-tanks-note button { min-height: 44px; padding: 0 10px; border: 0; background: transparent; color: var(--accent-bright); font-size: 13px; cursor: pointer; }

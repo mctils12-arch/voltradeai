@@ -7,7 +7,6 @@
 /** Descriptions whose facts sit inside a working note, so they are written out here. */
 const WRITTEN: Readonly<Record<string, string>> = {
   plant_operations: "How much of the quarter each power plant's units ran, from the hours the plants report to the EPA (Continuous Emissions Monitoring). Texas plants only for now. A quarter is added once it is over, so this is not live.",
-  tank_fill: "Not available yet.",
 };
 const WORKING_NOTE = /\bhypothes[ie]s\b|\bgates?[- ]?\d|\bGATED?\b|\bgated\b|\bladder\b|\b(data-quality|key|curation) gated?\b|\w_KEY\b|\btripwire\b|\binference\b|\barchive root\b|\bv1\b|research\/|\w\.(md|json)\b|\bno code change\b|\bnot yet (surfaced as )?a signal|\bvalidated signal\b/i;
 /** What the dropped notes said in their own way ("RAW, no predictive claim"); true of readings, counts and published forecasts alike. */

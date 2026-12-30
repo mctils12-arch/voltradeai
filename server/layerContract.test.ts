@@ -1,4 +1,5 @@
 // layerContract tests — every map layer declares where its freshness comes from.
+import { CUSHING_TANKS_ROW } from "./cushingTanks";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import datacoreLayers from "../datacore/layers.json";
@@ -66,6 +67,7 @@ test("ratchet: every `row` is a row the freshness table can produce", () => {
     const [group, key] = [d.row!.slice(0, d.row!.indexOf(":")), d.row!.slice(d.row!.indexOf(":") + 1)];
     if (group === "archive") assert.ok(STREAM_CADENCE[key], `${id}: ${d.row} is not an archived stream`);
     else if (group === "dataset") assert.ok(datasets.has(key), `${id}: ${d.row} is not a declared dataset`);
+    else if (group === "imagery") assert.equal(d.row, CUSHING_TANKS_ROW, `${id}: ${d.row} is not a row a module judges itself`);
     else if (group !== "faa") assert.fail(`${id}: ${d.row} is not an archive, dataset or faa row`);
   }
 });

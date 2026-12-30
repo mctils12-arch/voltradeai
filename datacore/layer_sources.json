@@ -1310,10 +1310,7 @@
    "row": "dataset:places",
    "note": "/tiles/places.pmtiles"
   },
-  "tank_fill": {
-   "source": "planned",
-   "note": "status planned, kind signal (ladder gate 2); no fetch or route wired yet"
-  },
+  "tank_fill": {"source": "row", "row": "imagery:cushing_tanks", "note": "server/cushingTanks.ts judges its own row: the daily look, the passes and the wait for a clear sky; the job itself is job:cushing_tanks_daily"},
   "ocean_sensors": {
    "source": "row",
    "row": "dataset:ocean_sensors",

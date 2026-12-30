@@ -16,6 +16,7 @@ import { kilotonnesWords } from "./units.ts";
 import { tokenColor } from "./designTokens.ts";
 import { surfacePixelRatio } from "./deviceTier.ts";
 import { STATUS_MARK, statusIconName, type StatusMark } from "./assetStatus.ts";
+import { ROW_SHAPES, type RowStep } from "./rowShapes.ts";
 
 export type AircraftClass = "jet" | "turboprop" | "piston" | "helicopter" | "unknown";
 export type VesselClass = "tanker" | "cargo" | "passenger" | "fishing" | "tug" | "other";
@@ -1098,6 +1099,11 @@ const shapes: Record<string, () => ImageData> = {
     line(ctx, 2.5, "M6 21L6 34", "M13 25L13 34", "M20 21L20 34", "M24.6 26L24.6 34", "M34.2 26L34.2 34");
     cutLine(ctx, 1.9, "M3.4 16L22.6 16", "M22.4 21L36.4 21");
   }),
+  // oil tank with a floating roof (lib/cushingTanks.ts): an open drum, the oil's level a band across it
+  "vt-oil-tank": () => draw(S, (ctx) => {
+    fill(ctx, "M4.6 10.4Q4.6 4.4 20 4.4Q35.4 4.4 35.4 10.4L35.4 36L4.6 36Z");
+    cut(ctx, "R8.4 12.6 23.2 8");
+  }),
   // LNG shipyard: gantry crane (two legs + boom, the real silhouette a
   // shipbuilding yard reads as from above) over a hull on the ways below —
   // deliberately NOT vt-tanker/vt-cargo (a BUILD site, not a vessel
@@ -1305,6 +1311,15 @@ export function symbolCoverage(name: string, scale: number): SymbolCoverage | nu
   return { size, body, water: null };
 }
 
+/** a Layers list drawing (lib/rowShapes.ts), step by step */
+function paintRow(ctx: CanvasRenderingContext2D, steps: readonly RowStep[]): void {
+  for (const step of steps) {
+    if (step[0] === "fill") fill(ctx, ...(step.slice(1) as string[]));
+    else if (step[0] === "cut") cut(ctx, ...(step.slice(1) as string[]));
+    else (step[0] === "line" ? line : cutLine)(ctx, step[1] as number, ...(step.slice(2) as string[]));
+  }
+}
+
 /** One raster per shape for the whole session: the map registration, the
  *  legend, a second map (the landing globe, the procedures panel) and a
  *  re-registration after a lost WebGL context all read the same pixels
@@ -1314,9 +1329,9 @@ const rasterCache = new Map<string, ImageData>();
 function rasterOf(name: string): ImageData | null {
   const hit = rasterCache.get(name);
   if (hit) return hit;
-  const make = shapes[name];
-  if (!make) return null;
-  const img = toDistanceField(make());
+  const row = ROW_SHAPES[name];
+  if (!row && !(name in shapes)) return null;
+  const img = toDistanceField(row ? draw(S, (ctx) => paintRow(ctx, row)) : shapes[name]());
   rasterCache.set(name, img);
   return img;
 }
@@ -1402,18 +1417,26 @@ export function registerIcons(map: any) {
   for (const name of Object.keys(shapes)) addIcon(map, name);
 }
 
-/** registerIcons for the live map: symbols on demand at once, the rest of the registry in
- *  short idle slices, so the page never pays for the whole registry in one task. */
-export function serveIcons(map: IconMap): void {
-  answerMissing(map);
-  const names = Object.keys(shapes);
+/** `each` over a list in short idle slices, so the page never pays for all of it in one task. */
+function inIdleSlices<T>(items: T[], each: (item: T) => void): void {
   const later = (fn: () => void) => (typeof requestIdleCallback === "function" ? requestIdleCallback(fn, { timeout: 300 }) : setTimeout(fn, 50));
   const slice = () => {
     const end = performance.now() + 5;
-    try { while (names.length && performance.now() < end) addIcon(map, names.pop()!); } catch { return; /* map removed */ }
-    if (names.length) later(slice);
+    try { while (items.length && performance.now() < end) each(items.pop()!); } catch { return; /* map removed */ }
+    if (items.length) later(slice);
   };
   later(slice);
+}
+
+/** registerIcons for the live map: symbols on demand at once, the rest of the registry when idle. */
+export function serveIcons(map: IconMap): void {
+  answerMissing(map);
+  inIdleSlices(Object.keys(shapes), (name) => addIcon(map, name));
+}
+
+/** Draw a list's symbols ahead, when idle: a group of forty rows then opens with its pictures ready. */
+export function warmIcons(symbols: ReadonlyArray<{ icon: string; color: string }>, out: number): void {
+  inIdleSlices([...symbols].reverse(), (s) => iconDataURL(s.icon, s.color, out));
 }
 
 /** Render a registry shape to a tinted data-URL for the LEGEND, the Layers

@@ -8,11 +8,15 @@ export type FreshStatus = "fresh" | "late" | "stale" | "dead" | "idle" | "event"
 
 export interface FreshRow {
   id: string;
-  group: "archive" | "faa" | "job" | "dataset" | "serving";
+  group: "archive" | "faa" | "job" | "dataset" | "serving" | "imagery";
   label: string;
   newest: string | null;
   cadence_h: number | null;
   age_h: number | null;
   status: FreshStatus;
   note: string | null;
+  /** words shown in place of the status's own ("waiting on clouds") */
+  status_text?: string;
+  /** the note is the point of the row: shown under its name, problem or not */
+  explain?: boolean;
 }

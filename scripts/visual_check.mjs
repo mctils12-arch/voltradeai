@@ -1147,6 +1147,9 @@ const PAGES = {
         r("archive:griddemand", "archive", "griddemand", 6.9, 6, "fresh", "EIA-930 posts in batches: gaps of 7-9 h seen 2026-12-06"),
         r("archive:cropconditions", "archive", "cropconditions", 957.7, 168, "off", "USDA crop progress runs April-November"),
         r("archive:fdicfailures", "archive", "fdicfailures", 2445.8, null, "event", "bank failures as they occur"),
+        // 2026-12-30: a satellite feed that waits for a clear sky says so, with its reason under its name
+        { ...r("imagery:cushing_tanks", "imagery", "Oil tank levels at Cushing", 267, 216, "event",
+          "Last looked Dec 30, 2026, 10:12 UTC. All 2 passes since the newest clear picture were too cloudy or unclear, the last on Dec 29, 2026. Over the past year a clear picture came every 9 days on average, and the longest wait was 30."), status_text: "waiting on clouds", explain: true },
         r("archive:sentinel2", "archive", "sentinel2", null, null, "session", "revisit- and cloud-dependent"),
         // built map datasets (Part 2 stale alarm, 2026-12-08): one past its declared age, one fresh
         r("dataset:offshore_platforms", "dataset", "Offshore oil and gas platforms", 2184, 720, "stale",
@@ -2327,7 +2330,7 @@ const FIXTURES = {
       { id: "surfacewater", name: "Surface water (1984–2021)", kind: "raw", status: "live", field: true, group: "environmental", costTier: "moderate", source: "EC JRC/Google GSW v2021", description: "Static water occurrence, off by default." },
       { id: "forest", name: "Forest cover (2020)", kind: "raw", status: "live", field: true, group: "environmental", costTier: "moderate", source: "EC JRC GFC2020 via GFW", description: "Static forest extent, off by default." },
       { id: "boundaries", name: "Country borders", kind: "raw", status: "live", group: "base", costTier: "light", source: "Natural Earth 1:110m (public domain)", description: "Reference borders, off by default." },
-      { id: "tank_fill", name: "Tank-fill % (Sentinel-2)", kind: "signal", status: "planned", group: "signals", costTier: "light", source: "Copernicus", description: "Gate-2 locked." },
+      { id: "tank_fill", name: "Oil tank levels (Cushing)", kind: "raw", status: "live", group: "facilities", costTier: "light", source: "Copernicus Sentinel-2", description: "How full each open-roof oil tank at Cushing is, from satellite pictures." },
     ],
   },
   // [REPAIR 2026-09-27, continued] The 2026-09-27 fixture-coverage sweep
@@ -5647,6 +5650,19 @@ async function main() {
             if (n.over > 1) ff(`the page scrolls sideways by ${n.over}px`);
           }
         }
+        {
+          const tf = (m) => checks.failures.push("data quality, tank feed row: " + m);
+          const row = page.locator('[data-vt-fresh="imagery:cushing_tanks"]');
+          if ((await row.count()) !== 1) tf("not among the rows shown first");
+          else {
+            const said = (await row.innerText()).replace(/\s+/g, " ");
+            for (const want of ["Oil tank levels at Cushing", "Last looked Dec 30, 2026", "satellite pictures", "waiting on clouds", "11.1 d", "every 9 d"]) if (!said.includes(want)) tf(`"${want}" missing from "${said}"`);
+            await row.scrollIntoViewIfNeeded();
+            const b = await row.boundingBox();
+            if (b && (b.x < 0 || b.x + b.width > vp.w + 0.5)) tf(`the row runs outside the window (${Math.round(b.x)}..${Math.round(b.x + b.width)} of ${vp.w})`);
+            await page.screenshot({ path: path.join(OUT, `${name}-${vp.w}-tank-feed.png`) });
+          }
+        }
         const fail = (m) => checks.failures.push("data quality, archive checks: " + m);
         await page.waitForSelector("[data-vt-quality-checks] li", { timeout: 8000 }).catch(() => {});
         const lines = await page.$$eval("[data-vt-quality-checks] li", (els) => els.map((e) => e.textContent));
@@ -8396,17 +8412,6 @@ async function main() {
           await btn.click().catch(() => {});
           await page.waitForTimeout(120);
         }
-        // GROUP_ROW_CAP progressive disclosure: rows past a group's cap sit
-        // behind a visible "+N more — show all" button by DESIGN — expand
-        // them all so "reachable" means what the UX means. (First crossed
-        // 2026-07-15: biomass made environmental 13 > cap 12, hiding the
-        // forest row from this check while the app was working correctly.)
-        for (let round = 0; round < 8; round++) {
-          const more = page.locator(".vt-layer-showmore").first();
-          if (!(await more.count())) break;
-          await more.click().catch(() => {});
-          await page.waitForTimeout(120);
-        }
         const layerIds = FIXTURES["/api/data/layers"].layers.map((l) => l.id);
         const selfSee = await page.evaluate((ids) => {
           const fails = [];
@@ -8417,6 +8422,11 @@ async function main() {
           if (panel.scrollHeight > panel.clientHeight + 4) {
             const oy = getComputedStyle(panel).overflowY;
             if (!/(auto|scroll)/.test(oy)) fails.push("self-see: panel overflows without internal scrolling");
+          }
+          // 2026-12-29 (owner): the X stood half off his phone and the list slid sideways
+          if (panel.scrollWidth > panel.clientWidth) {
+            const wide = [...panel.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > pr.right + 0.5).slice(0, 3).map((e) => `<${e.tagName.toLowerCase()} class='${String(e.className).slice(0, 30)}'>`);
+            fails.push(`self-see: the panel slides sideways by ${panel.scrollWidth - panel.clientWidth}px (${wide.join(", ")})`);
           }
           for (const id of ids) {
             const row = panel.querySelector(`[data-vt-layer="${id}"]`);
@@ -8671,7 +8681,7 @@ async function main() {
                 open: !!body, sideways: body ? body.scrollWidth - body.clientWidth : 0, minFont, smallText, notes,
                 grip: (() => { const g = f.querySelector(".vt-legend-float-bar"); return g ? getComputedStyle(g).display : "none"; })(),
                 field: fcs ? { bg: fcs.backgroundColor, font: parseFloat(fcs.fontSize), h: Math.round(field.getBoundingClientRect().height) } : null,
-                airH: air ? Math.round(air.getBoundingClientRect().height) : null, chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
+                airCut: air ? [...air.querySelectorAll("button")].filter((b) => { const q = b.getBoundingClientRect(), a = air.getBoundingClientRect(); return q.left < a.left - 0.5 || q.right > a.right + 0.5 || b.scrollWidth > b.clientWidth + 1; }).map((b) => b.textContent) : [], chipH: air?.querySelector("button") ? Math.round(air.querySelector("button").getBoundingClientRect().height) : null };
             });
             let lg = await read();
             if (!lg || !lg.open) fail("the legend is not open after the parity step");
@@ -8691,7 +8701,7 @@ async function main() {
                 if (lg.field.font < 16) fail(`the Find plane field is ${lg.field.font}px: iPhone Safari zooms the page on focus under 16px`);
               }
               if (lg.chipH != null && lg.chipH < 32) fail(`an airline chip is ${lg.chipH}px tall (32px tap floor)`);
-              if (lg.airH != null && lg.airH > 44) fail(`the airline filter wraps to ${lg.airH}px instead of one sideways-scrolling row`);
+              if (lg.airCut.length) fail(`airline names cut off or reached only by sliding sideways: ${lg.airCut.join(", ")}`); // 2026-12-29, owner: every name whole
               // a cut note opens on tap and closes on the next
               if (longNote) {
                 const note = page.locator("[data-vt-legend-float] .vt-legend-note.vt-note-long").first();
@@ -8743,21 +8753,8 @@ async function main() {
       const SWITCH_READ_MS = 1500;
       const clickSwitchVerified = async (id, wantChecked) => {
         const sw = page.locator(`[data-vt-layer="${id}"] [role="switch"]`).first();
-        // DRIVER (2026-12-16, no assertion changed): a layer that is ON is listed under "On now", which shows 12
-        // rows and a "+N more — show all" control (#2083). A row behind that control is not in the DOM; press the
-        // control, as a person would, instead of waiting 30 s on every read of a row that cannot appear (measured:
-        // about 14 minutes per layer in the cost-budget battery, which turns 20 layers on).
-        const reveal = async () => {
-          for (let r = 0; r < 8; r++) {
-            if (await page.locator(`[data-vt-layer="${id}"]`).count()) return;
-            const more = page.locator(".vt-layer-showmore").first();
-            if (!(await more.count())) return;
-            await more.click({ timeout: 2000 }).catch(() => {});
-            await page.waitForTimeout(80);
-          }
-        };
+        // every layer of an open group, and every layer that is on, has its row in the page (2026-12-29)
         for (let attempt = 0; attempt < 3; attempt++) {
-          await reveal();
           // every read of the row is BOUNDED (SWITCH_READ_MS): a row that is not in the page costs that long, never
           // Playwright's 30 s default, so a panel change that hides rows shows up as a failed toggle in seconds
           const cur = await sw.getAttribute("aria-checked", { timeout: SWITCH_READ_MS }).catch(() => null);
@@ -9321,8 +9318,8 @@ async function main() {
 
   // ── LAYER-SCALE SYNTHETIC HARNESS (BUILD ORDER 4 #2, GIP Part 4 UI
   // SCALABILITY): datamap.tsx now reads registry-native `group`/`costTier`
-  // and caps each open panel group at GROUP_ROW_CAP (12) rows behind a
-  // "show all" control, with any group not explicitly opened-by-default
+  // and lists every layer of an open group (owner, 2026-12-29: "just show
+  // all, all the time"), with any group not explicitly opened-by-default
   // starting collapsed. This battery generates 50/100/200-layer synthetic
   // registries (round-robin across a mix of real + brand-new group ids and
   // all three cost tiers) via a per-context route override — the shared
@@ -9382,19 +9379,14 @@ async function main() {
         return { rows: panel ? panel.querySelectorAll("[data-vt-layer]").length : -1,
                  totalNodes: panel ? panel.querySelectorAll("*").length : -1 };
       });
-      // expand every group (as the existing self-see battery does) and use
-      // "show all" on each capped group — the real worst case a user causes,
-      // not a hypothetical one — then re-measure.
+      // no control may hide rows: "+N more" is gone, at any registry size
+      const moreButtons = await page.evaluate(() => [...document.querySelectorAll(".vt-layer-panel button")].filter((b) => /\bmore\b.*show all/i.test(b.textContent || "")).length);
+      // expand every group (as the existing self-see battery does) — the real
+      // worst case a user causes, not a hypothetical one — then re-measure.
       for (let round = 0; round < SCALE_GROUPS.length + 2; round++) {
         const btn = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
         if (!(await btn.count())) break;
         await btn.click().catch(() => {});
-        await page.waitForTimeout(80);
-      }
-      for (let round = 0; round < SCALE_GROUPS.length + 2; round++) {
-        const more = page.locator(".vt-layer-showmore").first();
-        if (!(await more.count())) break;
-        await more.click().catch(() => {});
         await page.waitForTimeout(80);
       }
       const expandedAllDom = await page.evaluate(() => {
@@ -9411,7 +9403,8 @@ async function main() {
       // scale, not the cost-badge (that's exercised below with the real
       // fixture's genuinely wired layers, where toggling isn't blocked).
       scaleResults.push({ n, tti, openMs, defaultRows: defaultDom.rows, defaultTotalNodes: defaultDom.totalNodes,
-                          expandedAllRows: expandedAllDom });
+                          expandedAllRows: expandedAllDom, moreButtons,
+                          openGroupRows: syntheticLayers(n).filter((l) => l.group === "base" || l.group === "live").length });
       if (n === 200) await page.screenshot({ path: path.join(OUT, "data-scale-200.png") });
       await ctx.close();
     }
@@ -9419,18 +9412,19 @@ async function main() {
     for (const r of scaleResults) {
       console.log(`  n=${r.n}: tti=${r.tti}ms panelOpen=${r.openMs}ms defaultRows=${r.defaultRows} defaultDomNodes=${r.defaultTotalNodes} expandedAllRows=${r.expandedAllRows}`);
     }
-    // BUDGET ASSERTIONS: the default-open view must stay bounded regardless
-    // of total registry size (proves collapse-by-default + GROUP_ROW_CAP
-    // actually hold the DOM down, not just today's small registry), "show
-    // all" must still reach every synthetic layer (self-see holds at scale,
+    // BUDGET ASSERTIONS: the default-open view must hold exactly the rows of
+    // the two groups that start open, every one of them (collapse-by-default
+    // holds the DOM down, and no row hides behind a control), opening every
+    // group must reach every synthetic layer (self-see holds at scale,
     // not just for the 21-layer fixture), and TTI must not regress past the
     // existing 3000ms map-page gate used elsewhere in this file.
     const scaleFailures = [];
     for (const r of scaleResults) {
       if (r.tti == null) scaleFailures.push(`scale n=${r.n}: TTI never settled`);
       else if (r.tti > 3000) scaleFailures.push(`scale n=${r.n}: TTI ${r.tti}ms > 3000ms map-page gate at synthetic scale`);
-      if (r.defaultRows > 30) scaleFailures.push(`scale n=${r.n}: default-open panel rendered ${r.defaultRows} rows > 30 budget — collapse-by-default/GROUP_ROW_CAP not holding`);
-      if (r.expandedAllRows !== r.n) scaleFailures.push(`scale n=${r.n}: "show all" only reached ${r.expandedAllRows}/${r.n} layers — self-see broken at scale`);
+      if (r.defaultRows !== r.openGroupRows) scaleFailures.push(`scale n=${r.n}: default-open panel rendered ${r.defaultRows} rows, expected the ${r.openGroupRows} of Live tracking and Base — collapse-by-default not holding, or rows hidden`);
+      if (r.moreButtons) scaleFailures.push(`scale n=${r.n}: ${r.moreButtons} "more, show all" button(s) hide rows`);
+      if (r.expandedAllRows !== r.n) scaleFailures.push(`scale n=${r.n}: every group open only reached ${r.expandedAllRows}/${r.n} layers — self-see broken at scale`);
     }
     results.push({ page: "data-scale", width: 1440, label: "layer-scale", screenshot: path.join(OUT, "data-scale-200.png"),
                    tti: null, perf: {}, failures: scaleFailures, warnings: [], info: { scaleResults } });
@@ -16519,6 +16513,113 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-refineries", width: 1440, label: "refineries", screenshot: path.join(OUT, "data-refineries-1440.png"),
                    tti: null, perf: {}, failures: rfFailures, warnings: [], info: { refineries: rfInfo } });
+  }
+
+  // ── OIL TANK LEVELS battery (2026-12-29; the tank_fill layer, lib/cushingTanks.ts, GET /api/data/cushing-tanks) ──
+  // The shipped readings through the server's own code. Off: nothing asked, nothing drawn. On: far out one hub symbol,
+  // close in the tanks at their size with the oil in them; a tank with a level opens a card with its %, the picture's
+  // date, how sure it is and its year; the hub's card has the total beside EIA's count; a closed roof has no number.
+  // At 1440, 768, 390, 360 and 412 wide. `--page tanks` runs it alone; VT_TANK_TILES=<dir of z/y/x.jpg> gives it a backdrop.
+  if (!only || only === "data" || only === "tanks") {
+    const failures = [], info = {};
+    const fail = (m) => failures.push("tanks: " + m);
+    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
+    page.on("pageerror", (e) => fail("pageerror: " + e.message));
+    page.on("console", (m) => { if (/^\[VT\]|Error/.test(m.text()) && !/Failed to load resource|net::/.test(m.text())) (info.said ??= []).length < 6 && info.said.push(m.text().slice(0, 200)); });
+    const { execFileSync } = await import("node:child_process");
+    const say = (code) => execFileSync("npx", ["tsx", "-e", `import { loadCushingTanks, cushingTanksPayload, tankHistory } from "./server/cushingTanks.ts"; const { readings, tanks } = loadCushingTanks({ DATA_DIR: "/nonexistent" }); ${code}`], { cwd: ROOT, encoding: "utf8", maxBuffer: 64e6 });
+    const [all, hist] = JSON.parse(say(`console.log(JSON.stringify([cushingTanksPayload(readings, tanks), Object.fromEntries(tanks.map((t) => [t.id, tankHistory(readings, tanks, t.id)]))]))`));
+    const asked = [];
+    await page.route("**/api/data/cushing-tanks*", (route) => {
+      const id = new URL(route.request().url()).searchParams.get("tank");
+      asked.push(id ?? "all");
+      return route.fulfill({ contentType: "application/json", body: JSON.stringify(id ? hist[id] : all) });
+    });
+    const dir = process.env.VT_TANK_TILES;
+    if (dir) await page.route("**/World_Imagery/MapServer/tile/**", (route) => {
+      const f = path.join(dir, `${/tile\/(\d+\/\d+\/\d+)/.exec(route.request().url())?.[1]}.jpg`);
+      return existsSync(f) ? route.fulfill({ contentType: "image/jpeg", headers: { "access-control-allow-origin": "*" }, body: readFileSync(f) }) : route.abort();
+    });
+    const drawn = () => page.evaluate(() => { const m = window.__vtMap; return ["cushing-tanks-oil", "cushing-tanks-shell", "cushing-tanks-label", "cushing-hub"].filter((l) => m.getLayer(l)).length + ["cushing-tanks", "cushing-tanks-at", "cushing-hub"].filter((s) => m.getSource(s)).length; });
+    const shot = (name) => page.screenshot({ path: path.join(OUT, `tanks-${name}.png`) }).catch(() => {});
+    const view = async (v) => {
+      await page.evaluate((o) => window.__vtMap.jumpTo({ bearing: 0, pitch: 0, ...o }), v);
+      for (let i = 0; i < 40; i++) { await page.waitForTimeout(250); if (await page.evaluate(() => !window.__vtMap.isMoving() && window.__vtMap.areTilesLoaded())) break; }
+      await page.waitForTimeout(500);
+    };
+    const card = () => page.evaluate(() => {
+      const c = document.querySelector('.vt-site-card[role="dialog"]'); if (!c) return null;
+      const r = c.getBoundingClientRect();
+      return { title: c.getAttribute("aria-label"), text: c.innerText, chart: !!c.querySelector(".vt-tanks-chart path"), buttons: [...c.querySelectorAll("button")].map((b) => b.innerText.trim()).filter(Boolean),
+        out: r.left < -1 || r.right > innerWidth + 1 || r.bottom > innerHeight + 1, over: document.documentElement.scrollWidth - innerWidth, wide: [...c.querySelectorAll("*")].filter((e) => e.getBoundingClientRect().right > r.right + 1 && !e.closest(".vt-tanks-tables,svg")).length };
+    });
+    const openAt = async (what, w) => {
+      const spot = await page.evaluate(([kind]) => {
+        const m = window.__vtMap, rect = m.getContainer().getBoundingClientRect();
+        // on the round Earth MapLibre answers a question about the whole screen with nothing: ask the source where they are
+        const list = m.querySourceFeatures(kind === "hub" ? "cushing-hub" : "cushing-tanks").filter((f) => !f.properties.in);
+        let best = null;
+        for (const f of list) {
+          if (kind !== "hub" && f.properties.k !== kind) continue;
+          const g = f.geometry.type === "Point" ? f.geometry.coordinates : f.geometry.coordinates[0].slice(0, -1).reduce((a, p, _, q) => [a[0] + p[0] / q.length, a[1] + p[1] / q.length], [0, 0]);
+          const p = m.project(g); if (!(p.x > 0 && p.y > 0 && p.x < rect.width && p.y < rect.height)) continue; const x = rect.left + p.x, y = rect.top + p.y, top = document.elementFromPoint(x, y);
+          if (!top?.closest("canvas.maplibregl-canvas")) continue;
+          const d = Math.hypot(p.x - rect.width / 2, p.y - rect.height * 0.35);
+          if (!best || d < best.d) best = { d, x, y, id: f.properties.id };
+        }
+        return best;
+      }, [what]);
+      if (!spot) { fail(`${w}: nothing of kind ${what} in view`); return null; }
+      await page.mouse.click(spot.x, spot.y);
+      if (!(await page.waitForSelector('.vt-site-card[role="dialog"]', { timeout: 8000 }).catch(() => null))) { fail(`${w}: a tap on ${what} (${spot.id} at ${Math.round(spot.x)},${Math.round(spot.y)}) opened no card; ${JSON.stringify(await page.evaluate(([x, y]) => { const m = window.__vtMap, r = m.getContainer().getBoundingClientRect(); return { under: m.queryRenderedFeatures([x - r.left, y - r.top]).slice(0, 5).map((f) => `${f.layer.id}:${f.properties.text ?? f.properties.k ?? ""}`), menu: document.querySelector(".vt-pick-menu")?.innerText ?? null, top: document.elementFromPoint(x, y)?.className?.toString().slice(0, 60), cards: [...document.querySelectorAll('[role="dialog"]')].map((d) => d.getAttribute("aria-label")) }; }, [spot.x, spot.y]).catch((e) => String(e)))}`); return null; }
+      await page.waitForTimeout(700);
+      await page.locator('.vt-site-card[role="dialog"] button', { hasText: "DETAILS" }).first().click({ timeout: 800 }).catch(() => {});
+      await page.waitForTimeout(600);
+      return { ...(await card()), id: spot.id };
+    };
+    const close = async () => { await page.click('[aria-label="Close details"]', { timeout: 1500 }).catch(() => {}); await page.keyboard.press("Escape").catch(() => {}); await page.waitForTimeout(300); };
+    const fits = (c, w) => { if (c && (c.out || c.over > 1 || c.wide)) fail(`${w}: the card runs out of its frame ${JSON.stringify({ out: c.out, over: c.over, wide: c.wide })}`); if (/NaN|undefined|\bnull\b/.test(c?.text ?? "")) fail(`${w}: filler on the card`); };
+    const HUB = { center: [-96.7545, 35.938], zoom: 14.6 };
+    try {
+      if (await drawn() || asked.length) fail("drawn or asked for before it is switched on");
+      if (!(await flip("tank_fill", true))) fail("the switch never landed");
+      for (let i = 0; i < 40 && (await drawn()) < 7; i++) await page.waitForTimeout(250);
+      if ((await drawn()) !== 7) fail(`${await drawn()} of 7 layers and sources`);
+      if (asked.length !== 1) fail(`${asked.length} requests to draw it once`);
+      await page.click('.vt-legend-head[aria-expanded="false"]', { timeout: 1500 }).catch(() => {});
+      await page.waitForTimeout(300);
+      info.legend = await page.evaluate(() => document.querySelectorAll("[data-vt-tank-level]").length);
+      if (info.legend !== 6) fail(`${info.legend} colours in the legend, not 6`);
+      await view({ center: [-96.7545, 35.938], zoom: 14.2 }); await shot("1440-legend");
+      await page.click('.vt-legend-head[aria-expanded="true"]', { timeout: 1500 }).catch(() => {});
+      for (const [w, h] of [[1440, 900], [768, 1024], [390, 844], [360, 780], [412, 915]]) {
+        await page.setViewportSize({ width: w, height: h }); await page.waitForTimeout(900);
+        if (w < 1000 && (await page.locator(".vt-layer-panel").count())) await page.click('.vt-map-fab, [aria-label="Close layers"]', { timeout: 1500 }).catch(() => {});
+        await view({ center: [-96.755, 35.945], zoom: 6 }); await shot(`${w}-far`);
+        let c = await openAt("hub", w); fits(c, w); await shot(`${w}-hub`);
+        if (c && (!/Government's count/i.test(c.text) || !/week ending/.test(c.text) || !/million barrels off/.test(c.text) || !c.chart)) fail(`${w}: the hub's card lacks the count, its week, the error or the chart`);
+        if (c && !c.buttons.some((b) => /Go to the tanks/i.test(b))) fail(`${w}: no way from the hub to the tanks`);
+        await close();
+        await view({ ...HUB, pitch: 55, bearing: -20 }); await shot(`${w}-tilted`);
+        await view(HUB); await shot(`${w}-flat`);
+        c = await openAt("r", w); fits(c, w); await shot(`${w}-tank`);
+        if (c && (!/% full/i.test(c.text) || !/20\d\d/.test(c.text) || !/more than 20 points off/.test(c.text) || !/not a trading signal/i.test(c.text) || !c.chart)) fail(`${w}: the tank's card lacks its level, date, error, chart or the no-signal line`);
+        await close();
+        c = await openAt("f", w); fits(c, w);
+        if (c && (/% full/.test(c.text) || !/closed roof/.test(c.text))) fail(`${w}: a closed-roof tank must say so and carry no level`);
+        await close();
+        info[w] = { ok: true };
+      }
+      await page.setViewportSize({ width: 1440, height: 900 }); await page.waitForTimeout(600);
+      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
+      if (!(await flip("tank_fill", false))) fail("it would not switch off");
+      await page.waitForTimeout(600);
+      if (await drawn()) fail("switched off, something is left on the map");
+      info.asked = [...new Set(asked)].length;
+    } catch (e) { fail("battery crashed: " + String(e?.message || e).split("\n")[0]); }
+    console.log("\n[OIL TANKS] " + JSON.stringify(info) + (failures.length ? "\n  ✗ " + failures.join("\n  ✗ ") : ""));
+    await ctx.close();
+    results.push({ page: "data-tanks", width: 1440, label: "oil tanks", screenshot: path.join(OUT, "tanks-1440-flat.png"), tti: null, perf: {}, failures, warnings: [], info: { tanks: info } });
   }
 
   // ── WIND TURBINES battery ([PIPELINE] 2026-12-16; the /data map's wind_turbines layer, PMTiles

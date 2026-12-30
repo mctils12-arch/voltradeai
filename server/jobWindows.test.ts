@@ -40,7 +40,7 @@ test("Tuesday 05:00 ET names only daily jobs, none weekly", () => {
   const risk = jobsAtRisk(T("2026-12-08T10:00:00Z"));
   assert.ok(risk.length > 0);
   assert.ok(risk.every((r) => !r.weekly && !r.losesAWeek));
-  assert.deepEqual(risk.map((r) => r.id).sort(), ["daily_reset", "filings13f_clusters_nightly", "form4_completeness_nightly"]);
+  assert.deepEqual(risk.map((r) => r.id).sort(), ["cushing_tanks_daily", "daily_reset", "filings13f_clusters_nightly", "form4_completeness_nightly"]);
   assert.equal(nextClearMoment(T("2026-12-08T10:00:00Z")), T("2026-12-08T10:00:00Z"));
   assert.equal(report(T("2026-12-08T10:00:00Z"), 20, null).strictFail, false);
 });

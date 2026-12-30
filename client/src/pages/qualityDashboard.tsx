@@ -227,14 +227,14 @@ export default function QualityDashboardView({ onBack }: { onBack: () => void })
                           <tr key={r.id} data-vt-fresh={r.id} data-vt-fresh-status={r.status} title={r.note ?? undefined}>
                             <td data-l="Source">
                               {r.label}
-                              {/* a problem row says why, readable without hover (390 px has none) */}
-                              {FRESH_ALARM.includes(r.status) && r.note && <div className="vt-filings-sub" data-vt-fresh-why style={{ maxWidth: "60ch" }}>{r.note}</div>}
+                              {/* a problem row, or one marked explain, says why, readable without hover (390 px has none) */}
+                              {(r.explain || FRESH_ALARM.includes(r.status)) && r.note && <div className="vt-filings-sub" data-vt-fresh-why style={{ maxWidth: "60ch" }}>{r.note}</div>}
                             </td>
                             <td data-l="Kind">{FRESH_GROUP_LABEL[r.group]}</td>
                             <td data-l="Newest record" style={{ whiteSpace: "nowrap" }}>{fmtUtc(r.newest)}</td>
                             <td data-l="Expected" className="num" style={{ whiteSpace: "nowrap" }}>{fmtCadence(r.cadence_h)}</td>
                             <td data-l="Age" className="num" style={{ whiteSpace: "nowrap" }}>{fmtHours(r.age_h)}</td>
-                            <td data-l="Status" style={{ color: FRESH_COLOR[r.status], whiteSpace: "nowrap" }}>{FRESH_LABEL[r.status]}</td>
+                            <td data-l="Status" style={{ color: FRESH_COLOR[r.status], whiteSpace: "nowrap" }}>{r.status_text ?? FRESH_LABEL[r.status]}</td>
                           </tr>
                         ))}
                       </tbody>

@@ -48,6 +48,21 @@ Each entry: date · change · version tag · backtest result · hypothesis · (l
 - **Not checked yet:** a real screen and phone.
 - ROLLBACK: revert.
 
+## 2026-12-29 (owner, 18:18 ET on a call: "just work on it. Otherwise, get rid of it ... It's got to be like actual data on that") [PIPELINE] — OIL TANK LEVELS AT CUSHING, READ FROM SATELLITE PICTURES, REPLACE THE EMPTY "TANK-FILL %" ROW (cushing_tanks.py, server/cushingTanks.ts, client/src/lib/{cushingTanks,timeChart}.ts, components/CushingTanksPanel.tsx, datacore/cushing_tanks/ all new)
+TERRITORY: T-CLIENT and the server's data side. No bot code; nothing here is read by the bot.
+BEFORE: a row under "Signals, coming soon" that never did anything. The two older readers behind it failed against EIA.
+WHY THEY FAILED: they were scored on July 2024 to July 2026, when stocks hardly moved; every tank was taken to be 14.6 m high; about 70 closed-roof tanks were read as if open; and only the weekly change was scored.
+NOW: 340 tanks at their true place, width and height (USGS laser survey of Dec 31, 2022). An open roof floats on the oil, so the wall's shadow on it gives the level: each tank is drawn for every possible roof height and the drawing that fits the picture best is the reading. 282 clear pictures since 2017; a new one is read once a day (05:00-07:30 ET).
+RULES WRITTEN BEFORE SCORING, and the results: research/cushing_tank_levels_2026-12-29.md. Roof heights against the laser survey, tanks never used for tuning: r 0.91, median error 0.82 m. The hub's total against EIA, 2023 to 2026, never used for tuning: r 0.93, mean error 2.1 million barrels where EIA ran from 19 to 43. One tank: half within 5 points of the true level, 8 in 10 within 10, 1 in 10 more than 20 off.
+SAID ON THE MAP: the picture's date, that error, "not a trading signal". Closed roofs and small tanks are grey with no number.
+LADDER: owner instruction, shown as dated readings (kind raw, confidence estimated). NOT a signal: gate 2 has not been run and the ladder's status is unchanged.
+COST: free sources, no key. One process at the lowest priority, 30 s and 125 MB for a new picture, a few seconds without one; one file of 260 KB on the volume. The browser is sent about 60 KB when the layer is switched on, nothing before.
+SWITCH: VOLTRADE_CUSHING_TANKS=0 stops the job; the shipped readings stay.
+FALSIFIED BY: a new year in which the total is on average more than 4 million barrels off EIA, or moves against it over a month more than 35% of the time.
+NOT CHECKED: a summer laser survey (there is none), a real phone.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions") [PRODUCT] — THE LANDERS AND ROVERS STAND ON THE MOON IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/{moonCraft,moonLanders}.ts new, moonGlobe.ts, moonGlobeMath.ts, moonRelief.ts, spaceFrame.ts, spaceCards.ts, lunarMissions.ts, scripts/models/{landers,nasa,build}.mjs, client/public/models/moon_*.vtm + nasa_lm.vtm) (v1.0.1989)
 - **What stands there.** 30 craft at 26 sites: the six Apollo landers and three cars, Luna 9, 13, 16, 17, 20, 21, 24, both Lunokhods, Surveyor 1 and 3, Chang'e 3 with Yutu, 4, 5 and 6, Vikram, SLIM (on its nose), IM-1 (leaning), IM-2 (on its side) and Blue Ghost. The Apollo lander is NASA's own model (NASA 3D Resources, public domain); the other sixteen are ours, from published sizes and mission photos, sources in MODELS.json.
 - **Not drawn.** Whatever crashed, and the two rovers whose resting place is not published (Yutu-2, Pragyan). They keep the symbol or the card's words.
@@ -129383,6 +129398,22 @@ STARVED: yes. Queued: what grows with the window, page and chip, counted part by
 **Holds the self-tuning of 1.0.1992 too,** because both change which tiles are looked through.
 **Rollback:** revert.
 STARVED: yes. Queued: a count by function of placing labels and of each source's tiles in the large window (8 and 10 ms where 2 and 4 are allowed), then names and icons.
+
+## 2026-12-29 (owner-asked, 08:19 ET) [PRODUCT] — Every row of the Layers list has a colored symbol, and every layer is listed (client/src/lib/rowShapes.ts new, rowKeep.ts new; layerSymbols.ts, mapIcons.ts, pages/datamap.tsx, index.css)
+VERSION: v1.0.1996.
+TERRITORY: T-CLIENT, the Layers list and the legend. No bot code, no server file, no new source.
+BACKTEST: N/A.
+ASK (owner, verbatim): "Can we get the symbols to be the same, as in some are colored now and others are not? I like the colored symbols. And get rid of the show X more on the layer sector and just show all, all the time."
+CHANGED, the symbols: 64 layers that put no symbol on the map (rasters, lines, areas, data pages) had a thin gray interface icon. They have a drawing of their own now, in the hand of the map's symbols. The 18 rows that were white or gray because their layer colors by class show one of that layer's own classes. The legend's rows that explain a shape (dams, towers, turbines, readers, refineries, platforms, minerals, coal terminals, infrastructure) take the same color. A gray that means "not stated" stays gray.
+NOT ON THE MAP: the new drawings live outside the map's icon registry, so the map's image atlas does not grow.
+CHANGED, the list: the cap of 12 rows with "+ N more" is gone, for every group and for On now. What the cap was for is met another way: a row out of sight is not laid out or painted (content-visibility); a row that is off is handed back to React as the same element until something it shows changes; closed groups' symbols are drawn while idle.
+CHANGED, on a phone (owner, 18:05 ET on a call: "it works with the phone ... we have so many in some that it just doesn't work"): the heading of the group you are in stays on top while its rows scroll, and closing it from there brings the panel back to it; upright, the search box stays too. The sheet is solid there, because its blur was worked out again over the moving map for every frame. A row's padding holds the name's 44 px, since a row now paints nothing outside itself. A flick past the end no longer pulls the page.
+CHANGED, sideways sliding on a phone (owner, 18:14 and 18:15 ET on the same call: "the X is almost like halfway off my screen ... the little slide back and forth"; the legend shows "American, United, and then like half of Delta"): the panel's load note ("may be slow", many layers on) and its three buttons came to more than the panel, by about 38 px at 360 and 10 to 27 px from 388 px up, worked out from the sizes. The title now gives way and the note takes a second line. A long address in a description breaks. The legend's airline names wrap, four rows of whole names, where they were one row to slide; the card still takes at most 60% of the map and scrolls up and down.
+HARNESS: the layer-scale battery held the opening list to 30 rows, which was the cap. It now holds it to exactly the rows of the two groups that start open, and fails on any control that hides rows.
+FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or scrolling slower than v1.0.1972 on the owner's PC.
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+STARVED: no.
 
 ## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — One page per company: the price, what to know today, its sites and its filings (client/src/stock/ new; client/src/pages/home.tsx; scripts/visual_check.mjs)
 

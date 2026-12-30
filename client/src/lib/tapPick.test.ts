@@ -33,7 +33,7 @@ function fake(features: F[], hidden: string[] = [], offAtZoom: string[] = []): P
       const mid = { x: (box.x0 + box.x1) / 2, y: (box.y0 + box.y1) / 2 }, r = (box.x1 - box.x0) / 2;
       return features.filter((f) => {
         if (options && !options.layers.includes(f.layer!.id!)) return false;
-        if (f.layer!.type === "fill") return !f.box || (f.box[0] <= box.x1 && f.box[2] >= box.x0 && f.box[1] <= box.y1 && f.box[3] >= box.y0);
+        if (f.layer!.type!.startsWith("fill")) return !f.box || (f.box[0] <= box.x1 && f.box[2] >= box.x0 && f.box[1] <= box.y1 && f.box[3] >= box.y0);
         if (f.layer!.type === "line") return lineDistance(map, mid, f.geometry) <= r + 1;
         const q = map.project(f.geometry!.coordinates as [number, number]), h = f.half ?? 8;
         return q.x + h >= box.x0 && q.x - h <= box.x1 && q.y + h >= box.y0 && q.y - h <= box.y1;
@@ -55,6 +55,16 @@ test("the nearest mark wins, whatever order the layers are in, and a near miss c
   }
   assert.equal(at(fake([a]), 100, 130), null, "30 px away is not a tap on it");
   assert.equal(at(fake([a]), 100, 116, false), null, "a mouse is more exact than a finger");
+});
+
+test("a solid standing in an area is picked, not the area round it; beside it the area answers", () => {
+  const tank: F = { layer: { id: "cushing-tanks-shell", type: "fill-extrusion" }, geometry: { type: "Polygon", coordinates: [[[0.9, -0.9], [1.1, -0.9], [1.1, -1.1], [0.9, -1.1], [0.9, -0.9]]] }, properties: { name: "Oil tank" }, box: [90, 90, 110, 110] };
+  const field = area("airport-area", "Airfield"), m = fake([field, tank]);
+  assert.equal(name(at(m, 105, 95)), "Oil tank");
+  assert.equal(name(at(m, 116, 100)), "Airfield", "a near miss of a solid is not a hit");
+  const c = candidatesAt(m, { x: 105, y: 95 }, true, (id) => id)[0];
+  assert.ok(c.at && Math.abs(c.at[0] - 1) < 1e-9 && Math.abs(c.at[1] + 1) < 1e-9, "its ring goes round its middle");
+  assert.equal(layerNamer([{ id: "tank_fill", name: "Oil tank levels (Cushing)" }])("cushing-tanks-shell"), "Oil tank levels");
 });
 
 test("a mark wins over the line and the area under it; an area answers where nothing else is near", () => {
