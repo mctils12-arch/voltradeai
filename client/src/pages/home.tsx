@@ -17,6 +17,8 @@ const TodayPage = lazy(() => import("@/stock/TodayPage"));
 const PlanPage = lazy(() => import("@/stock/PlanPage"));
 // Companies by the places they run and what is happening there.
 const FindPage = lazy(() => import("@/stock/FindPage"));
+// A person's own trades after tax. It took over #/taxes; the cockpit keeps its own tax panel.
+const TradesPage = lazy(() => import("@/stock/TradesPage"));
 import { announceSignedIn, onAskSignIn } from "@/lib/askSignIn";
 import { forgetChat } from "@/lib/analystChat";
 import { menuOnHover, menuOnPress, type OpenMenu } from "@/lib/navMenu";
@@ -56,7 +58,7 @@ const TABS: Tab[] = [
   { id: "data",      label: "Data",      icon: <Globe size={14} />,     mobileIcon: <Globe size={20} />,     requiresAuth: false },
   { id: "planner",   label: "Plan",      icon: <Crosshair size={14} />, mobileIcon: <Crosshair size={20} />, requiresAuth: false },
   { id: "find",      label: "Find",      icon: <Search size={14} />, mobileIcon: <Search size={20} />, requiresAuth: false },
-  { id: "taxes",     label: "Taxes",     icon: <Calculator size={14} />, mobileIcon: <Calculator size={20} />, requiresAuth: false },
+  { id: "taxes",     label: "My trades",  icon: <Calculator size={14} />, mobileIcon: <Calculator size={20} />, requiresAuth: false },
   // Forecast screen (weekly 2026-10-27, daily 2026-11-04; SHADOW): owner-only — its calls name the open positions
   { id: "forecast",  label: "Forecast",  icon: <Target size={14} />,    mobileIcon: <Target size={20} />,    requiresAuth: true, requiresOwner: true },
   // Brain page (2026-10-29): what the bot uses now (live/shadow/off) + short- vs long-term evidence — owner-only
@@ -190,7 +192,7 @@ const NAV_MENUS: NavMenu[] = [
           { key: "research",  label: "Research",  icon: <Scale size={14} />,     description: "Deep-dive fundamentals",      accent: "#c084fc", action: { kind: "tab", tab: "research" } },
           { key: "news",      label: "News",      icon: <Newspaper size={14} />, description: "Market & ticker headlines",   accent: "#fbb24c", action: { kind: "tab", tab: "news" } },
           { key: "planner",   label: "Plan",      icon: <Crosshair size={14} />, description: "What a trade could lose",    accent: "#4d9fff", action: { kind: "tab", tab: "planner" } },
-          { key: "taxes",     label: "Taxes",     icon: <Calculator size={14} />, description: "Realized P&L & lots",        accent: "#4ade80", action: { kind: "tab", tab: "taxes" } },
+          { key: "taxes",     label: "My trades", icon: <Calculator size={14} />, description: "Yours, after tax",           accent: "var(--accent-green)", action: { kind: "tab", tab: "taxes" } },
         ],
       },
     ],
@@ -437,7 +439,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   // map (TradeBackdrop, mounted below) with one active symbol
   // (lib/activeTicker). The tab only says which panel to open.
   const openStock = (t: string) => { setActiveTicker(t); setActiveTab("stock"); window.scrollTo({ top: 0, behavior: "instant" }); };
-  const isTradeTab = MENU_TABS.trade.has(activeTab) && !["stock", "today", "planner", "find"].includes(activeTab); // these are pages of their own
+  const isTradeTab = MENU_TABS.trade.has(activeTab) && !["stock", "today", "planner", "find", "taxes"].includes(activeTab); // these are pages of their own
 
   // Sign-in view. On the Data tab it is drawn OVER the shell, so the map is
   // never torn down (owner report 2026-12-06, lib/signInReturn.ts): the open
@@ -681,6 +683,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
           <Suspense fallback={null}><TodayPage isOwner={!!isOwner} authenticated={authenticated} openStock={openStock} /></Suspense>
         )}
         {activeTab === "find" && <Suspense fallback={null}><FindPage isOwner={!!isOwner} openStock={openStock} /></Suspense>}
+        {activeTab === "taxes" && <Suspense fallback={null}><TradesPage isOwner={!!isOwner} authenticated={authenticated} /></Suspense>}
         {activeTab === "planner" && <Suspense fallback={null}><PlanPage isOwner={!!isOwner} /></Suspense>}
         {activeTab === "data" && (
           <DataMapPage />

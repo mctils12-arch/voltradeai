@@ -3,6 +3,19 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-30 (owner, voice, 2026-12-29: tax "each individual trade" and "a total sum", "throw their own portfolio in there", "import their trades", what fewer trades would have given, "and then versus the S&P") [PRODUCT] — MY TRADES: EACH TRADE AND THE YEAR AFTER TAX, NEXT TO THE SAME MONEY IN THE S&P 500 (client/src/stock/{TradesPage.tsx,useTrades.ts,trades.ts,trades.test.ts,brokerFile.ts,brokerFile.test.ts} new; stock.css, home.tsx) (DRAFT, number at its turn)
+- **What it does.** Trades are typed, or read from Robinhood's activity report or Schwab's transaction history. The page shows each sale's gain, the tax it adds and what is kept; the year's bill with the math; and four versions of the same money: what was done, never sold, each held a year and a day, and SPY.
+- **Where the trades live.** In the tab's memory only. The file is read in the browser; nothing is uploaded or saved, and it is gone on reload. Only stock symbols are sent, to ask for prices. Keeping trades between visits (this device, or the account) is the owner's decision and is not built.
+- **For the owner only:** prices, so also the comparison, the chart and the example. Another account sees the tax side.
+- **Tax math.** Federal brackets, long-term limits, surtax, 3,000 loss limit with carry-over that keeps its kind, a year-and-a-day rule, wash sales share for share. Run against alphadesk/tax_engine.py on 600 random sets of trades: same tax to the cent-rounding on all 376 with a net gain, same short and long results on the 224 without one.
+- **What the versions assume** (said on the page): the same dollars on the same days, money taken out leaves every version, idle cash earns nothing, a purchase happens only as far as the money reaches, 2026 rates for every year, everything taxed as if sold today. SPY's dividends are reinvested; the person's wait as cash.
+- **Looks back only.** No forecast and no advice, and the page says so.
+- **Needs #2355** for daily prices before this week and for dividend days. Without dividend days, dividends are left out on both sides and the page says so.
+- **Load:** one price read and one dividend read a stock, three stocks at a time, 40 stocks at most.
+- **Replaces** the page at #/taxes; the cockpit keeps its own tax panel, which also covers retirement accounts and self-employed income.
+- **Checked** with made-up files in both brokers' layouts and sample prices: every control at 360, 412, 780, 820, 915 and 1440 px; overlapping files, a wrong file, a sale with no purchase, options, a split, a mistyped price; as a member; with every source down; with no dividends. Not checked: a real broker's file, a real phone, and the live site.
+- ROLLBACK: revert.
+
 ## 2026-12-30 (owner: "let's implement that today, right now, all of this", the approved trading design's Find screen) [PRODUCT] — FIND: COMPANIES BY THE PLACES THEY RUN AND WHAT IS HAPPENING THERE (client/src/stock/{FindPage.tsx,find.ts,find.test.ts} new; facts.ts, TodayPage.tsx, chart/useChart.ts, stock.css, home.tsx, scripts/visual_check.mjs) (DRAFT, number at its turn)
 - **What it does.** Eight things to tick, each with its count: a reactor under half power, a weather warning over a site, an insider who bought in 30 days; nuclear, gas, coal, solar/wind/hydro, 25 sites or more. A company shows when it matches everything ticked, with the fact behind each match. With the insider tick, the largest buys in the newest filings are listed for any company.
 - **For the owner only:** prices, order by today's move, and up to four companies sent to the stock page's chart.
