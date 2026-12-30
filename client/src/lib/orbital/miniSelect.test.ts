@@ -5,6 +5,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { FormPicker, formShare, formView, formsFromSatcat, viewKmPerPx, FORM_NEAR_KM, FORM_FULL_KM, MINI_CAP, MINI_CAP_WEAK, type FormView, type PickOptions } from './miniSelect.js';
+import type { FormKind } from './model3d.js';
 import { SAT_STRIDE } from './satBuffer.js';
 import { cameraFromClippingPlane } from './occlusion.js';
 import { FrameProjection, projectFrameClip } from '../glElev.js';
@@ -28,7 +29,7 @@ function look([w, h]: number[], km: number, pitch = 0, at: [number, number] = [-
   frame.capture(pd, 1);
   return { frame, camera: cameraFromClippingPlane(pd.clippingPlane), width: w, height: h, kmPerPx: viewKmPerPx({ getCenter: () => ({ lat: at[1] }), getZoom: () => zoom }), zoom };
 }
-const picks = (b: Float32Array, v: FormView, o: PickOptions = {}, forms: any = new Array(b.length / SAT_STRIDE).fill('bus')) => new FormPicker().pick(b, forms, v, o);
+const picks = (b: Float32Array, v: FormView, o: PickOptions = {}, forms: (FormKind | null)[] = new Array<FormKind>(b.length / SAT_STRIDE).fill('bus')) => new FormPicker().pick(b, forms, v, o);
 const ids = (r: { show: { index: number }[] }) => r.show.map((m) => m.index);
 /** a sky of low satellites, evenly spread, 550 km up: about as many as fly there */
 const SKY = buf(Array.from({ length: 11000 }, (_, i): Row => [(i * 137.50776) % 360 - 180, Math.asin(1.62 * ((i + 0.5) / 11000) - 0.81) * 180 / Math.PI, 550]));
@@ -117,7 +118,7 @@ test('what is about to show is named ahead, and only that', () => {
 });
 
 test('the rough look from places a few seconds old leaves out no one: same picks as a fresh one while they fly', () => {
-  const p = new FormPicker(), forms: any = new Array(SKY.length / SAT_STRIDE).fill('bus'), v = look(DESK, 1500, 50);
+  const p = new FormPicker(), forms = new Array<FormKind>(SKY.length / SAT_STRIDE).fill('bus'), v = look(DESK, 1500, 50);
   p.pick(SKY, forms, v, { nowMs: 0 });
   const later = SKY.slice(); for (let i = 0; i < later.length; i += SAT_STRIDE) later[i] = (later[i] + (7.6 * 3.9) / 40075) % 1; // 3.9 s on
   assert.deepEqual(ids(p.pick(later, forms, v, { nowMs: 3900 })), ids(picks(later, v)));

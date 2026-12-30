@@ -9957,7 +9957,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       try {
         const pos = layer.getPositions();
         const { show, ahead } = formPicker.pick(pos, miniForms, layer.getGlobalOpacity() > 0 ? formView(map, layer) : null, {
-          cap: (window as any).__vtDeviceTier?.tier === "full" && !isOverloaded() ? MINI_CAP : MINI_CAP_WEAK, exclude: satFollowRef.current?.index ?? -1,
+          cap: (window as { __vtDeviceTier?: { tier?: string } }).__vtDeviceTier?.tier === "full" && !isOverloaded() ? MINI_CAP : MINI_CAP_WEAK, exclude: satFollowRef.current?.index ?? -1,
           keep: minisDrawn, nowMs: formsAt, steady: isRealtime(getSimClock()),
         });
         // about to come into view: their models are on hand when they do
@@ -10024,7 +10024,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       // fly low itself): never fade it
       // (still true while the lock lets go: from below, the camera starts that near the ground)
       const op = craftCamRef.current?.active ? 1 : lodOpacity(orbitalLodRef.current ?? ORBITAL_LOD_FALLBACK, camKm);
-      if (op === lodLastOpacity) return;
+      if (op === lodLastOpacity) { formsSoon(); return; } // the camera moved: other satellites may be near now
       lodLastOpacity = op;
       layer.setGlobalOpacity(op);
       if (op <= 0 && !lodPaused) {
@@ -10040,7 +10040,6 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       updateMinis(); // the layer comes or goes: so do its forms
     };
     map.on("move", applyLod);
-    map.on("move", formsSoon);
     map.on("resize", applyLod); // rotate/resize changes camera altitude without a move event
 
     // Resilient fetch+init: a CelesTrak stall/blip now retries automatically with
@@ -10238,7 +10237,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
       onResume: (ev) => { if (ev.snap) applySatDrive(); },
     });
 
-    return () => { offMover(); stopSmoothFollow(); offSimClock(); offSatWake(); stopSatWarpTimer(); map.off("move", applyLod); map.off("move", formsSoon); if (formsTimer != null) window.clearTimeout(formsTimer); map.off("resize", applyLod); stopLoad(); teardown(); };
+    return () => { offMover(); stopSmoothFollow(); offSimClock(); offSatWake(); stopSatWarpTimer(); map.off("move", applyLod); if (formsTimer != null) window.clearTimeout(formsTimer); map.off("resize", applyLod); stopLoad(); teardown(); };
   }, [enabled["orbital_sats"], mapReady, setStatus]);
 
   // EARTH TWIN A1: keep the orbital LOD envelope in sync with the fetched
