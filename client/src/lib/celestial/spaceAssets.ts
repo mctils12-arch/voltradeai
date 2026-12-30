@@ -310,8 +310,11 @@ export interface SpaceTexStats {
 }
 
 export interface SpaceTextureManager {
-  /** begin loading the low tier (serial queue, one asset in flight). */
-  start(): void;
+  /** begin loading the low tier (serial queue, one asset in flight), without the bodies the graphics chip draws from its
+   *  own maps (worlds/). */
+  start(without?: ReadonlySet<string>): void;
+  /** one of those after all: this browser has no WebGL2. */
+  want(id: string): void;
   /** best resident color texture for a body id (moon: highest tier). */
   get(id: string): TexImage | null;
   getMoonBump(): TexImage | null;
@@ -450,7 +453,14 @@ export function createSpaceTextureManager(base: string = SPACE_TEXTURE_BASE): Sp
   }
 
   return {
-    start(): void {
+    want(id: string): void {
+      if (id === "saturn") {
+        enqueue("ring:color", SATURN_RING_FILES.color, DECODE_CAPS.ring, "ring");
+        enqueue("ring:alpha", SATURN_RING_FILES.alpha, DECODE_CAPS.ring, "ring");
+      }
+      if (SPACE_TEXTURE_FILES[id]) enqueue(id, SPACE_TEXTURE_FILES[id], DECODE_CAPS.low, "1k");
+    },
+    start(without?: ReadonlySet<string>): void {
       if (started || disposed) return;
       started = true;
       // hero-first order: sun + moon carry the entry view, ring strips are
@@ -458,11 +468,7 @@ export function createSpaceTextureManager(base: string = SPACE_TEXTURE_BASE): Sp
       enqueue("sun", SPACE_TEXTURE_FILES.sun, DECODE_CAPS.low, "1k");
       enqueue("moon", MOON_TIER_FILES["1k"], DECODE_CAPS.low, "1k");
       enqueue("moon:bump", MOON_BUMP_FILE, DECODE_CAPS.low, "1k");
-      enqueue("ring:color", SATURN_RING_FILES.color, DECODE_CAPS.ring, "ring");
-      enqueue("ring:alpha", SATURN_RING_FILES.alpha, DECODE_CAPS.ring, "ring");
-      for (const id of ["mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]) {
-        enqueue(id, SPACE_TEXTURE_FILES[id], DECODE_CAPS.low, "1k");
-      }
+      for (const id of ["mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]) if (!without?.has(id)) this.want(id);
       enqueue("milkyway", MILKY_WAY_FILE, DECODE_CAPS.milkyway, "2k");
     },
     get(id: string): TexImage | null {

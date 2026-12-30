@@ -264,6 +264,9 @@ import {
 import { getApolloSitesPref } from "./apolloSites.js";
 // THE GPU MOON (2026-12-27): real relief, one tone, redrawn from the live camera every frame. The CPU path above
 // stays for Mars/Mercury/Venus and for a browser with no WebGL2.
+import { WORLDS } from "./worlds/index.js";
+import { mountWorld, type WorldGlobe } from "./worlds/worldGlobe.js";
+import { awayFromRings } from "./worlds/ballMath.js";
 import { mountMoonGlobe, type MoonGlobe, type MoonGlobeStats } from "./moonGlobe.js";
 import { mountMarsGlobe } from "./marsGlobe.js";
 import { MARS_RADIUS_M, marsMinAltitudeM } from "./marsTiles.js";
@@ -576,6 +579,10 @@ export const UPGRADE_CHUNK_PX = 45_000;
 export const MOON_PATCH_ACTIVATE_RADII = 3.5;
 /** below this disc the small sprite is as good as the GPU Moon. */
 const GLOBE_MIN_DISC_PX = 24;
+/** the bodies of worlds/ are light: drawn by the chip from the size where they stop being a dot. */
+const WORLD_MIN_DISC_PX = 6;
+/** clouds that drift while nothing else moves are drawn this often: half the work, and no eye sees it. */
+const CLOUDS_EVERY_MS = 33;
 /** fewest Moon pixels per side, as a share of the full resolution, while frames come late. */
 const GLOBE_SCALE_MIN = 0.55;
 /** where a landing-site flight arrives: low enough that the ground has shape. */
@@ -1462,6 +1469,8 @@ export interface SpaceFrameOptions {
   mountMoon?: typeof mountMoonGlobe;
   /** the same for Mars. */
   mountMars?: typeof mountMarsGlobe;
+  /** the same for every body of worlds/index.ts. */
+  mountWorld?: typeof mountWorld;
   getMapSeam: () => MapSeamState;
   /** apply the anchor to the maplibre canvas; null ⇒ release (dispose). */
   applyEarthAnchor: (a: EarthAnchor | null) => void;
@@ -1683,6 +1692,8 @@ export interface SpaceFrameState {
   /** the GPU Moon: drawn this frame, its resolution share, and its own counters once mounted. */
   moonGlobe: { drew: boolean; scale: number } & Partial<MoonGlobeStats>;
   marsGlobe: { drew: boolean } & Partial<MoonGlobeStats>;
+  /** every body of worlds/ that is loaded. */
+  worlds: Record<string, { drew: boolean } & Partial<MoonGlobeStats>>;
 }
 
 interface FlightState {
@@ -2208,7 +2219,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   // ── the bodies the graphics chip draws, ground and all: each mounted when it becomes worth it, freed when another one
   // is, and on exit ──
-  type Globe = Pick<MoonGlobe, "render" | "ready" | "heightM" | "credits" | "dispose"> & Partial<Pick<MoonGlobe, "standing">> & OnCanvas & { stats(): Partial<MoonGlobeStats> };
+  type Globe = Pick<MoonGlobe, "render" | "ready" | "heightM" | "credits" | "dispose"> & Partial<Pick<MoonGlobe, "standing"> & Pick<WorldGlobe, "box" | "alive">> & OnCanvas & { stats(): Partial<MoonGlobeStats> };
   interface Solid {
     mount: (onUpdate: () => void) => Globe | null;
     globe: Globe | null; tried: boolean;
@@ -2222,6 +2233,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const solids: Record<string, Solid> = {
     moon: { mount: opts.mountMoon ?? mountMoonGlobe, globe: null, tried: false, busy: false, drew: false, minAltM: minAltitudeM, deepM: 9_000 },
     mars: { mount: opts.mountMars ?? mountMarsGlobe, globe: null, tried: false, busy: false, drew: false, minAltM: marsMinAltitudeM, deepM: 8_300 },
+    // the other planets and moons: one file each (worlds/world.ts says how one is added)
+    ...Object.fromEntries(Object.values(WORLDS).filter((w) => defById.has(w.id)).map((w): [string, Solid] => {
+      const R = radiusM(w.id);
+      return [w.id, { mount: (cb) => (opts.mountWorld ?? mountWorld)(w, R, cb), globe: null, tried: false, busy: false, drew: false, minAltM: () => w.lowest * R, deepM: (w.flat ?? 0) * R }];
+    })),
   };
   const solidIds = Object.keys(solids) as RotationBodyId[];
   /** the one whose ground the camera was near in the last picture. */
@@ -2241,6 +2257,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (!b || b.tried) return;
     b.tried = true;
     b.globe = b.mount(() => kick());
+    if (!b.globe) texman.want(id);      // no WebGL2 here: the picture from before
   }
   /** two of them hold a few hundred megabytes on the chip: the one left behind goes, and comes back when flown to. */
   function dropGlobe(id: string): void {
@@ -2265,8 +2282,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const ll = lonLatOf(bodyId, n);
     return g.heightM(ll.lonDeg, ll.latDeg);
   }
-  /** a body with ground to fly over (Moon, Mars, Mercury, Venus); Earth's ground is the live map. */
-  const overGround = (id: string): boolean => id !== anchorDef.id && !!trekBody(id);
+  /** a body to fly low over (ground, or the clouds of worlds/); Earth's ground is the live map. */
+  const overGround = (id: string): boolean => id !== anchorDef.id && (!!trekBody(id) || !!WORLDS[id]);
   /** radius of the ground under the camera's own point. */
   const pivotR = (id: string, n: Vec3): number => radiusM(id) + groundHeightM(id, n) + craftLiftM(id, n);
   /** beside a lander the camera turns about its middle and not the dust under it. */
@@ -2442,7 +2459,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     ringBands = null;
     kick();
   });
-  texman.start();
+  texman.start(new Set(Object.keys(WORLDS)));
 
   // ── B4/B5: focused-close rocky bodies — real Trek tiles → surface patch ──
   // ONE tile manager per body (the B4 Moon + the B5 rocky planets Mars/Mercury/
@@ -2813,12 +2830,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     globe.resize(w, h, dpr);
     b.busy = globe.render(view, {
       realistic, sunlit,
-      mapLight: realistic ? approachLitBlend(d.layoutDistM, R) : 1,
+      // (low over a cloud top or a moon the night stays night, with just enough light to see where you are)
+      mapLight: realistic ? approachLitBlend(d.layoutDistM, R) * (WORLDS[d.id] ? 0.3 : 1) : 1,
     }, globeScale, !inLoop);
     const cv = globe.canvas;
     const sw = Math.max(1, Math.round(cv.width * globeScale));
     const sh = Math.max(1, Math.round(cv.height * globeScale));
-    ctx.drawImage(cv, 0, cv.height - sh, sw, sh, 0, 0, w, h);
+    const part = globe.box, q = dpr * globeScale;
+    if (part) { if (part.w > 0 && part.h > 0) ctx.drawImage(cv, part.x * q, cv.height - sh + part.y * q, part.w * q, part.h * q, part.x, part.y, part.w, part.h); }
+    else ctx.drawImage(cv, 0, cv.height - sh, sw, sh, 0, 0, w, h);
     b.drew = true;
     return true;
   }
@@ -3169,11 +3189,14 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // landings), turned toward the Sun until at least half of it is lit. Swinging past it kept the Moon off the
       // screen for most of the flight and then spun it into view (owner, 2026-12-29).
       if (solids[toId] && len3(outbound) > 1) toDir = litArrivalDir(scale3(away, -1), norm3(sub(pos[sunDef.id], to)), 0.5);
+      // rings are seen from above, on the side the Sun lights, and all of them
+      const hoops = WORLDS[toId]?.view;
+      if (hoops) toDir = awayFromRings(toDir, axisEclOfDate(toId as RotationBodyId, timeMs), norm3(sub(pos[sunDef.id], to)), hoops.offPlaneDeg);
       const { w, h } = cssSize();
       toDist = o?.toDist ?? Math.max(
         MIN_DISTANCE_RADII * radiusM(toId),
         distanceForDiscPx(
-          radiusM(toId),
+          radiusM(toId) * (hoops?.reach ?? 1),
           FRAME_DISC_FRACTION * Math.min(w * freeW, h * freeH),
           perspectiveScalePx(fovDeg, h),
         ),
@@ -3182,7 +3205,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const swing = Math.acos(Math.max(-1, Math.min(1, dot(dir, toDir)))) * RAD;
     // north up on arrival, except at a site near a pole, where any way is as good and a turn is only a turn
     const kept = keepTurn(dir, toDir, headingDeg, CAMERA_UP_ECL, 1);
-    const north = solids[toId] ? northHeading(toId, toDir) : 0;   // (another planet keeps its lean against the orbits)
+    const north = solids[toId] && !WORLDS[toId] ? northHeading(toId, toDir) : 0;   // (another planet keeps its lean against the orbits)
     const toHeading = o?.siteClaim ? north + wrap180(kept - north) * keepTurnShare(toDir, CAMERA_UP_ECL) : north;
     headGoal = leanGoal = null;
     const way = toId === focusId ? null : shootPath(len3(sub(to, from)), Math.max(1, dist - pivotR(focusId, dir)), Math.max(1, toDist - pivotR(toId, toDir)), swing);
@@ -3406,9 +3429,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const d = drawn.find((x) => x.id === id);
       if (!d) continue;
       const close = d.layoutDistM < 4 * radiusM(id), bound = focusId === id || flight?.toId === id;
-      if (bound || (!d.behind && d.discPx >= 48)) ensureGlobe(id);
-      else if (solids[id].globe && d.discPx < 24 && solidIds.some((o) => o !== id && (focusId === o || flight?.toId === o))) dropGlobe(id);
-      if (globeOn(id) && (close || d.discPx >= GLOBE_MIN_DISC_PX)) { onGpu.add(id); if (close) nearD = d; }
+      if (bound || (!d.behind && d.discPx >= (WORLDS[id] ? 2 * WORLD_MIN_DISC_PX : 48))) ensureGlobe(id);
+      else if (solids[id].globe && d.discPx < (WORLDS[id] ? WORLD_MIN_DISC_PX : 24) && solidIds.some((o) => o !== id && (focusId === o || flight?.toId === o))) dropGlobe(id);
+      if (globeOn(id) && (close || d.discPx >= (WORLDS[id] ? WORLD_MIN_DISC_PX : GLOBE_MIN_DISC_PX))) { onGpu.add(id); if (close) nearD = d; }
     }
     const painted = nearD && !onScreen.includes(nearD) ? drawn.filter((d) => d === nearD || onScreen.includes(d)) : onScreen;
 
@@ -3425,7 +3448,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const r = d.discPx / 2;
       // Saturn's rings: the back half paints under the disc, the front
       // half over it (painter's split at the planet's center depth)
-      const rings = d.id === "saturn" && d.discPx >= 6 ? ringBandsNow() : null;
+      const rings = d.id === "saturn" && d.discPx >= 6 && !onGpu.has("saturn") ? ringBandsNow() : null;
       let ringEdges: ({ x: number; y: number; depth: number } | null)[][] | null = null;
       // B6 planet-shadow-on-rings: per-edge×segment flag — true when that ring
       // vertex sits in Saturn's OWN shadow (its umbra cast across the rings),
@@ -4070,13 +4093,16 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       nearId,
       moonGlobe: { drew: solids.moon.drew, scale: globeScale, ...(solids.moon.globe?.stats() ?? {}) },
       marsGlobe: { drew: solids.mars.drew, ...(solids.mars.globe?.stats() ?? {}) },
+      worlds: Object.fromEntries(solidIds.filter((id) => WORLDS[id] && solids[id].globe).map((id) => [id, { drew: solids[id].drew, ...solids[id].globe!.stats() }])),
     };
   }
 
   // ── rAF only while something moves — idle frames cost nothing ──
   let rafId = 0, inLoop = false;
+  let cloudTimer: ReturnType<typeof setTimeout> | null = null;
   let lastInputAt = 0;
   function kick(): void {
+    if (cloudTimer) { clearTimeout(cloudTimer); cloudTimer = null; }
     if (rafId || disposed || exited) return;
     const loop = (): void => {
       rafId = 0;
@@ -4111,6 +4137,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       } else {
         lastLoopAt = 0;
         if (nearOrDrawn() && (globeScale < 1 || solidIds.some((id) => solids[id].drew && globeOf(id)!.stats().plain))) { globeScale = 1; draw(); }   // at rest: every pixel, and smooth edges
+        if (solidIds.some((id) => solids[id].drew && globeOf(id)!.alive)) cloudTimer = setTimeout(kick, Math.max(0, CLOUDS_EVERY_MS - 16));
       }
     };
     rafId = requestAnimationFrame(loop);
@@ -4842,6 +4869,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     dispose(): void {
       if (disposed) return;
       disposed = true;
+      if (cloudTimer) clearTimeout(cloudTimer);
       if (rafId) cancelAnimationFrame(rafId);
       rafId = 0;
       try { ro?.disconnect(); } catch { /* already gone */ }
