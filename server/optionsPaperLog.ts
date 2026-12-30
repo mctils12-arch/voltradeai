@@ -473,7 +473,9 @@ export function bootPaperLog(env: NodeJS.ProcessEnv = process.env, intervalMs = 
       began = true;
       beat("options_paper_log", "start");
       const r = await runDay(day, captured, { env });
-      beat("options_paper_log", "finish", "ok", `${r.day}: ${r.opened} opened, ${r.closed} closed; ${r.summary}`);
+      const line = `${r.day}: ${r.opened} opened, ${r.closed} closed; ${r.summary}`;
+      console.log(`[optionsPaperLog] ${line}`);
+      beat("options_paper_log", "finish", "ok", line);
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
       console.error("[optionsPaperLog]", msg);

@@ -55,6 +55,21 @@ export const CHAIN_RUN_BEFORE_ET_MINUTES = 18 * 60 + 30; // 18:30 ET (exclusive)
 /** Scheduler tick: a stat per tick, short enough to land inside the window. */
 export const CHAIN_TICK_MS = 5 * 60_000;
 
+/** SECOND TRY FOR REFUSED NAMES ([REPAIR 2026-12-29]). Alpaca counts requests
+ *  per minute for the whole account. The bot's own scan spends that count when
+ *  it overlaps this capture, and each name was asked once: 25, 31 and 24 of 420
+ *  names were refused (HTTP 429) on 2026-12-23, 24 and 29, the first in line
+ *  (SPY, QQQ, AAPL) on two of them. A refused name now waits for a new minute
+ *  and is asked again. A round ends at its first refusal, so in a spent minute
+ *  it costs the scan one request, and it asks slowly otherwise. */
+export const CHAIN_RETRY_WAIT_MS = 65_000;
+export const CHAIN_RETRY_ROUNDS = 5;
+export const CHAIN_RETRY_GAP_MS = 1_500;
+const pause = (ms: number) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve());
+
+/** Alpaca answered "too many requests this minute": nothing is wrong with the name. */
+export class ChainRefused extends Error {}
+
 export function chainEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.ALPACA_KEY && env.ALPACA_SECRET);
 }
@@ -443,6 +458,7 @@ export async function fetchChainPages(
   let pages = 0;
   while (pages < maxPages) {
     const r = await fetchImpl(snapshotUrl(u, token, w), { headers });
+    if (r.status === 429) throw new ChainRefused(`alpaca chain ${u}: HTTP 429`);
     if (!r.ok) throw new Error(`alpaca chain ${u}: HTTP ${r.status}`);
     const d = await r.json();
     pages++;
@@ -516,6 +532,8 @@ export interface ChainRunOpts {
   baseDir?: string;
   /** pause between underlyings (politeness on the data API); tests pass 0 */
   sleepMs?: number;
+  /** wait for a new minute before a refused request is repeated; 0 when a test passes sleepMs */
+  retryWaitMs?: number;
   /** CSP-universe cache JSON; default reads it from the volume */
   cacheJson?: unknown;
 }
@@ -527,7 +545,7 @@ export interface ChainRunOpts {
 export async function runDailyChainArchive(
   env: NodeJS.ProcessEnv = process.env, fetchImpl: FetchFn = fetch as any,
   positionSymbols: string[] = [], nowMs = Date.now(), opts: ChainRunOpts = {},
-): Promise<{ day: string; underlyings: number; contracts: number; failures: number; truncated: string[]; spots: number }> {
+): Promise<{ day: string; underlyings: number; contracts: number; failures: number; refused: string[]; recovered: number; truncated: string[]; spots: number }> {
   let cache: any = opts.cacheJson ?? null;
   if (opts.cacheJson === undefined) {
     const cp = universeCachePath();
@@ -549,21 +567,47 @@ export async function runDailyChainArchive(
   // capture-time spot (stored on every record; also the strike band's
   // centre — the CSP cache's price is up to a session stale and is null for
   // the pinned index names, which is why SPY's band never applied)
-  const spots = await fetchSpots(unders.map((x) => x.sym), env, fetchImpl);
-  for (const { sym, spot } of unders) {
+  const retryWaitMs = opts.retryWaitMs ?? (opts.sleepMs === undefined ? CHAIN_RETRY_WAIT_MS : 0);
+  const syms = unders.map((x) => x.sym);
+  let spots = await fetchSpots(syms, env, fetchImpl);
+  if (syms.length && !spots.size) { // no price at all = the call was refused or broke: one more try, in a new minute
+    await pause(retryWaitMs);
+    spots = await fetchSpots(syms, env, fetchImpl);
+  }
+  /** true = refused for the minute's count. A chain is written only when whole, so asking again never doubles it. */
+  const capture = async ({ sym, spot }: { sym: string; spot: number | null }): Promise<boolean> => {
     try {
       const live = spots.get(sym) ?? null;
       const got = await fetchChainPages(sym, live ?? spot, env, fetchImpl, nowMs, CHAIN_MAX_PAGES, live);
       if (got.truncated) truncated.push(sym);
       contracts += archiveChainRecords(got.records, opts.baseDir, nowMs, staged);
+      return false;
     } catch (e: any) {
+      if (e instanceof ChainRefused) return true;
       failures++;
       console.error(`[optionchains] ${sym}:`, e?.message || e);
+      return false;
     }
-    if (sleepMs > 0) await new Promise((r) => setTimeout(r, sleepMs)); // stay polite on the data API
+  };
+  let waiting: typeof unders = [];
+  for (const x of unders) {
+    if (await capture(x)) waiting.push(x);
+    await pause(sleepMs); // stay polite on the data API
   }
-  console.log(`[optionchains] ${day}: staged ${contracts} contracts across ${unders.length} underlyings (${failures} failed, ${truncated.length} truncated${truncated.length ? `: ${truncated.join(",")}` : ""})`);
-  return { day, underlyings: unders.length, contracts, failures, truncated, spots: spots.size };
+  const refusedFirst = waiting.length;
+  for (let round = 0; waiting.length && round < CHAIN_RETRY_ROUNDS; round++) {
+    await pause(retryWaitMs);
+    let done = 0;
+    while (done < waiting.length && !(await capture(waiting[done]))) {
+      done++;
+      await pause(retryWaitMs > 0 ? CHAIN_RETRY_GAP_MS : 0);
+    }
+    waiting = waiting.slice(done);
+  }
+  const refused = waiting.map((x) => x.sym);
+  failures += refused.length;
+  console.log(`[optionchains] ${day}: staged ${contracts} contracts across ${unders.length} underlyings (${failures} failed, ${truncated.length} truncated${truncated.length ? `: ${truncated.join(",")}` : ""})${refusedFirst ? `; ${refusedFirst} refused at first, still missing: ${refused.join(",") || "none"}` : ""}`);
+  return { day, underlyings: unders.length, contracts, failures, refused, recovered: refusedFirst - refused.length, truncated, spots: spots.size };
 }
 
 /** Capture the ET trading date of nowMs exactly once: skip when already
@@ -587,6 +631,8 @@ export async function captureTradingDay(
     day, captured_at: new Date(nowMs).toISOString(), label: "ET trading date",
     underlyings: r.underlyings, contracts: r.contracts, failures: r.failures, feed: "indicative",
     scope: { max_dte_days: CHAIN_MAX_DTE_DAYS, strike_band: CHAIN_STRIKE_BAND, max_pages: CHAIN_MAX_PAGES },
+    refused: r.refused, // still "too many requests" after every try: missing from this day, by name
+    recovered: r.recovered, // refused at first, saved on a later try
     truncated: r.truncated, // underlyings whose chain hit the page cap — incomplete, by name
     schema_version: 2, // + gamma, vol, spot per record (oi stays null: not in the indicative feed)
     spots_known: r.spots, spot_feed: resolveAlpacaFeed(env.ALPACA_DATA_FEED),

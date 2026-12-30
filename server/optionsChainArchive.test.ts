@@ -267,7 +267,7 @@ test("total failure stages nothing and claims nothing (retry next tick)", async 
 });
 
 // ── [REPAIR 2026-10-27, audit §2.4 defect 2] full index chains (pagination) ──
-import { fetchChainPages, chainQueryWindow, CHAIN_MAX_PAGES } from "./optionsChainArchive";
+import { fetchChainPages, chainQueryWindow, CHAIN_MAX_PAGES, CHAIN_RETRY_ROUNDS, CHAIN_RETRY_WAIT_MS, CHAIN_RETRY_GAP_MS } from "./optionsChainArchive";
 
 /** A paged chain like SPY's: `n` pages in OCC order (nearest expiry first),
  *  one in-scope contract per page, each a later expiry than the last. */
@@ -405,4 +405,82 @@ test("capture: a failed spot call never costs the day's chains (spot null, band 
   assert.ok(rows.every((x) => x.spot === null));
   assert.equal((await fetchSpots([], {} as any, marketFake([]) as any)).size, 0, "no symbols → no call");
   fs.rmSync(dir, { recursive: true, force: true });
+});
+
+// ── [REPAIR 2026-12-29] names refused for the minute's request count ────────
+
+/** SPY/QQQ/IWM, each refused (429) the first `n[sym]` times it is asked. */
+function refusingFake(n: Record<string, number>, asked: string[], spotRefusals = 0, status = 429) {
+  let spotLeft = spotRefusals;
+  const left = { ...n };
+  return async (url: string) => {
+    if (url.includes("/v2/stocks/snapshots")) {
+      asked.push("spot");
+      if (spotLeft-- > 0) return { ok: false, status: 429, json: async () => ({ message: "too many requests." }) };
+      return { ok: true, status: 200, json: async () => ({ SPY: { latestTrade: { p: 100 } }, QQQ: { latestTrade: { p: 100 } }, IWM: { latestTrade: { p: 100 } } }) };
+    }
+    const u = /snapshots\/([A-Z]+)\?/.exec(url)![1];
+    asked.push(u);
+    if ((left[u] ?? 0) > 0) { left[u]--; return { ok: false, status, json: async () => ({}) }; }
+    return { ok: true, status: 200, json: async () => ({ snapshots: { [`${u}261120P00100000`]: { latestQuote: { bp: 1, ap: 1.1 } } } }) };
+  };
+}
+async function refusedRun(n: Record<string, number>, spotRefusals = 0, status = 429) {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chains-refused-"));
+  const asked: string[] = [];
+  const r = await captureTradingDay({} as any, refusingFake(n, asked, spotRefusals, status) as any, [], ET(16, 32), { baseDir: dir, sleepMs: 0, cacheJson: null });
+  const fp = chainDayFile("2026-10-27", dir), side = chainCapturedFile("2026-10-27", dir);
+  const rows = fs.existsSync(fp) ? lines(fp).map((l) => JSON.parse(l)) : [];
+  const sidecar = fs.existsSync(side) ? JSON.parse(fs.readFileSync(side, "utf8")) : null;
+  fs.rmSync(dir, { recursive: true, force: true });
+  return { r, asked, rows, sidecar };
+}
+
+test("a refused name is asked again and saved once; the names that answered are not asked twice", async () => {
+  const { r, asked, rows, sidecar } = await refusedRun({ SPY: 1, QQQ: 1 });
+  assert.equal(r.status, "published");
+  assert.equal(r.failures, 0);
+  assert.deepEqual(asked, ["spot", "SPY", "QQQ", "IWM", "SPY", "QQQ"]);
+  assert.deepEqual(rows.map((x) => x.u).sort(), ["IWM", "QQQ", "SPY"], "one row each, none doubled");
+  assert.deepEqual([sidecar.failures, sidecar.recovered, sidecar.refused], [0, 2, []]);
+});
+
+test("a round of second tries ends at its first refusal, so a spent minute costs one request", async () => {
+  const { asked, sidecar } = await refusedRun({ SPY: 3, QQQ: 1 });
+  assert.deepEqual(asked, ["spot", "SPY", "QQQ", "IWM", "SPY", "SPY", "SPY", "QQQ"]);
+  assert.equal(sidecar.recovered, 2);
+});
+
+test("a name refused every time stops after the last round, is named, and does not cost the others the day", async () => {
+  const { r, asked, rows, sidecar } = await refusedRun({ SPY: 99 });
+  assert.equal(r.status, "published");
+  assert.equal(asked.filter((x) => x === "SPY").length, 1 + CHAIN_RETRY_ROUNDS);
+  assert.deepEqual(rows.map((x) => x.u).sort(), ["IWM", "QQQ"]);
+  assert.deepEqual([sidecar.failures, sidecar.recovered, sidecar.refused], [1, 0, ["SPY"]]);
+});
+
+test("everything refused: the day is not claimed, as before", async () => {
+  const { r, sidecar } = await refusedRun({ SPY: 99, QQQ: 99, IWM: 99 });
+  assert.equal(r.status, "unclaimed");
+  assert.equal(sidecar, null);
+});
+
+test("any other error is not asked again", async () => {
+  const { r, asked, sidecar } = await refusedRun({ SPY: 1 }, 0, 422);
+  assert.equal(r.failures, 1);
+  assert.equal(asked.filter((x) => x === "SPY").length, 1);
+  assert.deepEqual(sidecar.refused, []);
+});
+
+test("a refused price call is asked once more before the chains, so the day keeps its prices", async () => {
+  const { asked, rows } = await refusedRun({}, 1);
+  assert.deepEqual(asked.slice(0, 3), ["spot", "spot", "SPY"]);
+  assert.ok(rows.every((x) => x.spot === 100));
+  assert.ok((await refusedRun({}, 9)).rows.every((x) => x.spot === null), "still refused: the chains are saved without it");
+});
+
+test("the second tries wait for a new minute, go slowly, and end well inside the capture window", () => {
+  assert.ok(CHAIN_RETRY_WAIT_MS > 60_000, "Alpaca's count is per minute");
+  assert.ok(60_000 / CHAIN_RETRY_GAP_MS <= 40, "at most 40 names a minute, the account's scan needs the rest");
+  assert.ok((CHAIN_RETRY_ROUNDS + 1) * CHAIN_RETRY_WAIT_MS < 10 * 60_000);
 });

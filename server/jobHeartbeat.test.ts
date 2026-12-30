@@ -351,8 +351,23 @@ test("publicJobsView: every registered job, its verdict and schedule, a closed c
   const text = JSON.stringify(v);
   assert.ok(!text.includes("/secret/path") && !text.includes("Traceback"), "no detail from a failed or running job");
   for (const j of v.jobs) {
-    assert.deepEqual(Object.keys(j).sort(), ["disabled", "error_class", "id", "label", "last_finish_at", "last_start_at", "last_status", "recent_errors", "running", "schedule", "status"], "the shape is closed: adding a field is a decision about a public route");
+    assert.deepEqual(Object.keys(j).sort(), ["disabled", "error_class", "id", "label", "last_finish_at", "last_start_at", "last_status", "recent_errors", "result", "running", "schedule", "status"], "the shape is closed: adding a field is a decision about a public route");
   }
+});
+
+test("publicJobsView: a good run's numbers are shown for two jobs, only in their fixed form", () => {
+  const see = (job: string, detail: string, status: "ok" | "error" = "ok") => publicJobsView(evaluate(TUE_10ET, { version: 1, jobs: {
+    [job]: [{ startedAt: TUE_10ET - 2 * MIN, finishedAt: TUE_10ET - MIN, status, detail }],
+  } }, JOB_REGISTRY, ctx)).jobs.find((j) => j.id === job)!.result;
+  const log = "2026-12-29: 10 opened, 0 closed; 10 puts logged, 10 open; tested rule 0 of 900 finished";
+  assert.equal(see("options_paper_log", log), log);
+  const over = "2027-11-02: 0 opened, 3 closed; test over on 2027-11-01: not passed on 901 puts, 12 still open";
+  assert.equal(see("options_paper_log", over), over);
+  const chain = "2026-12-29 published: 92169 contracts, 420 underlyings, 24 failed";
+  assert.equal(see("options_chain_archive", chain), chain);
+  assert.equal(see("options_paper_log", `${log} /secret/path`), null, "the whole line must match");
+  assert.equal(see("options_paper_log", log, "error"), null, "a failed run shows its cause only");
+  assert.equal(see("tier2_scan", log), null, "no other job shows its line");
 });
 
 test("publicJobsView: a job switched off by an environment switch is marked disabled and the switch is not named", () => {
