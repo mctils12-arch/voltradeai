@@ -78,6 +78,7 @@ except ImportError:  # pragma: no cover — storage_config is always present in 
     FORECAST_SCORES_PATH = os.path.join(_d, "voltrade_forecast_scores.jsonl")
     FORECAST_DAILY_LIVE_PATH = os.path.join(_d, "voltrade_forecast_daily_live.json")
 
+import alpaca_feed
 import forecast_range as FR
 
 log = logging.getLogger("voltrade.forecast")
@@ -124,6 +125,17 @@ DAILY_CLIM_MIN = 250
 DAILY_PREOPEN_FROM_ET = (18, 45)        # after the options archive's 16:30-18:30 ET capture
 DAILY_VIX_CUTOFF_ET = (8, 0)            # on D: stop waiting for the d0 VIX close
 DAILY_LIVE_FETCH_DAYS = 60
+# SCORING TAPE (2026-12-29, [RULE-REVIEW]). bars_feed() is "iex" on this
+# account's plan, and an IEX daily close is the last trade on ONE exchange: on
+# a thin name it can be hours old and several percent from the real close
+# (2026-12-28: VEEE 7.06 on IEX, 7.55 on the consolidated tape). A finished
+# session's consolidated bars are free on the same plan (server/pricePanel.ts
+# reads them nightly), so every score is computed from them. Older scores are
+# never rewritten: a "rescore" line sits beside each one (rescore_consolidated).
+SCORE_FEED = alpaca_feed.FINISHED_BARS_FEED
+SCORE_TAPE_DELAY_MIN = 20               # the plan refuses consolidated data younger than 15 minutes
+SPOT_CHECK_BATCHES = 40                 # minute-bar requests per run (one per intraday batch time)
+SPOT_CHECK_LOOKBACK_MIN = 30
 DAILY_REPORT_SESSIONS = 30
 SESSION_OPEN_ET = (9, 30)
 SESSION_CLOSE_ET = (16, 0)
@@ -450,9 +462,21 @@ def load_store(path: Optional[str] = None, scores_path: Optional[str] = None,
         elif r.get("kind") == "forecast":
             forecasts.setdefault(rid, r)
     scores: Dict[str, dict] = {}
+    again: Dict[str, dict] = {}
     for r in _read_jsonl(scores_path or FORECAST_SCORES_PATH):
-        if r.get("kind") == "score" and r.get("id") and mine(r):
+        if not r.get("id") or not mine(r):
+            continue
+        if r.get("kind") == "score":
             scores.setdefault(r["id"], r)
+        elif r.get("kind") == "rescore":
+            again.setdefault(r["id"], r)
+    # A resolved rescore (consolidated tape) is the score every reader sees; the
+    # original stays on disk and travels with it under "first".
+    for rid, r in again.items():
+        if rid in scores and r.get("status") == "resolved":
+            scores[rid] = {**r, "kind": "score", "first": scores[rid]}
+        elif rid in scores:
+            scores[rid] = {**scores[rid], "rescore_status": r.get("status")}
     return list(batches.values()), list(forecasts.values()), scores
 
 
@@ -467,6 +491,35 @@ def _default_fetch(symbols: List[str], start: str, end: str, deadline: Optional[
 
 
 FetchFn = Callable[[List[str], str, str, Optional[float]], Tuple[Dict[str, List[dict]], set]]
+
+
+def _utc_iso(dt: datetime) -> str:
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def consolidated_fetch(now: datetime, adjustment: str = "split") -> FetchFn:
+    """A FetchFn over the CONSOLIDATED tape (SCORE_FEED) for finished sessions.
+    The window ends SCORE_TAPE_DELAY_MIN before `now`, which the plan serves.
+    Symbols that request does not return are asked for once more with the end
+    set to the ET day before today — the window the price panel proves works
+    every night — so a refusal of today's bar only delays today's calls by one
+    run. It never falls back to IEX: a call without a consolidated close stays
+    pending instead of being scored on one exchange's last trade."""
+    def fetch(symbols: List[str], start: str, end: str, deadline: Optional[float]) -> Tuple[Dict[str, List[dict]], set]:
+        from shadow_portfolio import _fetch_bars_paginated
+        out: Dict[str, List[dict]] = {}
+        todo = list(symbols)
+        yesterday = (_et(now).date() - timedelta(days=1)).isoformat()
+        for stop in (_utc_iso(now - timedelta(minutes=SCORE_TAPE_DELAY_MIN)), yesterday):
+            if not todo or stop[:10] < start[:10]:
+                break
+            failed: set = set()
+            got = _fetch_bars_paginated(todo, start, stop, deadline=deadline, unfetched=failed,
+                                        feed=SCORE_FEED, adjustment=adjustment)
+            out.update({s: b for s, b in got.items() if s not in failed})
+            todo = [s for s in todo if s in failed]
+        return out, set(todo)
+    return fetch
 
 
 def _norm_symbol(s: Any) -> Optional[str]:
@@ -968,23 +1021,32 @@ def score_one(fc: dict, bars: List[dict]) -> Optional[dict]:
 
 def score_matured(now: Optional[datetime] = None, fetch: Optional[FetchFn] = None,
                   time_budget_s: float = 60.0, path: Optional[str] = None,
-                  scores_path: Optional[str] = None) -> dict:
+                  scores_path: Optional[str] = None, fetch_raw: Optional[FetchFn] = None) -> dict:
     """Resolve every WEEKLY forecast whose 5th session has closed, then every
     DAILY call whose session has closed (score_daily, stats under "daily").
     Append-only; a fetch failure is retried next run (never a strike); a name
     with no price data SCORE_GIVE_UP_DAYS past its horizon gets a terminal
     no_price_data line, excluded from every statistic. The top-level stats
-    stay the weekly ones."""
+    stay the weekly ones.
+
+    Prices are the consolidated tape's (consolidated_fetch). Time left after
+    the new scores goes to the older IEX scores (rescore_consolidated) and to
+    the intraday starting prices (check_intraday_spots), each once per call."""
     now = now or datetime.now(timezone.utc)
-    fetch = fetch or _default_fetch
+    feed = None if fetch else SCORE_FEED        # an injected fetch (tests) names no tape
+    if fetch is None:
+        fetch, fetch_raw = consolidated_fetch(now), consolidated_fetch(now, "raw")
     deadline = time.monotonic() + max(5.0, float(time_budget_s))
-    stats = _score_weekly(now, fetch, deadline, path, scores_path)
-    stats["daily"] = score_daily(now, fetch, deadline, path, scores_path)
+    stats = _score_weekly(now, fetch, deadline, path, scores_path, feed)
+    stats["daily"] = score_daily(now, fetch, deadline, path, scores_path, fetch_raw, feed)
+    if feed:
+        stats["rescore"] = rescore_consolidated(now, fetch, fetch_raw, deadline, path, scores_path)
+        stats["spots"] = check_intraday_spots(now, minute_fetch(), deadline, path, scores_path)
     return stats
 
 
 def _score_weekly(now: datetime, fetch: FetchFn, deadline: float, path: Optional[str],
-                  scores_path: Optional[str]) -> dict:
+                  scores_path: Optional[str], feed: Optional[str] = None) -> dict:
     _, forecasts, scores = load_store(path, scores_path)
     stats = {"open": 0, "resolved": 0, "pending": 0, "gave_up": 0, "fetch_errors": 0}
     todo = [f for f in forecasts if f["id"] not in scores]
@@ -1013,6 +1075,8 @@ def _score_weekly(now: datetime, fetch: FetchFn, deadline: float, path: Optional
                 stats["pending"] += 1
             continue
         s["scored_at"] = now.astimezone(timezone.utc).isoformat()
+        if feed:
+            s["price_feed"] = feed
         out.append(s)
         stats["resolved"] += 1
     _append_lines(scores_path or FORECAST_SCORES_PATH, out)
@@ -1020,11 +1084,16 @@ def _score_weekly(now: datetime, fetch: FetchFn, deadline: float, path: Optional
 
 
 # ── daily scoring (measurement code — keep it plain) ────────────────────────
-def score_daily_one(fc: dict, bars: List[dict]) -> Optional[dict]:
+def score_daily_one(fc: dict, bars: List[dict], raw_bars: Optional[List[dict]] = None) -> Optional[dict]:
     """The score of one daily call from completed, ascending bars, or None
     while the session's bar is not final. realized = base_close * (C_D /
     C_d0) from ONE fetched series (split-robust), compared with the stored
-    spot (the d0 close for a pre-open call, the live price for an intraday one)."""
+    spot (the d0 close for a pre-open call, the live price for an intraday one).
+
+    raw_bars (unadjusted bars, optional): an INTRADAY call's spot is a dollar
+    price seen during D, so its realized close is D's own unadjusted close.
+    Going through base_close would carry the base close's error into the
+    result when base_close came from another tape than `bars`."""
     days = [_bar_day(b) for b in bars]
     try:
         i0 = days.index(fc["base_date"])
@@ -1036,6 +1105,11 @@ def score_daily_one(fc: dict, bars: List[dict]) -> Optional[dict]:
     c0, c1 = float(bars[i0]["c"]), float(bars[i1]["c"])
     realized = float(fc["base_close"]) * (c1 / c0)
     spot = float(fc["spot"])
+    if raw_bars is not None and fc.get("timing") != "pre_open":
+        raw = next((float(b["c"]) for b in raw_bars if _bar_day(b) == fc["session"]), None)
+        if raw is None:
+            return None
+        realized = raw
     up = int(c1 > c0) if fc.get("timing") == "pre_open" else int(realized > spot)
     y = math.log(realized / spot)
     p = float(fc["p_up"])
@@ -1053,7 +1127,8 @@ def score_daily_one(fc: dict, bars: List[dict]) -> Optional[dict]:
 
 
 def score_daily(now: datetime, fetch: FetchFn, deadline: float, path: Optional[str] = None,
-                scores_path: Optional[str] = None) -> dict:
+                scores_path: Optional[str] = None, fetch_raw: Optional[FetchFn] = None,
+                feed: Optional[str] = None) -> dict:
     """Resolve every daily call whose session has closed (append-only; a
     fetch failure is retried; no data SCORE_GIVE_UP_DAYS after the session
     gives a terminal no_price_data line, excluded from every statistic)."""
@@ -1067,13 +1142,19 @@ def score_daily(now: datetime, fetch: FetchFn, deadline: float, path: Optional[s
     start = (min(date.fromisoformat(c["base_date"]) for c in due) - timedelta(days=7)).isoformat()
     syms = sorted({c["symbol"] for c in due})
     raw, unfetched = fetch(syms, start, now.date().isoformat(), deadline)
+    unadj: Dict[str, List[dict]] = {}
+    intr = sorted({c["symbol"] for c in due if c.get("timing") != "pre_open"})
+    if fetch_raw is not None and intr:
+        unadj, u2 = fetch_raw(intr, start, now.date().isoformat(), deadline)
+        unfetched = set(unfetched) | set(u2)
     out: List[dict] = []
     today = _et(now).date()
     for c in due:
         if c["symbol"] in unfetched:
             stats["fetch_errors"] += 1
             continue
-        s = score_daily_one(c, completed_bars(raw.get(c["symbol"]) or [], now))
+        s = score_daily_one(c, completed_bars(raw.get(c["symbol"]) or [], now),
+                            None if fetch_raw is None else completed_bars(unadj.get(c["symbol"]) or [], now))
         if s is None:
             if (today - date.fromisoformat(c["session"])).days > SCORE_GIVE_UP_DAYS:
                 out.append({"kind": "score", "horizon": "daily", "id": c["id"], "status": "no_price_data"})
@@ -1082,9 +1163,114 @@ def score_daily(now: datetime, fetch: FetchFn, deadline: float, path: Optional[s
                 stats["pending"] += 1
             continue
         s["scored_at"] = now.astimezone(timezone.utc).isoformat()
+        if feed:
+            s["price_feed"] = feed
         out.append(s)
         stats["resolved"] += 1
     _append_lines(scores_path or FORECAST_SCORES_PATH, out)
+    return stats
+
+
+# ── the older scores again, on the consolidated tape (2026-12-29) ───────────
+_KEEP_FIRST = ("status", "resolved_date", "realized_ret_pct", "outcome_up", "hit", "in_range", "brier",
+               "interval_score", "interval_score_clim")
+
+
+def rescore_consolidated(now: datetime, fetch: FetchFn, fetch_raw: Optional[FetchFn], deadline: float,
+                         path: Optional[str] = None, scores_path: Optional[str] = None) -> dict:
+    """Score every call whose stored score names no tape (all of them were IEX)
+    once more from consolidated bars, with the SAME rule (score_one /
+    score_daily_one). Appends one "rescore" line per call and changes no old
+    line; load_store() then serves the new score with the old one under
+    "first". A name the consolidated tape has no bars for gets a terminal
+    "unavailable" line and keeps its old score. A failed fetch is retried on
+    the next run. `base_gap_pct` = the stored base close against the
+    consolidated one (None across a split)."""
+    stats = {"todo": 0, "rescored": 0, "unavailable": 0, "fetch_errors": 0}
+    for horizon in ("daily", "weekly"):
+        _, calls, scores = load_store(path, scores_path, horizon=horizon)
+        todo = [c for c in calls if c["id"] in scores and not scores[c["id"]].get("price_feed")
+                and "rescore_status" not in scores[c["id"]]]
+        stats["todo"] += len(todo)
+        if not todo:
+            continue
+        start = (min(date.fromisoformat(c["base_date"]) for c in todo) - timedelta(days=7)).isoformat()
+        syms = sorted({c["symbol"] for c in todo})
+        bars, bad = fetch(syms, start, now.date().isoformat(), deadline)
+        unadj, bad2 = fetch_raw(syms, start, now.date().isoformat(), deadline) if fetch_raw else ({}, set())
+        out: List[dict] = []
+        for c in todo:
+            sym = c["symbol"]
+            if sym in bad or sym in bad2:
+                stats["fetch_errors"] += 1
+                continue
+            b, u = completed_bars(bars.get(sym) or [], now), completed_bars(unadj.get(sym) or [], now)
+            s = score_daily_one(c, b, u if fetch_raw else None) if horizon == "daily" else score_one(c, b)
+            line = {"kind": "rescore", "id": c["id"], "scored_at": now.astimezone(timezone.utc).isoformat(),
+                    "price_feed": SCORE_FEED}
+            if horizon == "daily":
+                line["horizon"] = "daily"
+            if s is None:
+                out.append({**line, "status": "unavailable"})
+                stats["unavailable"] += 1
+                continue
+            base = float(c.get("base_close") or c.get("spot") or 0)
+            real = next((float(x["c"]) for x in u if _bar_day(x) == c["base_date"]), None)
+            gap = (base / real - 1) * 100 if real and base > 0 and 0.67 < base / real < 1.5 else None
+            out.append({**s, **line, "status": "resolved", "base_gap_pct": round(gap, 4) if gap is not None else None})
+            stats["rescored"] += 1
+        _append_lines(scores_path or FORECAST_SCORES_PATH, out)
+    return stats
+
+
+MinuteFetch = Callable[[List[str], str, str, Optional[float]], Tuple[Dict[str, List[dict]], set]]
+
+
+def minute_fetch() -> MinuteFetch:
+    """Consolidated 1-minute bars, unadjusted (what the tape showed)."""
+    def fetch(symbols: List[str], start: str, end: str, deadline: Optional[float]) -> Tuple[Dict[str, List[dict]], set]:
+        from shadow_portfolio import _fetch_bars_paginated
+        bad: set = set()
+        got = _fetch_bars_paginated(symbols, start, end, deadline=deadline, unfetched=bad,
+                                    feed=SCORE_FEED, adjustment="raw", timeframe="1Min")
+        return got, bad
+    return fetch
+
+
+def check_intraday_spots(now: datetime, fetch: MinuteFetch, deadline: float, path: Optional[str] = None,
+                         scores_path: Optional[str] = None, max_batches: int = SPOT_CHECK_BATCHES) -> dict:
+    """The price an intraday call STARTED from is IEX's last trade. This records,
+    once per resolved intraday call, the consolidated price at that same minute
+    (the last 1-minute close in the SPOT_CHECK_LOOKBACK_MIN before made_at) as a
+    "spotcheck" line. It changes no score; daily_report() shows how far the
+    starting prices were off and what the result is from the real price."""
+    _, calls, scores = load_store(path, scores_path, horizon="daily")
+    have = {r.get("id") for r in _read_jsonl(scores_path or FORECAST_SCORES_PATH) if r.get("kind") == "spotcheck"}
+    groups: Dict[str, List[dict]] = {}
+    for c in calls:
+        if c.get("timing") == "intraday" and c["id"] not in have and scores.get(c["id"], {}).get("status") == "resolved":
+            groups.setdefault(str(c.get("made_at")), []).append(c)
+    stats = {"todo": sum(len(g) for g in groups.values()), "checked": 0, "no_trade": 0, "fetch_errors": 0}
+    for made in sorted(groups)[:max_batches]:
+        try:
+            at = datetime.fromisoformat(made)
+        except ValueError:
+            log.warning("forecast spot check: unreadable made_at %r", made)
+            continue
+        group = groups[made]
+        got, bad = fetch(sorted({c["symbol"] for c in group}), _utc_iso(at - timedelta(minutes=SPOT_CHECK_LOOKBACK_MIN)),
+                         _utc_iso(at - timedelta(minutes=1)), deadline)     # a bar stamped t covers t..t+1min
+        out = []
+        for c in group:
+            if c["symbol"] in bad:
+                stats["fetch_errors"] += 1
+                continue
+            px = next((float(b["c"]) for b in reversed(got.get(c["symbol"]) or []) if isinstance(b.get("c"), (int, float))), None)
+            out.append({"kind": "spotcheck", "horizon": "daily", "id": c["id"], "price": px, "price_feed": SCORE_FEED})
+            stats["checked" if px else "no_trade"] += 1
+        _append_lines(scores_path or FORECAST_SCORES_PATH, out)
+        if len(bad) == len({c["symbol"] for c in group}):
+            break                                                  # out of time or refused: the next run goes on
     return stats
 
 
@@ -1204,6 +1390,58 @@ def daily_accuracy(rows: List[Tuple[dict, dict]]) -> dict:
             "width_pct": round(sum(widths) / len(widths), 4) if widths else None}
 
 
+def by_day_interval(rows: List[Tuple[dict, dict]], key: str = "hit") -> Optional[dict]:
+    """The rate of a 0/1 score field with a 95% interval that treats each
+    SESSION, not each call, as the independent unit: calls for one close move
+    together (a 2x fund, its inverse and the stock itself are one event).
+    Cluster-robust standard error of the pooled rate; None under 10 sessions."""
+    by: Dict[str, List[int]] = {}
+    for f, s in rows:
+        by.setdefault(str(f.get("session")), []).append(int(s[key]))
+    n, days = sum(len(v) for v in by.values()), len(by)
+    if days < 10:
+        return None
+    p = sum(sum(v) for v in by.values()) / n
+    var = sum((sum(v) - p * len(v)) ** 2 for v in by.values()) / n ** 2 * days / (days - 1)
+    se = math.sqrt(var)
+    eff = min(float(n), p * (1 - p) / var) if var > 0 else float(n)
+    return {"rate": round(p, 4), "lo": round(max(0.0, p - 1.96 * se), 4), "hi": round(min(1.0, p + 1.96 * se), 4),
+            "sessions": days, "n": n, "effective_n": round(eff)}
+
+
+def rescore_summary(calls: List[dict], scores: Dict[str, dict], scores_path: Optional[str] = None) -> Optional[dict]:
+    """What re-scoring on the consolidated tape changed: the same calls before
+    and after, and how many results flipped. None until a call was rescored."""
+    pairs = [(c, scores[c["id"]]) for c in calls if isinstance(scores.get(c["id"], {}).get("first"), dict)]
+    if not pairs:
+        return None
+    both = [(c, s) for c, s in pairs if s["first"].get("status") == "resolved"]
+    gaps = sorted(abs(float(s["base_gap_pct"])) for _, s in pairs if isinstance(s.get("base_gap_pct"), (int, float)))
+    spots = {r["id"]: r for r in _read_jsonl(scores_path or FORECAST_SCORES_PATH) if r.get("kind") == "spotcheck" and r.get("price")}
+    checked = [(c, s, float(spots[c["id"]]["price"])) for c in calls if c["id"] in spots
+               and (s := scores.get(c["id"], {})).get("status") == "resolved" and s.get("realized_close")]
+    checked = [x for x in checked if 0.67 < float(x[0]["spot"]) / x[2] < 1.5]       # a split between the tapes is not a gap
+    sg = sorted(abs(float(c["spot"]) / px - 1) * 100 for c, _, px in checked)
+    keep = ("n", "hits", "hit_rate", "brier", "in_range", "in_range_rate", "range_skill_vs_constant")
+    trim = lambda a: {k: a[k] for k in keep}                                          # noqa: E731
+    over = lambda g, x: round(sum(1 for v in g if v > x) / len(g), 4) if g else None  # noqa: E731
+    med = lambda g: round(g[len(g) // 2], 4) if g else None                           # noqa: E731
+    return {
+        "feed": SCORE_FEED, "n": len(pairs), "newly_resolved": len(pairs) - len(both),
+        "unavailable": sum(1 for c in calls if scores.get(c["id"], {}).get("rescore_status") == "unavailable"),
+        "direction_changed": sum(1 for _, s in both if int(s["hit"]) != int(s["first"]["hit"])),
+        "range_changed": sum(1 for _, s in both if int(s["in_range"]) != int(s["first"]["in_range"])),
+        "before": trim(daily_accuracy([(c, s["first"]) for c, s in both])),
+        "after": trim(daily_accuracy(both)),
+        "base_gap": {"n": len(gaps), "median_pct": med(gaps), "over_1pct": over(gaps, 1.0), "max_pct": gaps[-1] if gaps else None},
+        "intraday_spot": {
+            "n": len(checked), "median_gap_pct": med(sg), "over_1pct": over(sg, 1.0), "max_pct": round(sg[-1], 4) if sg else None,
+            "hit_rate_from_real_price": _rate(sum(1 for c, s, px in checked if (float(s["realized_close"]) > px) == (c["direction"] == "up")), len(checked)),
+            "in_range_from_real_price": _rate(sum(1 for c, s, px in checked if abs(math.log(float(s["realized_close"]) / px)) <= float(c["q"])), len(checked)),
+        } if checked else None,
+    }
+
+
 def daily_report(path: Optional[str] = None, scores_path: Optional[str] = None, live_path: Optional[str] = None,
                  now: Optional[datetime] = None, max_sessions: int = DAILY_REPORT_SESSIONS) -> dict:
     now = now or datetime.now(timezone.utc)
@@ -1252,15 +1490,24 @@ def daily_report(path: Optional[str] = None, scores_path: Optional[str] = None, 
                      "by_timing": {t: daily_accuracy([r for r in resolved if r[0].get("timing") == t]) for t in ("pre_open", "intraday")},
                      "by_group": {g: daily_accuracy([r for r in resolved if r[0].get("group") == g]) for g in GROUPS},
                      "by_range_source": {v: daily_accuracy([r for r in resolved if r[0].get("range_source") == v])
-                                         for v in ("har+vix", "har+chain_iv30", "har")}},
+                                         for v in ("har+vix", "har+chain_iv30", "har")},
+                     "by_day": {"hit": by_day_interval(resolved, "hit"), "in_range": by_day_interval(resolved, "in_range")}},
+        "rescore": rescore_summary(calls, scores, scores_path),
         "calibration": {"edges": list(CAL_EDGES),
                         "bins": calibration_bins((float(c["p_up"]), int(s["outcome_up"])) for c, s in resolved)},
         "sessions": rows,
         "open": sum(1 for c in calls if c["id"] not in scores),
-        "study": DAILY_STUDY,
+        "study": {**DAILY_STUDY, "small_stocks": small_stock_result()},
         "method": DAILY_METHOD,
         "caveats": DAILY_CAVEATS,
     }
+
+
+def small_stock_result() -> Optional[dict]:
+    """The pre-registered small-stock direction study's result, or None before its one run. Shown, never used by a call."""
+    import small_stock_direction as study
+    import storage_config
+    return study.summary(os.path.join(storage_config.SMALL_STOCK_DIR, "latest.json"))
 
 
 # The research numbers the page shows beside the live record (which starts at
@@ -1284,10 +1531,12 @@ DAILY_METHOD = (
     "HAR-RV daily/weekly/monthly realized vol blended with implied vol (VIX for SPY, chain IV30 for names the options "
     "archive covers, else HAR alone), fit as a 68.27% quantile regression walk-forward "
     "(research/forecast_daily_study_2026-11-04.md). A call made during the session starts from the live price and covers "
-    "the variance still to come. Scored after each close: Brier against the base rate and against a coin flip, hit rate, "
+    "the variance still to come. Scored after each close on the consolidated tape (all US exchanges): Brier against the base rate and against a coin flip, hit rate, "
     "inside-the-range rate, and the interval score against a constant-width band.")
 DAILY_CAVEATS = [
     "Experimental model, shadow only: nothing trades on these calls.",
+    "Calls for one close are not independent bets: a stock, its 2x fund and its inverse fund can all be on the list, and "
+    "every one of them is called up. The interval beside the hit rate counts sessions, not calls.",
     "The direction is the base rate: its only edge over a coin flip is the market's drift, and it cannot tell one name "
     "from another — read its Brier skill against both references.",
     "The live band is display only and never scored. Its implied-vol input is the base close's (the repo's VIX and "

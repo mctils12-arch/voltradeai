@@ -193,18 +193,36 @@ export interface DailySessionRow {
   session: string; n: number; resolved: number; hits: number; hit_rate: number | null; brier: number | null;
   in_range_rate: number | null; interval_score_pct: number | null; range_skill_vs_constant: number | null;
 }
+/** The pre-registered small-stock study's result; null until its one night run. */
+export interface SmallStockResult {
+  verdict: string; why: string; generated_at: string; as_of: string; holdout_from: string; n_tests: number; predicts: number; pays: number;
+  doc: string; names_a_day: number; up_rate: { D1: number; D2: number; W5: number } | null; round_trip_cost_pct: number | null;
+}
 export interface DailyStudy {
+  small_stocks?: SmallStockResult | null;
   range: {
     doc: string; holdout: string; spy_coverage: number; spy_skill_vs_constant: number; spy_skill_vs_current: number;
     iv_names_coverage: number; iv_names_skill_vs_constant: number; names_coverage: number; names_skill_vs_constant: number;
   };
   direction: { doc: string; holdout: string; tests: number; passed: number; spy_base_rate: number; spy_brier_base_rate: number; spy_skill_vs_coinflip: number };
 }
+/** A 0/1 rate with a 95% interval over SESSIONS (forecast.py by_day_interval). */
+export interface ByDayInterval { rate: number; lo: number; hi: number; sessions: number; n: number; effective_n: number }
+export interface RescoreSide { n: number; hits: number; hit_rate: number | null; brier: number | null; in_range: number; in_range_rate: number | null; range_skill_vs_constant: number | null }
+/** The same calls before and after re-scoring on the consolidated tape (forecast.py rescore_summary). */
+export interface RescoreSummary {
+  feed: string; n: number; newly_resolved: number; unavailable: number; direction_changed: number; range_changed: number;
+  before: RescoreSide; after: RescoreSide;
+  base_gap: { n: number; median_pct: number | null; over_1pct: number | null; max_pct: number | null };
+  intraday_spot: { n: number; median_gap_pct: number | null; over_1pct: number | null; max_pct: number | null; hit_rate_from_real_price: number | null; in_range_from_real_price: number | null } | null;
+}
 export interface DailyReport {
   model_version: string; range_model_version: string; direction_model: string; direction_features: string[];
   horizon: string; band_coverage: number; latest: DailyBatch | null;
   live: { session: string; made_at: string; et_minutes: number } | null;
-  accuracy: DailyAccuracy & { by_timing: Record<string, DailyAccuracy>; by_group: Record<string, DailyAccuracy>; by_range_source: Record<string, DailyAccuracy> };
+  accuracy: DailyAccuracy & { by_timing: Record<string, DailyAccuracy>; by_group: Record<string, DailyAccuracy>; by_range_source: Record<string, DailyAccuracy>;
+    by_day?: { hit: ByDayInterval | null; in_range: ByDayInterval | null } };
+  rescore?: RescoreSummary | null;
   calibration: { edges: number[]; bins: CalBin[] }; sessions: DailySessionRow[]; open: number;
   study: DailyStudy; method: string; caveats: string[];
 }
@@ -221,6 +239,22 @@ export const fixed = (x: number | null | undefined, digits = 2): string =>
 export function signedPct(x: number | null | undefined, digits = 1): string {
   if (typeof x !== "number" || !Number.isFinite(x)) return "—";
   return `${x >= 0 ? "+" : ""}${(x * 100).toFixed(digits)}%`;
+}
+
+/** The small-stock study in one or two plain sentences; null from a server that does not know it. */
+export function smallStockNote(s: DailyStudy["small_stocks"]): string | null {
+  if (s === undefined) return null;
+  if (s === null) return "small stocks: 33 tests are written down, with their pass marks. They run once, at night, and the result will show here.";
+  const found: Record<string, string> = {
+    NOTHING_PREDICTS: "nothing told up from down better than how often such stocks rise anyway",
+    TRAITS_ONLY: "no signal told up from down; only a stock's price, size and volatility change how often it rises",
+    BOUNCE_ONLY: "the only passes come from the price bouncing between buyers and sellers, which cannot be traded",
+    PREDICTS_BUT_DOES_NOT_PAY: "something told up from down, but not by enough to pay the cost of trading",
+    PREDICTS_AND_PAYS_PROVISIONAL: "something told up from down and paid after costs; it must still hold on days after the test",
+  };
+  const up = s.up_rate ? ` They closed higher on ${pct(s.up_rate.D1, 1)} of days.` : "";
+  const cost = typeof s.round_trip_cost_pct === "number" ? ` Buying and selling one costs about ${s.round_trip_cost_pct.toFixed(1)}%.` : "";
+  return `small stocks, delisted ones included, about ${Math.round(s.names_a_day)} a day since ${s.holdout_from.slice(0, 4)}: ${found[s.verdict] ?? s.why}. ${s.predicts} of ${s.n_tests} tests beat the comparison and ${s.pays} paid after costs.${up}${cost}`;
 }
 
 export type Horizon = "daily" | "weekly";
@@ -259,6 +293,25 @@ export function timingNote(by: Record<string, DailyAccuracy> | undefined): strin
   const p = by?.pre_open, i = by?.intraday;
   const part = (a: DailyAccuracy | undefined, label: string) => (a && a.n ? `${label}: ${a.n} resolved, ${pct(a.in_range_rate)} inside, Brier ${a.brier ?? "—"}` : `${label}: none resolved`);
   return `${part(p, "Pre-open calls")} · ${part(i, "intraday calls (made at the live price for the rest of the day)")}.`;
+}
+
+/** How sure the hit rate is, counting sessions instead of calls; null until ten sessions resolved. */
+export function byDayNote(a: DailyReport["accuracy"] | undefined): string | null {
+  const h = a?.by_day?.hit;
+  if (!h) return null;
+  return `Calls for one close move together, so ${h.n} calls over ${h.sessions} sessions count for about ${h.effective_n}. The true hit rate is likely between ${pct(h.lo)} and ${pct(h.hi)}${h.lo < 0.5 && h.hi > 0.5 ? ", which still includes a coin flip" : ""}.`;
+}
+
+/** What re-scoring on every exchange's prices changed; null until a call was rescored. */
+export function rescoreNote(r: RescoreSummary | null | undefined): string | null {
+  if (!r || !r.n) return null;
+  const parts = [
+    `Closes now come from all US exchanges. ${r.n} earlier calls were scored on one exchange (IEX) and have been scored again: ${r.direction_changed} up/down result${r.direction_changed === 1 ? "" : "s"} and ${r.range_changed} range result${r.range_changed === 1 ? "" : "s"} changed`,
+    `hits ${pct(r.before.hit_rate, 1)} before, ${pct(r.after.hit_rate, 1)} now; inside the range ${pct(r.before.in_range_rate, 1)} before, ${pct(r.after.in_range_rate, 1)} now`,
+  ];
+  const i = r.intraday_spot;
+  if (i && i.n) parts.push(`${pct(i.over_1pct)} of ${i.n} intraday calls started from a price more than 1% off the real one; from the real price ${pct(i.hit_rate_from_real_price, 1)} rose and ${pct(i.in_range_from_real_price, 1)} stayed inside`);
+  return `${parts.join(". ").replace(/\. hits/, ". Hits")}.`;
 }
 
 /** The daily strip: calls for the target close, direction skill vs a coin

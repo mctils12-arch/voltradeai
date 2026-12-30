@@ -129504,3 +129504,34 @@ FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or sc
 NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
+
+## 2026-12-29 [RESEARCH] — Can anything predict up or down on small stocks? The registered study's runner: one night run, result on the forecast page (small_stock_direction.py, server/smallStockStudy.ts)
+VERSION: v1.0.1999 (main read v1.0.1998).
+TERRITORY: research + T-CLIENT (one sentence in the forecast page's Research check). Nothing trades on it; no order, size, threshold or trading price source changes.
+ASK (owner, verbatim): "but how does it know that it was the call and not how we do someing or are metrix are off"; to the recheck and this study: "Yes, start both".
+REGISTRATION: research/small_stock_direction_prereg_2026-12-29.md, committed as c2fe84ea before any code or result. 33 tests, two pass marks ("predicts" and "pays"), p < 0.05/33, holdout from 2022.
+BUILT: the runner (features known at the close, models refit once a year on finished outcomes, whole-day block bootstrap, costs on both sides) and a job that starts between 00:30 and 03:15 ET, is killed after 40 minutes, waits while a panel job, the sky night or a retrain runs or less than 3 GB is free, and starts nothing once there is a result.
+A LOOK IS NOT SPENT when the inputs are unfit: no asset names (funds would pass as stocks), under 200 delisted series, or under 100 small stocks a day. Those are counts; no outcome is read.
+CHECKED on made-up prices only: features do not change when later bars do; a planted signal passes both marks, noise neither; the same signal in dear stocks predicts and does not pay; training ends 15 sessions before the year it predicts; a stock that stops trading counts as -30%. 5.9 million made-up rows: about 5 s a straight-line test, 63 s a tree test, 975 MB at the peak (budget 1,500).
+PRIOR: as registered. Anything pays after costs: 4%.
+FALSIFIED BY: a peak or a run time near its budget on the server; a result whose small stocks' up-rate is far from the forecast page's own.
+NOT CHECKED: the live server, the real panel. The page picture could not be taken here (no browser download).
+ROLLBACK: VOLTRADE_SMALL_STOCK_STUDY=0, or revert.
+STARVED: yes. Queued: the forecast's own starting prices; a filing-date test.
+
+## 2026-12-29 [RULE-REVIEW] — The forecast is scored on the consolidated tape, and the older scores are computed again beside the originals (forecast.py, shadow_portfolio.py, the forecast page)
+VERSION: v1.0.2000 (main read v1.0.1999).
+TERRITORY: T-BOT (forecast.py, measurement) + T-CLIENT (forecast page). Nothing trades on these files; no order, size, threshold or trading price source changes.
+BACKTEST: N/A (measurement, no strategy change).
+ASK (owner, verbatim): "but how does it know that it was the call and not how we do someing or are metrix are off".
+NAMED BUG. `_default_fetch` asks for daily bars on `bars_feed()`, which is "iex" on this account's plan. An IEX daily close is the last trade on one exchange. On a thin name it is not the close. Stored d0 closes for 2026-12-28 against the consolidated close (Yahoo): VEEE 7.06 vs 7.55, SGLY 5.00 vs 5.09, USGG 13.35 vs 13.28, SPY 738.63 vs 738.58, BOXX 119.60 vs 119.58, NFE 5.56 and USAR 6.90 the same. Both ends of every scored move came from that tape.
+EXTERNAL GROUND TRUTH: the consolidated tape (feed=sip), which the same plan serves free for finished sessions; the price panel has read it nightly since 2026-10-29. Today's bar is asked for with an end 20 minutes ago; if the plan refuses, the call waits one day. It never falls back to IEX.
+CHANGED: (1) weekly and daily scores use consolidated closes and say so (`price_feed`). (2) An intraday call starts from a dollar price, so it is judged on the session's own unadjusted close, not on base_close x ratio, which carried the base close's error into the result. (3) Each older score gets one appended "rescore" line; the old line is never changed and travels with the new one as `first`. (4) A read-only check of the price each intraday call started from, against the consolidated minute. (5) The page shows before and after, and an interval for the hit rate that counts sessions, not calls.
+BEFORE vs AFTER on the same calls: only the server holds the 613 calls, so the numbers appear on the page after the first scoring run (22:00 UTC, or at the first poll after a later restart). Before: 310 of 613 hits, Brier 0.25013, 396 inside, range skill +4.0% (read 2026-12-29 10:56 ET).
+DIRECTION OF BIAS: none expected for hits. Stale one-exchange closes add noise to both ends, which hurts range coverage and the interval score, so range numbers may improve a little. That improvement comes from the external tape, not from a chosen threshold.
+PRIOR: 3 to 8% of up/down results flip; the hit rate stays within 2 points of 50.6% (P 0.9); coverage rises by 0 to 3 points (P 0.7); no direction skill appears (P 0.97).
+ALSO TRUE OF THE RECORD, not a bug: every call says "up", so the hit rate IS the share of names that rose. Names repeat one bet: on 12-29 IONX and IONL (2x long) and IONZ (2x inverse of the same stock) were all called up.
+NOT CHANGED: the calls themselves still start from the IEX close and the IEX last trade.
+FALSIFIED BY: `rescore.unavailable` above 5% of calls, or a rescored close that differs from the exchange's official close.
+ROLLBACK: revert; "rescore" and "spotcheck" lines are ignored by the older reader.
+STARVED: yes. Queued: the pre-registered small-stock direction study; the generator's own prices.

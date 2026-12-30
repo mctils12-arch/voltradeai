@@ -22,7 +22,7 @@ import { authErrorKind, notifySessionExpired, SESSION_EXPIRED_NOTICE } from "@/l
 import {
   type ForecastReport, type ForecastCall, type CalBin, type Accuracy, type DailyCall, type DailyAccuracy, type DailyReport, type Horizon,
   GROUP_LABEL, VOL_LABEL, RANGE_SOURCE_LABEL, pct, usd, bandPct, ageText, callState, skillText, calChart, dotRadius, forecastKpis,
-  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, shortDate, fixed,
+  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, byDayNote, rescoreNote, shortDate, fixed, smallStockNote,
 } from "@/lib/forecast";
 import { Bar, KpiStrip, KpiTile, Panel } from "./cockpit";
 
@@ -256,6 +256,8 @@ function DailyView({ rep, now }: { rep: ForecastReport; now: number }) {
           <Panel id="vt-fc-dacc" title="Daily track record" meta={`${d.accuracy.n} resolved · ${d.open} open`}>
             <DailyAccuracyTiles a={d.accuracy} />
             {d.accuracy.n > 0 ? <p className="vt-fc-note">{timingNote(d.accuracy.by_timing)}</p> : null}
+            {byDayNote(d.accuracy) ? <p className="vt-fc-note" data-vt-fc-byday="">{byDayNote(d.accuracy)}</p> : null}
+            {rescoreNote(d.rescore) ? <p className="vt-fc-note" data-vt-fc-rescore="">{rescoreNote(d.rescore)}</p> : null}
           </Panel>
 
           <Panel id="vt-fc-dcal" title="Daily calibration" meta="predicted P(up) vs how often the close actually rose">
@@ -353,6 +355,7 @@ function StudyCard({ d }: { d: DailyReport }) {
       <div className="vt-fc-meta vt-fc-m">
         direction: {x.passed} of {x.tests} pre-registered features beat the base rate · SPY base rate {pct(x.spy_base_rate, 1)} up, Brier {x.spy_brier_base_rate.toFixed(4)} vs coin flip 0.25 ({signedPct(x.spy_skill_vs_coinflip)}) — the drift, not a signal
       </div>
+      {smallStockNote(d.study.small_stocks) ? <div className="vt-fc-meta vt-fc-m" data-vt-fc-small>{smallStockNote(d.study.small_stocks)}</div> : null}
       <div className="vt-fc-meta">{r.doc} · {x.doc}</div>
     </div>
   );

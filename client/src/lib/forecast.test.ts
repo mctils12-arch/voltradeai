@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   pct, usd, bandPct, ageText, callState, skillText, calChart, dotRadius, forecastKpis, shortDate, type ForecastCall, type CalBin,
-  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, type DailyCall, type DailyAccuracy,
+  dailyKpis, signedPct, parseHorizon, liveText, dailyRangeNote, dailyLiveNote, timingNote, byDayNote, rescoreNote, smallStockNote, type SmallStockResult, type ByDayInterval, type DailyCall, type DailyAccuracy,
 } from "./forecast";
 
 const call = (over: Partial<ForecastCall> = {}): ForecastCall => ({
@@ -157,6 +157,16 @@ test("dailyKpis: honest defaults before any resolution; skill vs coin flip once 
   assert.deepEqual(dailyKpis(null).map((t) => t.value), ["—", "—", "—", "—", "—"]);
 });
 
+test("smallStockNote: says it has not run yet, then what it found, in plain words", () => {
+  assert.equal(smallStockNote(undefined), null);
+  assert.match(smallStockNote(null)!, /33 tests are written down.*will show here/);
+  const r: SmallStockResult = { verdict: "NOTHING_PREDICTS", why: "none of 33 tests beat the base rate", generated_at: "", as_of: "2026-11-27", holdout_from: "2022-01-01",
+    n_tests: 33, predicts: 0, pays: 0, doc: "d", names_a_day: 1203.4, up_rate: { D1: 0.4712, D2: 0.46, W5: 0.45 }, round_trip_cost_pct: 1.234 };
+  assert.equal(smallStockNote(r), "small stocks, delisted ones included, about 1203 a day since 2022: nothing told up from down better than how often such stocks rise anyway. 0 of 33 tests beat the comparison and 0 paid after costs. They closed higher on 47.1% of days. Buying and selling one costs about 1.2%.");
+  assert.match(smallStockNote({ ...r, verdict: "PREDICTS_AND_PAYS_PROVISIONAL", predicts: 2, pays: 1 })!, /must still hold on days after the test/);
+  assert.match(smallStockNote({ ...r, verdict: "SOMETHING_NEW", up_rate: null, round_trip_cost_pct: null })!, /none of 33 tests beat the base rate\. 0 of 33.*after costs\.$/);
+});
+
 test("liveText / notes: the live band says what it is and how old it is", () => {
   const t = Date.parse("2026-11-04T16:10:00Z");
   const lv = { price: 757.1, price_day: "2026-11-04", at: "2026-11-04T16:05:00Z", remaining_fraction: 0.42, q: 0.0052, lo: 753.17, hi: 761.05, vs_spot_pct: 0.366 };
@@ -166,4 +176,27 @@ test("liveText / notes: the live band says what it is and how old it is", () => 
   assert.match(dailyRangeNote({ range_sources: { har: 3 }, vix: null, vix_used: false, iv_day: null, base_date: "2026-11-03" }), /SPY has no VIX for its base close \(HAR only\)/);
   assert.match(dailyLiveNote({ live: { session: "2026-11-04", made_at: "2026-11-04T16:05:00Z", et_minutes: 665 }, latest: null }, t), /display only, never scored.*5m ago/);
   assert.match(timingNote({ pre_open: dacc({ n: 3, in_range: 2, in_range_rate: 0.6667, brier: 0.24 }), intraday: dacc() }), /^Pre-open calls: 3 resolved, 67% inside, Brier 0\.24 · intraday calls .*: none resolved\.$/);
+});
+
+test("byDayNote: the interval counts sessions, and says when a coin flip is still inside it", () => {
+  const a = dacc({ n: 613, hits: 310 });
+  const full = (hit: ByDayInterval | null) => ({ ...a, by_timing: {}, by_group: {}, by_range_source: {}, by_day: { hit, in_range: null } });
+  const note = byDayNote(full({ rate: 0.506, lo: 0.44, hi: 0.572, sessions: 36, n: 613, effective_n: 220 }));
+  assert.match(note!, /613 calls over 36 sessions count for about 220/);
+  assert.match(note!, /between 44% and 57%, which still includes a coin flip\.$/);
+  assert.doesNotMatch(byDayNote(full({ rate: 0.6, lo: 0.55, hi: 0.65, sessions: 36, n: 613, effective_n: 220 }))!, /coin flip/);
+  assert.equal(byDayNote(full(null)), null);
+  assert.equal(byDayNote({ ...a, by_timing: {}, by_group: {}, by_range_source: {} }), null, "a server without the field");
+});
+
+test("rescoreNote: before and after side by side, nothing until a call was rescored", () => {
+  const side = (hit_rate: number, in_range_rate: number) => ({ n: 600, hits: 300, hit_rate, brier: 0.25, in_range: 390, in_range_rate, range_skill_vs_constant: 0.04 });
+  const r = { feed: "sip", n: 613, newly_resolved: 0, unavailable: 2, direction_changed: 21, range_changed: 1, before: side(0.506, 0.646), after: side(0.51, 0.655),
+    base_gap: { n: 600, median_pct: 0.1, over_1pct: 0.08, max_pct: 7 }, intraday_spot: null };
+  const note = rescoreNote(r)!;
+  assert.match(note, /613 earlier calls .* 21 up\/down results and 1 range result changed\. Hits 50\.6% before, 51\.0% now; inside the range 64\.6% before, 65\.5% now\.$/);
+  assert.match(rescoreNote({ ...r, intraday_spot: { n: 318, median_gap_pct: 0.2, over_1pct: 0.12, max_pct: 9, hit_rate_from_real_price: 0.49, in_range_from_real_price: 0.62 } })!,
+    /12% of 318 intraday calls started from a price more than 1% off the real one; from the real price 49\.0% rose and 62\.0% stayed inside\.$/);
+  assert.equal(rescoreNote(null), null);
+  assert.equal(rescoreNote(undefined), null);
 });
