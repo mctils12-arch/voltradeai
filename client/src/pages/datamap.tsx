@@ -3317,6 +3317,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const a = getTimeAxis();
         try { handle.setTime(a.mode === "historical" ? a.atMs : simNow()); } catch {}
       });
+      // the two Mars rovers that still drive go to the place NASA gives today
+      void import("@/lib/celestial/marsRovers").then((m) => m.freshRovers()).then((moved) => { if (moved) handle.render(); }).catch(() => {});
       const offUnits = subscribeUnits(() => { try { handle.render(); } catch {} });
       // B2: panel slider/preset changes re-flow the space layout live
       const offScale = subscribeCelestialScale(() => { try { handle.setScale(getCelestialScale()); } catch {} });

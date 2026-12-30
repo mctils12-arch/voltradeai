@@ -4,7 +4,7 @@
 // THE RULES are lunarMissions.ts's own. Every place is a published one, planetocentric, degrees, east positive, with its
 // source. Nothing is made up: a craft nobody has found is `estimated`, drawn with the dashed ring, and its card says only
 // the area is known. Rovers that still drive stand at the last place NASA published, with the day of it (`asOf`); the card
-// says how old that is.
+// says how old that is, and marsRovers.ts brings a newer place when there is one.
 // TWO THINGS A READER SHOULD KNOW. Tying any of these to a map is good to 100 to 300 m (Planetary Science Journal 2026,
 // Table 7), so a symbol may stand a few hundred metres from the craft you can see in a picture. And the list is not
 // complete: it leaves out Deep Space 2, which fell near the Polar Lander.
