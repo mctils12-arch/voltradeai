@@ -58,9 +58,8 @@ test("the row drawings stay out of the map's own registry, and every step of the
   }
 });
 
-test("the Layers list shows every layer of an open group, and every layer that is on: nothing waits behind a button", () => {
+test("the Layers list shows every layer of an open group, on or off: nothing waits behind a button", () => {
   assert.doesNotMatch(page, /more — show all|GROUP_ROW_CAP|groupShowAll/);
-  assert.match(page, /\{onNow\.map\(/);
   assert.match(page, /\{rows\.map\(renderOffRow\)\}/);
   assert.match(readFileSync(new URL("../index.css", import.meta.url), "utf8"), /\.vt-layer-row \{[^}]*content-visibility: auto; contain-intrinsic-size: auto \d+px;/, "rows out of sight cost no layout or paint");
 });

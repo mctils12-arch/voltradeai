@@ -66,7 +66,7 @@ test("the harness waits for the close-approach toggle itself before clicking it,
 // 2026-12-16 [REPAIR] (hd-1): since the layers panel's "On now" section (v1.0.1708) a layer that is on can sit
 // behind "+N more — show all", out of the page. The switch driver read such a row with Playwright's 30 s default,
 // three attempts of nine reads each: about 14 minutes per layer, and the whole data page never finished. Every
-// read of a row is bounded. Since 2026-12-29 the panel hides no row at all (owner: "just show all, all the time").
+// read of a row is bounded. Since 2026-12-29 the panel hides no row at all, and a layer that is on stays in its group (owner: "just show all, all the time").
 test("no panel row hides behind a control, and the harness's switch driver never reads a row with the 30 s default", () => {
   const src = fs.readFileSync(path.join(here, "..", "scripts", "visual_check.mjs"), "utf8");
   const start = src.indexOf("const clickSwitchVerified = async (id, wantChecked) => {");

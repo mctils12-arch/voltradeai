@@ -3225,22 +3225,22 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-layer-group-chev { transition: transform 0.15s; display: inline-block; }
 .vt-layer-group-chev.closed { transform: rotate(-90deg); }
 .vt-layer-group-count { margin-left: auto; font-size: 10px; }
-/* Part 17 (2026-12-15): the panel's count line and the On now section above
-   the groups — active layers first, each with its own toggle */
+.vt-layer-group-count[data-vt-some-on] { color: var(--accent-bright); }
+/* above the groups: how many layers are on, and two buttons for them (show only those, turn them all off). A layer
+   that is on keeps its place in its group (owner, 2026-12-29) */
 .vt-layer-countline {
   padding: 6px 14px 2px; font-family: var(--font-mono); font-size: 11px;
   color: var(--text-secondary); letter-spacing: 0.02em;
 }
-.vt-layer-onnow { border-bottom: 1px solid rgba(77, 159, 255, 0.08); }
-.vt-layer-alloff {
-  display: block; width: calc(100% - 28px); margin: 2px 14px 8px; min-height: 44px; padding: 6px 12px; text-align: left;
-  border: 1px solid var(--border); border-radius: var(--radius-sm); background: transparent; color: var(--accent-bright); font-size: 13px; cursor: pointer;
+.vt-layer-onbar { display: flex; flex-wrap: wrap; gap: 8px; padding: 4px 14px 10px; }
+.vt-layer-onbar button {
+  flex: 1 1 120px; min-height: 44px; padding: 6px 12px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: transparent; color: var(--accent-bright); font-family: var(--font-body); font-size: 13px; cursor: pointer;
 }
-.vt-layer-onnow-head {
-  display: flex; align-items: center; gap: 8px; width: 100%;
-  min-height: 36px; padding: 0 14px; color: var(--accent-bright); font-size: 10.5px;
-  text-transform: uppercase; letter-spacing: 0.08em; font-family: var(--font-mono);
-}
+.vt-layer-onbar button[aria-pressed="true"] { background: rgba(77, 159, 255, 0.16); border-color: rgba(77, 159, 255, 0.45); }
+.vt-layer-onbar button:disabled { color: var(--text-tertiary); cursor: default; }
+.vt-layer-onbar-note { flex: 1 1 100%; font-size: 12px; line-height: 1.4; color: var(--text-secondary); }
+.vt-layer-onbar[data-vt-only] ~ :is([data-vt-celestial], [data-vt-dashboards]) { display: none; }
 .vt-layer-namebtn {
   background: none; border: 0; padding: 0; color: inherit; font: inherit;
   cursor: pointer; display: inline-flex; align-items: center; gap: 4px;
@@ -3267,8 +3267,6 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-rp-open:hover { background: rgba(77, 159, 255, 0.2); color: var(--text-primary); }
 .vt-rp-open:active { transform: scale(0.97); }
 @media (max-width: 639px) { .vt-rp-open { min-height: 44px; padding: 0 12px; } }
-.vt-region-family-home { padding: 6px 14px 10px 40px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px;
-  font-size: 11.5px; color: var(--text-tertiary); }
 
 .vt-region-picker {
   /* above the floating Legend (18) and the nav FAB (12), under the rail
@@ -3350,6 +3348,7 @@ a, button, [role="button"], input { transition: all 150ms ease; }
   border-radius: 8px; border: 1px solid rgba(77, 159, 255, 0.1); background: rgba(5, 10, 19, 0.35);
 }
 .vt-rp-row { display: flex; align-items: stretch; border-bottom: 1px solid rgba(77, 159, 255, 0.06); }
+.vt-rp-divider { padding: 10px 8px 4px; font-size: 11px; font-weight: 600; color: var(--text-secondary); border-bottom: 1px solid rgba(77, 159, 255, 0.06); }
 .vt-rp-check {
   flex: 1; min-width: 0; display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 4px 10px;
   background: none; border: 0; cursor: pointer; text-align: left; color: var(--text-primary); font: inherit; font-size: 13px;
@@ -3389,14 +3388,15 @@ a, button, [role="button"], input { transition: all 150ms ease; }
 .vt-rp-sheet .vt-rp-body { flex-direction: column; }
 .vt-rp-sheet .vt-rp-map { flex: 0 0 auto; height: clamp(110px, 21dvh, 180px); }
 .vt-rp-sheet .vt-rp-head { padding: 0 4px 0 4px; }
-.vt-rp-sheet .vt-rp-head .vt-rp-crumbs { flex: 1; min-width: 0; padding: 0; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; white-space: nowrap; }
+.vt-rp-sheet .vt-rp-head .vt-rp-crumbs { flex: 1; min-width: 0; padding: 0; flex-wrap: wrap; }
 .vt-rp-sheet .vt-rp-head .vt-rp-crumbs button { flex: 0 0 auto; }
 .vt-rp-sheet .vt-rp-search input { min-height: 44px; }
 .vt-rp-sheet .vt-rp-check { min-height: 44px; }
 .vt-rp-sheet .vt-rp-drill { width: 48px; min-width: 48px; }
 .vt-rp-sheet .vt-rp-btn, .vt-rp-sheet .vt-rp-crumbs button, .vt-rp-sheet .vt-rp-search { min-height: 44px; }
-.vt-rp-sheet .vt-rp-actions { flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
-.vt-rp-sheet .vt-rp-btn { flex: 0 0 auto; }
+/* four in one row with nothing to slide to (they ran past the edge); the last one's words are short on a phone */
+.vt-rp-sheet .vt-rp-actions { flex-wrap: nowrap; }
+.vt-rp-sheet .vt-rp-btn { flex: 1 1 auto; min-width: 44px; padding: 0 6px; }
 @media (max-width: 639px) { .vt-rp-sheet .vt-icon-btn { width: 44px; height: 44px; } }
 /* a phone's picker sheet owns the bottom of the map while it is open: the
    floating Legend and the nav buttons (north lock, 2D / 3D) step aside

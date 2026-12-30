@@ -34,7 +34,7 @@ body.vt-map-fullscreen .vt-map-search-menu { display: none; }
 .vt-layer-find input::placeholder { color: var(--text-tertiary); }
 .vt-layer-find-count { padding: 2px 12px 6px; font-size: 12px; color: var(--text-secondary); }
 /* while something is typed the panel is its results and nothing else */
-.vt-layer-panel:has(> .vt-layer-found) > :is(.vt-layer-group, .vt-layer-onnow, .vt-layer-countline) { display: none; }
+.vt-layer-panel:has(> .vt-layer-found) > :is(.vt-layer-group, .vt-layer-onbar, .vt-layer-countline) { display: none; }
 @media (max-width: 767px), (pointer: coarse) {
   .vt-layer-find { height: 44px; }
   .vt-layer-find input { font-size: 16px; } /* smaller, and an iPhone zooms the page in on a tap */
@@ -48,7 +48,7 @@ body.vt-map-fullscreen .vt-map-search-menu { display: none; }
 /* ── TEXT FLOOR ON A LARGE SCREEN: 11 px. index.css raises these on a phone only; at a desk they were 8.5 to 10.5 px.
    One plain class each, so the bigger sizes phoneLayout.css sets on a phone stand. ── */
 .vt-kind-badge, .vt-cost-note, .vt-layer-status, .vt-layer-contract, .vt-layer-covnote, .vt-layer-desc-src,
-.vt-layer-group-head, .vt-layer-group-count, .vt-layer-onnow-head, .vt-streams-launch-sub, .vt-field-note, .vt-gibs-scrubber-date,
+.vt-layer-group-head, .vt-layer-group-count, .vt-streams-launch-sub, .vt-field-note, .vt-gibs-scrubber-date,
 .vt-legend-note, .vt-legend-sec-head, .vt-legend-basis, .vt-legend-fullcov-head, .vt-satfinder-chip, .vt-satfinder-id,
 .vt-map-statusbar, .vt-time-axis-badge, .vt-time-axis-badge-live, .vt-aero-card, .vt-aero-card-note, .vt-nav-lbl, .vt-rp-sub, .vt-rp-inset,
 .vt-analyst-title-sub, .vt-analyst-chip, .vt-analyst-trace-btn, .vt-analyst-trace-row, .vt-analyst-foot, .vt-analyst-state-sub, .vt-analyst-skel-note, .vt-analyst-charcount,
