@@ -21,6 +21,7 @@ import { MINERAL_CATEGORY_COLOR } from "./criticalMinerals.ts";
 import { FLOW_CLASSES } from "./riverGauges.ts";
 import { REFINERY_KIND_ICON } from "./refineries.ts";
 import { PLATFORM_KIND_ICON } from "./offshorePlatforms.ts";
+import { OFF_MAP } from "./filingsPages";   // rows the list leaves out; their symbols stay so a row can be put back
 
 const page = readFileSync(new URL("../pages/datamap.tsx", import.meta.url), "utf8");
 
@@ -73,7 +74,7 @@ test("every layer row's symbol is a shape the page can draw, in a colour both ki
     assert.ok(names.has(s.icon), `${id}: ${s.icon} is not in the registry`);
     assert.match(s.color, /^#[0-9a-f]{6}$/i, id);
     const planned = registry.some((l) => l.id === id && l.status === "planned");   // listed as coming soon, not wired yet
-    if (!planned) assert.match(page, new RegExp(`\\b${id}: "`), `${id} is not a layer of the page`);
+    if (!planned && !OFF_MAP.has(id)) assert.match(page, new RegExp(`\\b${id}: "`), `${id} is not a layer of the page`);
   }
 });
 
