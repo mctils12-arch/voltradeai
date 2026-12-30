@@ -283,6 +283,7 @@ import { LUNAR_SITES, type LunarSite } from "./lunarMissions.js";
 import { MARS_SITES, type MarsSite } from "./marsMissions.js";
 import { drawSiteGlyph, GLYPH_HIT_R } from "./lunarSymbols.js";
 import { boxesMeet, placeName, spotAt, type NameBox, type NamedSpot, type NameSide } from "./spaceTargets.js";
+import { shootEase, shootPath, shootPoint, type ShootPath } from "./shootPath.js";
 import { edgedText, spaceFont } from "./spaceText.js";
 import { fmtDateTime, getTimeMode } from "../timeDisplay.js";
 
@@ -1701,6 +1702,8 @@ interface FlightState {
   toHeading: number;
   /** what is left to turn on top of the turn the path itself keeps, degrees. */
   turnDeg: number;
+  /** the way to another body (shootPath.ts); null for a hop on the one the camera is at. */
+  way: ShootPath | null;
 }
 
 type SurfaceSite = LunarSite | MarsSite;
@@ -2329,18 +2332,20 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   /** the heading of a view whose up is `u` over ground point `n`. */
   const headingOf = (n: Vec3, u: Vec3): number => { const b = camBasis(n, CAMERA_UP_ECL); return Math.atan2(dot(u, b.r), dot(u, b.u)) * RAD; };
   const nearGround = (): boolean => overGround(focusId) && tiltWeight(dist, radiusM(focusId)) > 0;
-  /** a flight's camera at eased time s, relative to the moving target point. */
-  function flightPose(f: FlightState, s: number): { off: Vec3; basis: CamBasis; dir: Vec3; dist: number; tilt: number; heading: number } {
+  /** a flight's camera at time `raw` (0..1), relative to the moving point it looks at. */
+  function flightPose(f: FlightState, raw: number): { off: Vec3; basis: CamBasis; dir: Vec3; dist: number; tilt: number; heading: number; on: { gone: number; left: number } } {
     const Ra = pivotR(f.fromId, f.fromDir);
     const Rb = pivotR(f.toId, f.toDir);
-    const R = expLerp(Ra, Rb, s);
+    const s = f.way ? shootEase(raw) : easeInOutCubic(raw);
+    const on = f.way?.at(s);
+    const R = expLerp(Ra, Rb, on ? on.gone : s);
     // on the way to another body the look round leads the travel, so the place you fly to is ahead sooner
-    const sTurn = f.fromId === f.toId ? s : 1 - (1 - s) ** 2;
+    const sTurn = on ? easeInOutCubic(Math.min(1, raw * 1.25)) : s;
     const n = slerpUnit(f.fromDir, f.toDir, sTurn);
     // ALTITUDE eases, not centre distance: the last stretch down to a site is a glide, not a drop. A hop between two
     // places on one body rises over the ground between them.
-    let d = R + expLerp(Math.max(1, f.fromDist - Ra), Math.max(1, f.toDist - Rb), s);
-    if (f.fromId === f.toId) {
+    let d = R + (on ? on.height : expLerp(Math.max(1, f.fromDist - Ra), Math.max(1, f.toDist - Rb), s));
+    if (!on) {
       const swing = Math.acos(Math.max(-1, Math.min(1, dot(f.fromDir, f.toDir))));
       d += R * Math.min(0.8, 0.4 * swing) * Math.sin(Math.PI * s);
     }
@@ -2348,8 +2353,13 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // the view keeps its turn along the way (a path over a pole would spin it), and what is left to turn is spread evenly
     const heading = keepTurn(f.fromDir, n, f.fromHeading, CAMERA_UP_ECL, 1) + f.turnDeg * sTurn;
     const o = poseOffset(f.toId, n, d, R, tilt, heading);
-    return { off: o.off, basis: o.basis, dir: n, dist: d, tilt, heading };
+    return { off: o.off, basis: o.basis, dir: n, dist: d, tilt, heading, on: on ?? { gone: s, left: 1 - s } };
   }
+  /** where a flight's camera is, among `pos`: counted from the nearer end, or it would jump at a star. */
+  const flightAt = (f: FlightState, fp: { off: Vec3; on: { gone: number; left: number } }, pos: Record<string, Vec3>): Vec3 => {
+    const p = shootPoint(pos[f.fromId], pos[f.toId], fp.on);
+    return add(pos[p.end === "from" ? f.fromId : f.toId], add(p.v, fp.off));
+  };
 
   // ── sprite cache: per-body shaded sphere, keyed on quantized size+light ──
   const spriteCache = new Map<string, HTMLCanvasElement>();
@@ -3175,6 +3185,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const north = solids[toId] ? northHeading(toId, toDir) : 0;   // (another planet keeps its lean against the orbits)
     const toHeading = o?.siteClaim ? north + wrap180(kept - north) * keepTurnShare(toDir, CAMERA_UP_ECL) : north;
     headGoal = leanGoal = null;
+    const way = toId === focusId ? null : shootPath(len3(sub(to, from)), Math.max(1, dist - pivotR(focusId, dir)), Math.max(1, toDist - pivotR(toId, toDir)), swing);
     flight = {
       fromId: focusId,
       toId,
@@ -3183,13 +3194,14 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       fromDist: dist,
       toDist,
       startedAt: performance.now(),
-      durMs: flyDurationMs(Math.max(1, toDist - radiusM(toId)) / Math.max(1, dist - radiusM(focusId)), swing),
+      durMs: way ? way.durMs : flyDurationMs(Math.max(1, toDist - radiusM(toId)) / Math.max(1, dist - radiusM(focusId)), swing),
       exitOnArrival: o?.exitOnArrival ?? false,
       fromTilt: tiltDeg,
       toTilt: o?.toTilt ?? 0,
       fromHeading: headingDeg,
       toHeading,
       turnDeg: toHeading - kept,
+      way,
     };
     zoomHold = null;
     setView(o?.exitOnArrival ? null : o?.view ?? "fly");
@@ -3214,12 +3226,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   function cancelFlight(): void {
     if (!flight) return;
     const pos = layoutNow(timeMs);
-    const s = easeInOutCubic((performance.now() - flight.startedAt) / flight.durMs);
-    const target = add(
-      scale3(pos[flight.fromId], 1 - s),
-      scale3(pos[flight.toId], s),
-    );
-    const fp = flightPose(flight, s);
+    const fp = flightPose(flight, (performance.now() - flight.startedAt) / flight.durMs);
+    const cam = flightAt(flight, fp, pos);
     const sameBody = flight.fromId === flight.toId;
     focusId = flight.toId;
     flight = null;
@@ -3230,7 +3238,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       headingDeg = fp.heading;
     } else {
       // re-anchor the frozen pose on the new focus body
-      const rel = sub(add(target, fp.off), pos[focusId]);
+      const rel = sub(cam, pos[focusId]);
       dist = Math.max(len3(rel), (overGround(focusId) ? MIN_ZOOM_RADII : MIN_DISTANCE_RADII) * radiusM(focusId));
       dir = norm3(rel);
       tiltDeg = 0;
@@ -3272,15 +3280,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     let basis: CamBasis; // level = the ecliptic; axis (Earth spin) still drives the anchor roll
     if (flight) {
       const raw = (performance.now() - flight.startedAt) / flight.durMs;
-      const s = easeInOutCubic(raw);
-      const target = add(scale3(pos[flight.fromId], 1 - s), scale3(pos[flight.toId], s));
-      const fp = flightPose(flight, s);
+      const fp = flightPose(flight, raw);
       basis = fp.basis;
-      camPos = add(target, fp.off);
-      camTrue = add(
-        add(scale3(posT[flight.fromId], 1 - s), scale3(posT[flight.toId], s)),
-        fp.off,
-      );
+      camPos = flightAt(flight, fp, pos);
+      camTrue = flightAt(flight, fp, posT);
       if (raw >= 1) {
         focusId = flight.toId;
         dir = flight.toDir;
