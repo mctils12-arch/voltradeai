@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-29 (owner: "Can we get the weather on earth to to look like the gas i guess radiation belts"; "And there bases") [PRODUCT] — CLOUDS AND RAIN AS SEE-THROUGH 3D GAS AT TRUE HEIGHT (client/src/lib/clouds3d/ new, hooks/useClouds3d.ts new, lib/weather/grib2.ts, pages/datamap.tsx) (v1.0.1994)
+## 2026-12-29 (owner: "Can we get the weather on earth to to look like the gas i guess radiation belts"; "And there bases") [PRODUCT] — CLOUDS AND RAIN AS SEE-THROUGH 3D GAS AT TRUE HEIGHT (client/src/lib/clouds3d/ new, hooks/useClouds3d.ts new, lib/weather/grib2.ts, pages/datamap.tsx) (v1.0.1995)
 TERRITORY: T-CLIENT, with its row in the server's layer list and one read-only route (`/api/data/cloud-bases`, server/airportWx.ts): one feature, one release. Off until switched on.
 - **Before.** Weather on the map was flat radar.
 - **After.** Clouds are drawn as gas with their tops, thickness and bases at true height, rain inside them at the radar's own heights, lit by the real sun, from orbit down to under a cloud. Flat sharp base = measured at an airport, soft base = estimated; a tap says which, and by what. Never for flying: the row, legend and card say so.
