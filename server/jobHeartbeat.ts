@@ -867,6 +867,18 @@ export interface PublicJob {
   recent_errors: number;
   /** set only while the job's verdict is "errored" */
   error_class: JobErrorClass | null;
+  /** what the last good run did, for the jobs in PUBLIC_RESULT; null otherwise */
+  result: string | null;
+}
+
+/** The jobs whose finish line may be shown, each with the ONLY form it may
+ *  have: fixed words, a date and numbers. Anything else is withheld. */
+const PUBLIC_RESULT: Record<string, RegExp> = {
+  options_chain_archive: /^\d{4}-\d\d-\d\d published: \d+ contracts, \d+ underlyings, \d+ failed$/,
+  options_paper_log: /^\d{4}-\d\d-\d\d: \d+ opened, \d+ closed; (\d+ puts logged, \d+ open; tested rule \d+ of \d+ finished|test over on \d{4}-\d\d-\d\d: (not )?passed on \d+ puts, \d+ still open)$/,
+};
+function publicResult(j: { job: string; lastStatus: string | null; lastDetail: string | null }): string | null {
+  return j.lastStatus === "ok" && j.lastDetail !== null && PUBLIC_RESULT[j.job]?.test(j.lastDetail) ? j.lastDetail : null;
 }
 export interface PublicJobsView {
   evaluated_at: string;
@@ -878,9 +890,10 @@ export interface PublicJobsView {
 /** Every registered job for an UNAUTHENTICATED reader (the /data Pipeline
  *  health panel, 2026-11-21): the registry's own label and schedule, the
  *  verdict, the last start and finish, and a closed-enum cause for an
- *  errored job. It never carries `reason` or `lastDetail`: both can hold
- *  free text from a failed run (paths, stderr) or the name of an
- *  environment switch, and those stay behind the diag token. */
+ *  errored job. It never carries `reason` or free text: a failed run's
+ *  detail can hold paths, stderr or the name of an environment switch, and
+ *  those stay behind the diag token. `result` is the one exception: a good
+ *  run's line that matches PUBLIC_RESULT whole. */
 export function publicJobsView(r: HeartbeatReport): PublicJobsView {
   return {
     evaluated_at: r.evaluatedAt,
@@ -898,6 +911,7 @@ export function publicJobsView(r: HeartbeatReport): PublicJobsView {
       disabled: j.status === "not_due" && j.reason.startsWith("disabled:"),
       recent_errors: j.recentErrors,
       error_class: j.status === "errored" ? classifyJobError(j.lastDetail) : null,
+      result: publicResult(j),
     })),
   };
 }

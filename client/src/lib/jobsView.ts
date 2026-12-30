@@ -3,7 +3,8 @@
 // (server/jobHeartbeat.ts publicJobsView, carried in
 // /api/data/pipeline-health-dashboard as `jobs`). Pure functions with tests;
 // the page lays them out. The server sends no free text from a failed run,
-// only a closed cause, so every word a reader sees is written here.
+// only a closed cause and, for two jobs, a good run's own line in a fixed form
+// (PUBLIC_RESULT there).
 
 export type JobVerdict = "ok" | "late" | "missing" | "errored" | "not_due";
 export type JobErrorClass = "timeout" | "memory_budget" | "unparseable_output" | "nonzero_exit" | "interrupted" | "other";
@@ -20,6 +21,8 @@ export interface PublicJob {
   disabled: boolean;
   recent_errors: number;
   error_class: JobErrorClass | null;
+  /** what the last good run did; absent on an older server */
+  result?: string | null;
 }
 export interface PublicJobsView {
   evaluated_at: string;
@@ -40,6 +43,8 @@ export interface JobRow {
   last: string;
   /** why it is failing, in words; null when it is not */
   cause: string | null;
+  /** what the last good run did, with its numbers; null when the job reports none */
+  result: string | null;
 }
 
 const CAUSE: Record<JobErrorClass, string> = {
@@ -108,6 +113,7 @@ export function jobRows(view: PublicJobsView | null | undefined, nowMs: number):
         schedule: j.schedule,
         last: lastRun(j, nowMs),
         cause: cause(j),
+        result: j.result ? `${j.result.replace(/\d{5,}/g, (n) => Number(n).toLocaleString("en-US"))}.` : null,
       } satisfies JobRow;
     });
 }

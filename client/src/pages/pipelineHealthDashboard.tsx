@@ -259,6 +259,7 @@ export default function PipelineHealthDashboardView({ onBack }: { onBack: () => 
                         <span className="vt-streams-chip" style={{ color: JOB_COLOR[r.tone], borderColor: JOB_COLOR[r.tone] }}>{r.state}</span>
                       </div>
                       {r.cause && <div className="vt-job-cause">{r.cause}</div>}
+                      {r.result && <div className="vt-job-result">{r.result}</div>}
                       <div className="vt-job-meta">{r.last} Schedule: {r.schedule}.</div>
                     </div>
                   ))}

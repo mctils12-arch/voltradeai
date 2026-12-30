@@ -75,6 +75,15 @@ test("a run inside its schedule shows 'running'; a tick that had nothing to do s
   assert.equal(s.last, "Last started 10 min ago; it had nothing to do.");
 });
 
+test("a job that reports what it did shows it with readable numbers; every other job, and an older server, shows nothing", () => {
+  const [a, b, c] = jobRows(view([
+    job("a", { result: "2026-12-29 published: 92169 contracts, 420 underlyings, 24 failed" }), job("b", { result: null }), job("c"),
+  ]), NOW);
+  assert.equal(a.result, "2026-12-29 published: 92,169 contracts, 420 underlyings, 24 failed.");
+  assert.equal(b.result, null);
+  assert.equal(c.result, null);
+});
+
 test("the summary is counted from the rows and its parts add up to the total", () => {
   assert.equal(jobsSummary(view([
     job("a"), job("b"), job("c", { status: "not_due" }), job("d", { status: "not_due", disabled: true }),

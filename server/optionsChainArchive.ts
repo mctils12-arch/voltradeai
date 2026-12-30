@@ -33,7 +33,7 @@ import fs from "fs";
 import path from "path";
 import { gzipDayFile } from "./gzipDayFile";
 import { archiveBaseDir } from "./datacoreArchive";
-import { beat } from "./jobHeartbeat";
+import { beat, heartbeatStore } from "./jobHeartbeat";
 import { ensurePanel } from "./chainPanel";
 import { resolveAlpacaFeed, alpacaErrorBody } from "./alpacaFeed";
 
@@ -54,6 +54,54 @@ export const CHAIN_RUN_AFTER_ET_MINUTES = 16 * 60 + 30; // 16:30 ET
 export const CHAIN_RUN_BEFORE_ET_MINUTES = 18 * 60 + 30; // 18:30 ET (exclusive)
 /** Scheduler tick: a stat per tick, short enough to land inside the window. */
 export const CHAIN_TICK_MS = 5 * 60_000;
+
+/** THE BOT'S SCAN GOES FIRST ([REPAIR 2026-12-29]). Alpaca counts market-data
+ *  requests per minute (about 200) for the whole account. The bot's scan can
+ *  use a whole minute's count by itself, so a capture that overlaps it loses
+ *  names (HTTP 429: 25, 31 and 24 of 420 on 2026-12-23, 24 and 29) and takes
+ *  requests the scan needs. Each name was asked once. Now the capture starts,
+ *  and every round of second tries runs, only between two scans: scanClear.
+ *  A round also ends at its first refusal and at CHAIN_RETRY_REQUESTS. */
+export const CHAIN_RETRY_WAIT_MS = 65_000;
+export const CHAIN_RETRY_GAP_MS = 1_500;
+export const CHAIN_RETRY_REQUESTS = 60;
+/** second tries end this long after the capture began (the job may run 30 min) */
+export const CHAIN_RETRY_MAX_MS = 20 * 60_000;
+/** most a capture waits for the scan before it starts anyway, so a day is never lost to waiting */
+export const CHAIN_START_MAX_WAIT_MS = 20 * 60_000;
+
+/** The scan's read of prices goes on in the background after its run ends (up
+ *  to 63 s seen), and the minute it was counted in must pass too. */
+export const SCAN_TAIL_MS = 150_000;
+/** The next scan starts 15 min after the last one ended (16:00-20:00 ET,
+ *  bot.ts getTier2Interval). */
+export const SCAN_EVERY_MS = 15 * 60_000;
+/** Room a whole capture needs before the next scan; a round of second tries needs ROUND. */
+export const CAPTURE_NEEDS_MS = 5 * 60_000;
+export const ROUND_NEEDS_MS = 3 * 60_000;
+
+/** Is there `needMs` of room between the bot's scans? `run` is the scan's
+ *  newest heartbeat; none on record = no scan to give way to. */
+export function scanClear(run: { startedAt: number; finishedAt?: number } | undefined, nowMs: number, needMs: number): boolean {
+  if (!run) return true;
+  if (run.finishedAt === undefined) return nowMs - run.startedAt > SCAN_EVERY_MS + 5 * 60_000; // running, unless it died long ago
+  const since = nowMs - run.finishedAt;
+  if (since < SCAN_TAIL_MS) return false;
+  return since + needMs <= SCAN_EVERY_MS || since > SCAN_EVERY_MS + 5 * 60_000; // a scan overdue by 5 min is not coming
+}
+
+/** Resolves true once there is room between two scans, false after maxMs. */
+async function waitForScan(needMs: number, maxMs: number): Promise<boolean> {
+  for (const end = Date.now() + maxMs; ; await pause(10_000)) {
+    // a restarted server scans 10 s after its start: its old heartbeat says nothing yet
+    if (process.uptime() > 60 && scanClear(heartbeatStore().snapshot().jobs.tier2_scan?.at(-1), Date.now(), needMs)) return true;
+    if (Date.now() >= end) return false;
+  }
+}
+const pause = (ms: number) => (ms > 0 ? new Promise<void>((r) => setTimeout(r, ms)) : Promise.resolve());
+
+/** Alpaca answered "too many requests this minute": nothing is wrong with the name. */
+export class ChainRefused extends Error {}
 
 export function chainEnabled(env: NodeJS.ProcessEnv = process.env): boolean {
   return Boolean(env.ALPACA_KEY && env.ALPACA_SECRET);
@@ -443,6 +491,7 @@ export async function fetchChainPages(
   let pages = 0;
   while (pages < maxPages) {
     const r = await fetchImpl(snapshotUrl(u, token, w), { headers });
+    if (r.status === 429) throw new ChainRefused(`alpaca chain ${u}: HTTP 429`);
     if (!r.ok) throw new Error(`alpaca chain ${u}: HTTP ${r.status}`);
     const d = await r.json();
     pages++;
@@ -516,6 +565,10 @@ export interface ChainRunOpts {
   baseDir?: string;
   /** pause between underlyings (politeness on the data API); tests pass 0 */
   sleepMs?: number;
+  /** wait for a new minute before a refused request is repeated; 0 when a test passes sleepMs */
+  retryWaitMs?: number;
+  /** wait for room between the bot's scans, at most maxMs; false = none came. Tests that pass sleepMs do not wait. */
+  waitForRoom?: (maxMs: number) => Promise<boolean>;
   /** CSP-universe cache JSON; default reads it from the volume */
   cacheJson?: unknown;
 }
@@ -527,7 +580,7 @@ export interface ChainRunOpts {
 export async function runDailyChainArchive(
   env: NodeJS.ProcessEnv = process.env, fetchImpl: FetchFn = fetch as any,
   positionSymbols: string[] = [], nowMs = Date.now(), opts: ChainRunOpts = {},
-): Promise<{ day: string; underlyings: number; contracts: number; failures: number; truncated: string[]; spots: number }> {
+): Promise<{ day: string; underlyings: number; contracts: number; failures: number; refused: string[]; recovered: number; truncated: string[]; spots: number }> {
   let cache: any = opts.cacheJson ?? null;
   if (opts.cacheJson === undefined) {
     const cp = universeCachePath();
@@ -549,21 +602,55 @@ export async function runDailyChainArchive(
   // capture-time spot (stored on every record; also the strike band's
   // centre — the CSP cache's price is up to a session stale and is null for
   // the pinned index names, which is why SPY's band never applied)
-  const spots = await fetchSpots(unders.map((x) => x.sym), env, fetchImpl);
-  for (const { sym, spot } of unders) {
+  const retryWaitMs = opts.retryWaitMs ?? (opts.sleepMs === undefined ? CHAIN_RETRY_WAIT_MS : 0);
+  const began = Date.now();
+  let requests = 0;
+  const counted: FetchFn = (url, init) => { requests++; return fetchImpl(url, init); };
+  const syms = unders.map((x) => x.sym);
+  let spots = await fetchSpots(syms, env, fetchImpl);
+  if (syms.length && !spots.size) { // no price at all = the call was refused or broke: one more try, in a new minute
+    await pause(retryWaitMs);
+    spots = await fetchSpots(syms, env, fetchImpl);
+  }
+  /** true = refused for the minute's count. A chain is written only when whole, so asking again never doubles it. */
+  const capture = async ({ sym, spot }: { sym: string; spot: number | null }): Promise<boolean> => {
     try {
       const live = spots.get(sym) ?? null;
-      const got = await fetchChainPages(sym, live ?? spot, env, fetchImpl, nowMs, CHAIN_MAX_PAGES, live);
+      const got = await fetchChainPages(sym, live ?? spot, env, counted, nowMs, CHAIN_MAX_PAGES, live);
       if (got.truncated) truncated.push(sym);
       contracts += archiveChainRecords(got.records, opts.baseDir, nowMs, staged);
+      return false;
     } catch (e: any) {
+      if (e instanceof ChainRefused) return true;
       failures++;
       console.error(`[optionchains] ${sym}:`, e?.message || e);
+      return false;
     }
-    if (sleepMs > 0) await new Promise((r) => setTimeout(r, sleepMs)); // stay polite on the data API
+  };
+  let waiting: typeof unders = [];
+  for (const x of unders) {
+    if (await capture(x)) waiting.push(x);
+    await pause(sleepMs); // stay polite on the data API
   }
-  console.log(`[optionchains] ${day}: staged ${contracts} contracts across ${unders.length} underlyings (${failures} failed, ${truncated.length} truncated${truncated.length ? `: ${truncated.join(",")}` : ""})`);
-  return { day, underlyings: unders.length, contracts, failures, truncated, spots: spots.size };
+  const refusedFirst = waiting.length;
+  const room = opts.waitForRoom ?? (opts.sleepMs === undefined ? (ms: number) => waitForScan(ROUND_NEEDS_MS, ms) : async () => true);
+  const maxRounds = Math.ceil(CHAIN_RETRY_MAX_MS / CHAIN_RETRY_WAIT_MS);
+  for (let round = 0; waiting.length && round < maxRounds; round++) {
+    await pause(retryWaitMs);
+    const left = CHAIN_RETRY_MAX_MS - (Date.now() - began);
+    if (left <= 0 || !(await room(left))) break;
+    let done = 0;
+    const from = requests;
+    while (done < waiting.length && requests - from < CHAIN_RETRY_REQUESTS && !(await capture(waiting[done]))) {
+      done++;
+      await pause(retryWaitMs > 0 ? CHAIN_RETRY_GAP_MS : 0);
+    }
+    waiting = waiting.slice(done);
+  }
+  const refused = waiting.map((x) => x.sym);
+  failures += refused.length;
+  console.log(`[optionchains] ${day}: staged ${contracts} contracts across ${unders.length} underlyings (${failures} failed, ${truncated.length} truncated${truncated.length ? `: ${truncated.join(",")}` : ""})${refusedFirst ? `; ${refusedFirst} refused at first, still missing: ${refused.join(",") || "none"}` : ""}`);
+  return { day, underlyings: unders.length, contracts, failures, refused, recovered: refusedFirst - refused.length, truncated, spots: spots.size };
 }
 
 /** Capture the ET trading date of nowMs exactly once: skip when already
@@ -587,6 +674,8 @@ export async function captureTradingDay(
     day, captured_at: new Date(nowMs).toISOString(), label: "ET trading date",
     underlyings: r.underlyings, contracts: r.contracts, failures: r.failures, feed: "indicative",
     scope: { max_dte_days: CHAIN_MAX_DTE_DAYS, strike_band: CHAIN_STRIKE_BAND, max_pages: CHAIN_MAX_PAGES },
+    refused: r.refused, // still "too many requests" after every try: missing from this day, by name
+    recovered: r.recovered, // refused at first, saved on a later try
     truncated: r.truncated, // underlyings whose chain hit the page cap — incomplete, by name
     schema_version: 2, // + gamma, vol, spot per record (oi stays null: not in the indicative feed)
     spots_known: r.spots, spot_feed: resolveAlpacaFeed(env.ALPACA_DATA_FEED),
@@ -641,11 +730,12 @@ export function bootChainArchive(
   const tick = async () => {
     if (running) return;
     try {
-      const now = Date.now();
-      const today = etClock(now).etDay;
-      const { run } = shouldRunNow(isDayCaptured(today) ? today : null, now);
-      if (!run) return;
+      const due = (at: number) => { const d = etClock(at).etDay; return shouldRunNow(isDayCaptured(d) ? d : null, at).run; };
+      if (!due(Date.now())) return;
       running = true;
+      await waitForScan(CAPTURE_NEEDS_MS, CHAIN_START_MAX_WAIT_MS); // no room in all that time: start anyway
+      const now = Date.now();
+      if (!due(now)) return;
       beat("options_chain_archive", "start");
       // claim AFTER success: a crash/total failure leaves no sidecar, so the
       // next tick inside the window retries the same trading day
