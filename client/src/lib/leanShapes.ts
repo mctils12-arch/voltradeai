@@ -4,9 +4,10 @@
 // the page, copied to a helper thread, and cut there into tiles that all stay. MEASURED on the test bench (map-speed/
 // memory.md): the controlled airspace of the country, 187,000 corners, took 12 MB in the page and 44 in the helper.
 //
-// WHAT THIS DOES. The corners are kept as whole numbers in one block (8 bytes each, the published decimals to the last
-// digit) with one number beside each: how far it stands out, which decides from which zoom on it is drawn. A map tile is
-// cut from that block when MapLibre asks for it, over a protocol of its own, as the .pmtiles layers do it.
+// WHAT THIS DOES. The corners are kept in one block, on the map's own flat square and in steps of the finest dot of the
+// last zoom (8 bytes each, 2 cm on the ground), with one number beside each: how far it stands out, which decides from
+// which zoom on it is drawn. A map tile is cut from that block when MapLibre asks for it, over a protocol of its own, as
+// the .pmtiles layers do it.
 //
 // THE PICTURE IS THE SAME. The rules are those of MapLibre's own helper (@maplibre/geojson-vt with the settings of its
 // GeoJSON source): the same projection, the same simplification, the same margin around a tile, the same rounding. The
@@ -57,18 +58,25 @@ function weigh(p: Float64Array, first: number, last: number, least: number): voi
   if (last - index > 3) weigh(p, index, last, least);
 }
 
-/** the finest of these steps that holds every number to the last digit; 1 = kept as they are */
-const STEPS = [1e5, 1e6, 1e7];
+/** steps across the world: a dot of a tile at the last zoom */
+const FINEST = EXTENT * 2 ** LAST_ZOOM;
 
 /** Bytes that grow. */
 class Bytes {
   buf = new Uint8Array(64); at = 0;
   room(n: number): void { if (this.at + n > this.buf.length) { const b = new Uint8Array(Math.max(this.buf.length * 2, this.at + n)); b.set(this.buf.subarray(0, this.at)); this.buf = b; } }
-  int(v: number): void { this.room(5); while (v > 127) { this.buf[this.at++] = (v & 127) | 128; v >>>= 7; } this.buf[this.at++] = v; }
+  int(v: number): void { if (this.at + 5 > this.buf.length) this.room(5); while (v > 127) { this.buf[this.at++] = (v & 127) | 128; v >>>= 7; } this.buf[this.at++] = v; }
   zig(v: number): void { this.int(((v << 1) ^ (v >> 31)) >>> 0); }
   raw(b: Uint8Array): void { this.room(b.length); this.buf.set(b, this.at); this.at += b.length; }
   /** field `tag` holding these bytes */
   part(tag: number, b: Uint8Array): void { this.int((tag << 3) | 2); this.int(b.length); this.raw(b); }
+  /** the same for bytes still being written: thousands of short ones a tile, so by hand and without a view of each */
+  hold(tag: number, b: Bytes): void {
+    const n = b.at, from = b.buf;
+    this.int((tag << 3) | 2); this.int(n); this.room(n);
+    if (n > 2000) this.buf.set(b.done(), this.at); else for (let i = 0, to = this.buf, at = this.at; i < n; i++) to[at + i] = from[i];
+    this.at += n;
+  }
   done(): Uint8Array { return this.buf.subarray(0, this.at); }
 }
 const TEXT = new TextEncoder();
@@ -82,9 +90,8 @@ function valueBytes(v: string | number): Uint8Array {
 }
 
 export class LeanShapes {
-  /** corners as lon, lat in `step`ths of a degree (or degrees when step is 1) */
-  readonly corners: Int32Array | Float64Array;
-  readonly step: number;
+  /** corners as x, y from the middle of the flat world, in FINEST steps */
+  private readonly corners: Int32Array;
   /** per corner: the squared distance it stands out by, 1 at the ends of a ring, 0 where no zoom needs it */
   private readonly weight: Float32Array;
   /** first corner of each ring, and the end of the last; first ring of each shape, and the end of the last */
@@ -103,9 +110,8 @@ export class LeanShapes {
   constructor(shapes: readonly Shape[], readonly closed = true) {
     let rings = 0, n = 0;
     for (const s of shapes) for (const r of s.rings) { rings++; n += r.length; }
-    this.step = STEPS.find((k) => shapes.every((s) => s.rings.every((r) => r.every((p) => Math.round(p[0] * k) / k === p[0] && Math.round(p[1] * k) / k === p[1] && Math.abs(p[0] * k) < 2 ** 31)))) ?? 1;
     this.count = shapes.length;
-    this.corners = this.step === 1 ? new Float64Array(n * 2) : new Int32Array(n * 2);
+    this.corners = new Int32Array(n * 2);
     this.weight = new Float32Array(n);
     this.ringAt = new Uint32Array(rings + 1);
     this.shapeAt = new Uint32Array(shapes.length + 1);
@@ -125,8 +131,7 @@ export class LeanShapes {
           const x = projectX(r[j][0]), y = projectY(r[j][1]);
           p[j * 3] = x; p[j * 3 + 1] = y;
           if (j > 0) size += closed ? (p[j * 3 - 3] * y - x * p[j * 3 - 2]) / 2 : Math.sqrt((x - p[j * 3 - 3]) ** 2 + (y - p[j * 3 - 2]) ** 2);
-          this.corners[(at + j) * 2] = this.step === 1 ? r[j][0] : Math.round(r[j][0] * this.step);
-          this.corners[(at + j) * 2 + 1] = this.step === 1 ? r[j][1] : Math.round(r[j][1] * this.step);
+          this.corners[(at + j) * 2] = Math.round((x - 0.5) * FINEST); this.corners[(at + j) * 2 + 1] = Math.round((y - 0.5) * FINEST);
           if (closed && k > 0) continue; // a polygon's first ring holds the others
           if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
         }
@@ -156,55 +161,53 @@ export class LeanShapes {
   /** A map tile (Mapbox vector tile, one layer), empty where nothing is. */
   tile(z: number, x: number, y: number): Uint8Array {
     const z2 = 2 ** z, m = MARGIN / EXTENT, tol = z === LAST_ZOOM ? 0 : TOLERANCE / (z2 * EXTENT), weight = z === LAST_ZOOM ? -1 : tol * tol;
-    const lo = [(x - m) / z2, (y - m) / z2], hi = [(x + 1 + m) / z2, (y + 1 + m) / z2], B = this.box, { step } = this;
-    const out = new Bytes(), shape = new Bytes(), geo = new Bytes(), told = new Bytes(), names = new Map<number, number>(), values = new Map<number, number>();
+    const lo = [(x - m) / z2, (y - m) / z2], hi = [(x + 1 + m) / z2, (y + 1 + m) / z2], B = this.box, { corners, weight: weights, closed } = this;
+    const out = new Bytes(), shape = new Bytes(), geo = new Bytes(), told = new Bytes(), names: number[] = [], values: number[] = [], nameNo = new Int32Array(this.names.length).fill(-1), valueNo = new Int32Array(this.values.length).fill(-1), pen: Pen = { x: 0, y: 0 };
     // a shape across the 180° line shows on both sides: the world's copies, in MapLibre's order
     for (const shift of [1, 0, -1]) for (let i = 0; i < this.count; i++) {
       const b = i * 4, x0 = B[b] + shift, x1 = B[b + 2] + shift;
       if (x1 < lo[0] || x0 >= hi[0] || B[b + 3] < lo[1] || B[b + 1] >= hi[1]) continue;
       const cutX = !(x0 >= lo[0] && x1 < hi[0]), cutY = !(B[b + 1] >= lo[1] && B[b + 3] < hi[1]);
       geo.at = 0;
-      let px = 0, py = 0;
+      pen.x = pen.y = 0;
       for (let r = this.shapeAt[i]; r < this.shapeAt[i + 1]; r++) {
         if (tol > 0 && this.size[r] < (this.closed ? tol * tol : tol)) continue;
-        let p: number[] = [];
-        for (let c = this.ringAt[r]; c < this.ringAt[r + 1]; c++) {
-          const w = this.weight[c];
-          if (cutX || cutY || w > weight) p.push(projectX(this.corners[c * 2] / step) + shift, projectY(this.corners[c * 2 + 1] / step), w);
+        const from = this.ringAt[r], to = this.ringAt[r + 1], outer = r === this.shapeAt[i];
+        if (!cutX && !cutY) { // most shapes, on most tiles
+          if (dots.length < (to - from) * 2) dots = new Float64Array((to - from) * 2);
+          let n = 0;
+          for (let c = from; c < to; c++) if (weights[c] > weight) { dots[n++] = corners[c * 2] / FINEST + 0.5 + shift; dots[n++] = corners[c * 2 + 1] / FINEST + 0.5; }
+          draw(geo, pen, n, closed, outer, z2, x, y);
+          continue;
         }
+        const p: number[] = [];
+        for (let c = from; c < to; c++) p.push(corners[c * 2] / FINEST + 0.5 + shift, corners[c * 2 + 1] / FINEST + 0.5, weights[c]);
         let parts = [p];
-        if (cutX) parts = parts.flatMap((q) => cut(q, lo[0], hi[0], 0, this.closed));
-        if (cutY) parts = parts.flatMap((q) => cut(q, lo[1], hi[1], 1, this.closed));
-        for (p of parts) {
-          const dots: number[] = [];
-          for (let k = 0; k < p.length; k += 3) if (p[k + 2] > weight) dots.push(p[k], p[k + 1]);
-          if (this.closed) wind(dots, r === this.shapeAt[i]);
-          const n = dots.length / 2 - (this.closed ? 1 : 0); // a ring's last corner is its first: the tile says "close"
-          if (n < (this.closed ? 1 : 2)) continue; // a ring too small to see stays: a tap still finds it, as before
-          for (let k = 0; k < n; k++) {
-            const X = Math.round(EXTENT * (dots[k * 2] * z2 - x)), Y = Math.round(EXTENT * (dots[k * 2 + 1] * z2 - y));
-            if (k === 0) geo.int((1 << 3) | 1); else if (k === 1) geo.int(((n - 1) << 3) | 2);
-            geo.zig(X - px); geo.zig(Y - py); px = X; py = Y;
-          }
-          if (this.closed) geo.int((1 << 3) | 7);
+        if (cutX) parts = parts.flatMap((q) => cut(q, lo[0], hi[0], 0, closed));
+        if (cutY) parts = parts.flatMap((q) => cut(q, lo[1], hi[1], 1, closed));
+        for (const q of parts) {
+          if (dots.length < q.length) dots = new Float64Array(q.length);
+          let n = 0;
+          for (let k = 0; k < q.length; k += 3) if (q[k + 2] > weight) { dots[n++] = q[k]; dots[n++] = q[k + 1]; }
+          draw(geo, pen, n, closed, outer, z2, x, y);
         }
       }
       if (!geo.at) continue;
       shape.at = told.at = 0;
       for (let t = this.tagAt[i]; t < this.tagAt[i + 1]; t += 2) {
         const name = this.tags[t], value = this.tags[t + 1];
-        if (!names.has(name)) names.set(name, names.size);
-        if (!values.has(value)) values.set(value, values.size);
-        told.int(names.get(name)!); told.int(values.get(value)!);
+        if (nameNo[name] < 0) nameNo[name] = names.push(name) - 1;
+        if (valueNo[value] < 0) valueNo[value] = values.push(value) - 1;
+        told.int(nameNo[name]); told.int(valueNo[value]);
       }
-      shape.part(2, told.done()); shape.int(3 << 3); shape.int(this.closed ? 3 : 2); shape.part(4, geo.done());
-      out.part(2, shape.done());
+      shape.hold(2, told); shape.int(3 << 3); shape.int(this.closed ? 3 : 2); shape.hold(4, geo);
+      out.hold(2, shape);
     }
     if (!out.at) return new Uint8Array(0);
     const layer = new Bytes(), all = new Bytes();
     layer.int(15 << 3); layer.int(2); layer.part(1, TEXT.encode(SHAPES_LAYER)); layer.raw(out.done());
-    for (const name of names.keys()) layer.part(3, this.names[name]);
-    for (const value of values.keys()) layer.part(4, valueBytes(this.values[value]));
+    for (const name of names) layer.part(3, this.names[name]);
+    for (const value of values) layer.part(4, valueBytes(this.values[value]));
     layer.int(5 << 3); layer.int(EXTENT);
     all.part(3, layer.done());
     return all.done().slice();
@@ -235,15 +238,25 @@ function cut(p: readonly number[], lo: number, hi: number, axis: 0 | 1, closed: 
   return out;
 }
 
-/** the outer ring runs one way round, holes the other (geojson-vt tile.ts): it decides where a dash begins */
-function wind(p: number[], outer: boolean): void {
+/** where the last dot stood: a tile gives each as steps from the one before */
+interface Pen { x: number; y: number }
+/** the ring or line in hand, x and y by turns */
+let dots = new Float64Array(1024);
+
+/** Writes the first `len` numbers of `dots` as one ring or line of tile z/x/y (z2 tiles a side). */
+function draw(geo: Bytes, pen: Pen, len: number, closed: boolean, outer: boolean, z2: number, x: number, y: number): void {
+  const n = len / 2 - (closed ? 1 : 0), d = dots; // a ring's last corner is its first: the tile says "close"
+  if (n < (closed ? 1 : 2)) return; // a ring too small to see stays: a tap still finds it, as before
+  // the outer ring runs one way round, holes the other (geojson-vt tile.ts): it decides where a dash begins
   let area = 0;
-  for (let i = 0, j = p.length - 2; i < p.length; j = i, i += 2) area += (p[i] - p[j]) * (p[i + 1] + p[j + 1]);
-  if (area > 0 !== outer) return;
-  for (let i = 0, j = p.length - 2; i < j; i += 2, j -= 2) {
-    const x = p[i], y = p[i + 1];
-    p[i] = p[j]; p[i + 1] = p[j + 1]; p[j] = x; p[j + 1] = y;
+  if (closed) for (let i = 0, j = len - 2; i < len; j = i, i += 2) area += (d[i] - d[j]) * (d[i + 1] + d[j + 1]);
+  const back = closed && area > 0 === outer;
+  for (let k = 0; k < n; k++) {
+    const at = back ? len - 2 - k * 2 : k * 2, X = Math.round(EXTENT * (d[at] * z2 - x)), Y = Math.round(EXTENT * (d[at + 1] * z2 - y));
+    if (k === 0) geo.int((1 << 3) | 1); else if (k === 1) geo.int(((n - 1) << 3) | 2);
+    geo.zig(X - pen.x); geo.zig(Y - pen.y); pen.x = X; pen.y = Y;
   }
+  if (closed) geo.int((1 << 3) | 7);
 }
 
 interface ProtocolHost { addProtocol(name: string, load: (p: { url: string }) => Promise<{ data: Uint8Array }>): void }

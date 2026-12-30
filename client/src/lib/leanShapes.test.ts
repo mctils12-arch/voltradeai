@@ -61,15 +61,9 @@ test("the real airspace file: every tile holds what MapLibre's own helper would 
   assert.ok(tiles > 1000 && corners > 100_000, `${tiles} tiles, ${corners} corners compared`);
 });
 
-test("it holds the corners to the last published digit, in a small part of the memory", () => {
-  const lean = new LeanShapes(shapes);
-  assert.equal(lean.step, 1e5);
-  let k = 0;
-  for (const s of shapes) for (const r of s.rings) for (const p of r) { assert.equal(lean.corners[k++] / lean.step, p[0]); assert.equal(lean.corners[k++] / lean.step, p[1]); }
-  assert.ok(lean.bytes < 3.5e6, `${lean.bytes} bytes`);
-  // more digits than any step holds: kept as they are
-  const odd = new LeanShapes([{ props: { a: 1 }, rings: [[[Math.PI, 1 / 3], [4, 0], [4, 1], [Math.PI, 1 / 3]]] }]);
-  assert.equal(odd.step, 1); assert.equal(odd.corners[0], Math.PI);
+test("it takes a small part of the memory", () => {
+  const lean = new LeanShapes(shapes), corners = shapes.reduce((n, s) => n + s.rings.reduce((m, r) => m + r.length, 0), 0);
+  assert.ok(corners > 180_000 && lean.bytes < 3.5e6, `${corners} corners, ${lean.bytes} bytes`);
 });
 
 test("lines, holes, words and numbers of every kind, and a shape across the 180° line", () => {
