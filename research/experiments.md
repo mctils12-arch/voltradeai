@@ -129506,3 +129506,13 @@ STARVED: no. Queued: the cameras' view cones, then the first list MapLibre keeps
 **Built on** the sea cables draft (v1.0.2021), which it holds.
 **Rollback:** revert.
 STARVED: no. Queued: the first list MapLibre keeps for live layers.
+
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — Fixed lists of points and time zones are held once (v1.0.2026)
+**MEASURED (the site's own page run without a screen, heap snapshots of the page and its helpers, every layer on):** after airspace, cables and cameras the largest lists in MapLibre's helpers were ships (40 MB, live), then lists that never change: offshore platforms 12, data centers 11, ocean sensors 9, critical minerals 4, time zone lines 3, cable landings 3. The helper keeps each list as objects and, for every zoom level on the way down to the view, a copy cut into tiles that all stay.
+**After:** these six are held once as numbers in the shapes helper (leanPoints.ts for points, leanShapes.ts for the time zone lines), and a map tile is made when the map asks for it. Every layer on: 565 -> 514 MB; the first four and the time zones alone 241 -> 206. With the airspace, cables and cameras before it: 740 -> 514.
+**The same map:** five real files cut both ways with MapLibre's own library, every tile of zoom 0 to 3 and 25 places each at zoom 5 to 18: the same points in the same order at the same dot with the same tags. On the page itself, eight views (zoom 1.8 to 13, tilted, globe, date line) in 1280x551, 384x824 and 824x384: the same symbols and lines, the same answers to 60 to 230 taps a view. The cards opened by five taps a view are the same when both builds are at the same speed; they vary between two runs of the live build too.
+**Time a frame (bench, ms, all 302 layers, before and after):** 1280x551 moving 13.3 and 12.7, fast zoom 47.2 and 47.2 (five runs each); 384x824 11.5 and 10.9, 35.9 and 37.1 (two each).
+**On the way:** the minerals' cards kept the whole file in the page for two lines of it; now those two lines.
+**Built on** the cameras draft (v1.0.2022), which it holds.
+**Rollback:** revert.
+STARVED: no. Queued: ships once #2308 is live, fires, the cables' depth view (12 MB in the page).
