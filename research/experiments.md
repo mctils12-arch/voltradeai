@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, 18:15 ET: "you tilt it and you can't really see the renders, and then you tilt it even more and then you can see the renders, but you can't really see it from just straight down"; on a phone, "maybe check that on the web version too") [PRODUCT] — SATELLITES STAND AS 3D SHAPES FROM ANY ANGLE, AS SOON AS THE VIEW IS NEAR (client/src/lib/orbital/{miniSelect,modelLayer,satLayer}.ts, client/src/pages/datamap.tsx) (v1.0.2006)
+TERRITORY: T-CLIENT, satellite layer. ONE CHANGE.
+WHY NOT FROM ABOVE: (1) the rule was the camera's height, and a tilt lowers the camera: at one distance the shapes came with the tilt. (2) MapLibre gives no camera height on the globe; the stand-in counts the canvas's own pixels, so on a phone it came out twice too large. (3) The nearest to the map's middle ON THE GROUND were taken, and most of those are off the screen up close. (4) They were picked once a second at most.
+NOW: a satellite within 4,500 km of the camera can stand as its shape, picked by where it is drawn (the frame's own matrix), nearest to the middle and to the camera first. At most 24, on a weak device 12, never two on top of each other; one already shown keeps its place. Picked 8 times a second while the camera moves. It grows out of its dot in 0.2 s and shrinks back the same way. Models of what is about to show, and nothing else, are loaded ahead.
+MEASURED, whole page without a graphics chip, 13,503 satellites, v1.0.1993 before and this after. First shape in a zoom from far, straight down: 360x780, 384x824 and 412x915 never before, 0.37, 0.35 and 0.37 s now; on its side (824x384) 0.8 s, now at once; 1280x800 1.0 s, now 0.4 s. Half tilted 1.8 s or never, now 0.25 to 0.4 s. Frame time with a few layers 1.1 to 1.8 ms before, 1.2 to 1.9 now; with every layer on, runs in turns: fast zoom 17 and 26 ms before, 20 and 22 now, slow zoom 12 and 14, now 12 and 13. Memory the same. A pick takes 0.6 to 0.9 ms.
+LOOKED AT: the five sizes above, straight down, 45 and 80 degrees, with the real models at their picked places (scratch drawing with this code, not the page itself).
+TESTS: picked from straight above and at every tilt; by the screen, not the ground; nothing behind the Earth; a shape keeps its place; no flicker when it comes, goes or its model is on the way.
+NOT CHECKED YET: a real graphics chip and a real phone.
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner, on a phone, 18:29 ET, locked on a satellite with the ground spot on: "i scroll around on the ground point, it like messes up ... almost switches it up") [REPAIR] — A SWIPE PAST STRAIGHT DOWN NO LONGER STANDS THE PICTURE ON ITS HEAD (client/src/lib/orbital/craftCamera.ts, client/src/components/MapNavCluster.tsx) (v1.0.1996)
 TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1988 (the full turn).
 BEFORE: since v1.0.1988 a drag went on over the top wherever it ran past straight down. A followed satellite opens on a view straight down, so any swipe down the screen did it at once: the picture upside down, the ground spot above the satellite instead of below it, and the next sideways drag turning the other way.

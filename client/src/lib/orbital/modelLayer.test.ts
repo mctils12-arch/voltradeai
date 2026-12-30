@@ -117,6 +117,76 @@ test('a followed satellite is drawn by its real size from afar, fills the view l
   for (const id of ['nasa_iss', 'sat_superdove', 'sat_starlink_v2']) for (let f = MODEL_PIXELS, was = 0; f < 1600; f *= 1.02) { const px = designPixels(f, id); assert.ok(px > was, id); was = px; }
 });
 
+/** a layer on a map that draws nothing but says what was asked of it: each frame's forms as [place, share of the full size] */
+function drawnBy() {
+  const frame: [number, number][] = [];
+  let scale = 0, clock = 1000, repaints = 0;
+  const gl = new Proxy({}, { get(_t, prop) {
+    const p = String(prop);
+    if (p === 'getShaderParameter' || p === 'getProgramParameter') return () => true;
+    if (p === 'getAttribLocation') return () => 0;
+    if (p === 'getUniformLocation') return (_p: unknown, name: string) => ({ name });
+    if (p === 'uniform1f') return (loc: { name: string }, v: number) => { if (loc.name === 'u_scaleClip') scale = v; };
+    if (p === 'uniform3f') return (loc: { name: string }, x: number) => { if (loc.name === 'u_anchor') frame.push([x, scale]); };
+    if (p === 'createShader' || p === 'createProgram' || p === 'createBuffer') return () => ({});
+    if (p === 'drawingBufferWidth' || p === 'drawingBufferHeight') return 100;
+    return () => undefined;
+  } }) as WebGL2RenderingContext;
+  const args = { shaderData: { variantName: 'm', vertexShaderPrelude: '', define: '' }, defaultProjectionData: {
+    mainMatrix: new Float32Array(16), tileMercatorCoords: [0, 0, 1, 1], clippingPlane: [0, 0, 0, 0], projectionTransition: 0, fallbackMatrix: new Float32Array(16),
+  } } as any;
+  const layer = new SatModelLayer({ now: () => clock });
+  layer.onAdd({ triggerRepaint() { repaints++; }, getZoom: () => 5 } as any, gl);
+  return {
+    layer,
+    /** the next frame, this many ms later */
+    draw(ms: number) { clock += ms; frame.length = 0; repaints = 0; layer.render(gl, args); return { forms: frame.map((f) => [...f] as [number, number]), again: repaints > 0 }; },
+  };
+}
+const one = (index: number, mercX = 0.4) => ({ index, form: 'bus' as const, mercX, mercY: 0.5, altMeters: 500_000, velX: 0, velY: 0, velAlt: 0 });
+
+test('NO FLICKER: a form grows out of its mark and shrinks back into it, and the map rests once it is done', () => {
+  const { layer, draw } = drawnBy();
+  layer.setMinis([one(7)]);
+  const sizes: number[] = [];
+  let f = draw(5000); // the map stood still for long before: the first frame is a small one all the same
+  while (f.again) { sizes.push(f.forms[0][1]); f = draw(16); }
+  const full = f.forms[0][1];
+  assert.ok(sizes[0] < 0.35 * full && sizes.length >= 10 && sizes.length <= 16, `${sizes[0] / full} in ${sizes.length} frames`);
+  sizes.concat(full).reduce((a, b) => { assert.ok(b > a && b - a < 0.2 * full); return b; });
+  // picked again every tick: it stands, at its full size, with no frame asked for
+  layer.setMinis([one(7)]);
+  f = draw(16);
+  assert.ok(f.forms.length === 1 && f.forms[0][1] === full && !f.again);
+  layer.setMinis([]);
+  const out: number[] = [];
+  for (f = draw(16); f.forms.length; f = draw(16)) { assert.ok(f.again); out.push(f.forms[0][1]); assert.ok(out.length < 30); }
+  assert.ok(out[0] > 0.8 * full && out[out.length - 1] < 0.35 * full, String(out.map((x) => x / full)));
+  assert.equal(draw(16).again, false, 'gone: nothing more is drawn');
+});
+
+test('a form that is dropped and picked again turns round where it is, drawn once', () => {
+  const { layer, draw } = drawnBy();
+  layer.setMinis([one(7)]);
+  for (let i = 0; i < 20; i++) draw(16);
+  layer.setMinis([]);
+  const was = draw(64).forms[0][1];
+  layer.setMinis([one(7), one(8, 0.6)]);
+  const f = draw(16);
+  assert.deepEqual(f.forms.map((x) => x[0]), [0.4, 0.6]);
+  assert.ok(f.forms[0][1] > was);
+});
+
+test('its own model on the way: the mark stays, and the general shape comes only when that takes long', () => {
+  const { layer, draw } = drawnBy();
+  layer.setMinis([{ ...one(7), design: 'no_such_model' }, one(8, 0.6)]);
+  assert.deepEqual(draw(16).forms.map((f) => f[0]), [0.6]);
+  assert.equal(layer.miniRadiusPx(7), null, 'not there to press yet: the mark is');
+  assert.ok(layer.miniRadiusPx(8)! > 0);
+  assert.equal(draw(1000).forms.length, 1);
+  assert.equal(draw(600).forms.length, 2);
+});
+
 test('the 3D forms glide with their dots between passes (they hopped once a second under dots that never stopped)', () => {
   const at: number[][] = [];
   const gl = new Proxy({}, { get(_t, prop) {

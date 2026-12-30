@@ -1078,6 +1078,11 @@ export class SatLayer implements CustomLayerInterface {
     return this.lastMainMatrix;
   }
 
+  /** What the last frame was drawn with, whatever the projection; null before the first. */
+  getFrame(): FrameProjection | null {
+    return this.frame.valid ? this.frame : null;
+  }
+
   /** Floats per object in the position buffer. */
   getStride(): number {
     return SAT_STRIDE;
