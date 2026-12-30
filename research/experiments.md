@@ -3,6 +3,21 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner, 18:18 ET on a call: "just work on it. Otherwise, get rid of it ... It's got to be like actual data on that") [PIPELINE] — OIL TANK LEVELS AT CUSHING, READ FROM SATELLITE PICTURES, REPLACE THE EMPTY "TANK-FILL %" ROW (cushing_tanks.py, server/cushingTanks.ts, client/src/lib/{cushingTanks,timeChart}.ts, components/CushingTanksPanel.tsx, datacore/cushing_tanks/ all new)
+TERRITORY: T-CLIENT and the server's data side. No bot code; nothing here is read by the bot.
+BEFORE: a row under "Signals, coming soon" that never did anything. The two older readers behind it failed against EIA.
+WHY THEY FAILED: they were scored on July 2024 to July 2026, when stocks hardly moved; every tank was taken to be 14.6 m high; about 70 closed-roof tanks were read as if open; and only the weekly change was scored.
+NOW: 340 tanks at their true place, width and height (USGS laser survey of Dec 31, 2022). An open roof floats on the oil, so the wall's shadow on it gives the level: each tank is drawn for every possible roof height and the drawing that fits the picture best is the reading. 282 clear pictures since 2017; a new one is read once a day (05:00-07:30 ET).
+RULES WRITTEN BEFORE SCORING, and the results: research/cushing_tank_levels_2026-12-29.md. Roof heights against the laser survey, tanks never used for tuning: r 0.91, median error 0.82 m. The hub's total against EIA, 2023 to 2026, never used for tuning: r 0.93, mean error 2.1 million barrels where EIA ran from 19 to 43. One tank: half within 5 points of the true level, 8 in 10 within 10, 1 in 10 more than 20 off.
+SAID ON THE MAP: the picture's date, that error, "not a trading signal". Closed roofs and small tanks are grey with no number.
+LADDER: owner instruction, shown as dated readings (kind raw, confidence estimated). NOT a signal: gate 2 has not been run and the ladder's status is unchanged.
+COST: free sources, no key. One process at the lowest priority, 30 s and 125 MB for a new picture, a few seconds without one; one file of 260 KB on the volume. The browser is sent about 60 KB when the layer is switched on, nothing before.
+SWITCH: VOLTRADE_CUSHING_TANKS=0 stops the job; the shipped readings stay.
+FALSIFIED BY: a new year in which the total is on average more than 4 million barrels off EIA, or moves against it over a month more than 35% of the time.
+NOT CHECKED: a summer laser survey (there is none), a real phone.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
 - **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
 - **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
@@ -129361,4 +129376,29 @@ HARNESS: the layer-scale battery held the opening list to 30 rows, which was the
 FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or scrolling slower than v1.0.1972 on the owner's PC.
 NOT CHECKED: a real phone.
 ROLLBACK: revert.
+STARVED: no.
+
+## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — One page per company: the price, what to know today, its sites and its filings (client/src/stock/ new; client/src/pages/home.tsx; scripts/visual_check.mjs)
+
+**Found.** To learn about one stock today a person opens up to twelve panels, two of which can disagree about it, and the one thing other services don't have, what is happening at the company's own plants, is on the map and not on any stock.
+
+**Built.** `#/stock/<SYMBOL>`: price and chart, "What to know today" (fixed rules in client/src/stock/facts.ts, each line with its source: reactors at 0% or reduced from the NRC's daily report, NWS warnings over its sites, Form 4 buys and sales of the past month, the next report, the newest headline), four numbers, then Overview, Sites, Options, Company, Who's buying, News and filings. Only routes that exist already. No Sites tab where no site is linked, and no filler line on a quiet day.
+
+**Left out on purpose.** The rule-made call in /api/analyze ("Buy puts" and the like), ranked spreads, gamma lines and the research score: none has passed a gate. A test fails if the page reads them. Option prices are described as what traders pay for, not a forecast.
+
+**Who sees what.** Prices, options and headlines are asked for only for the owner, because the market data plan is for personal use. Other accounts see the public records: sites, reactors, warnings, filings.
+
+**Checked.** client/src/stock/facts.test.ts; the harness pages `stock` and `stockmember` at 390, 768 and 1440 px, no hard failure; a scripted run at 1440 and 360 px over every tab, range, look-up, list button, Back, the hand-over to the live map, a member's view, a source still filling, and every source failing (each loading line ends within 30 s).
+
+**Not checked.** The live site's data. The live answers behind the longer ranges. The chart asks /api/bot/bars for a start day, which that route does not read yet; until it does the page opens on today, and says that the longer ranges, the averages and three of the marks turn on with the server update.
+
+**The chart (owner, 19:30Z: "can we get a better graph more choices").** It opens as one line with volume, the full width of the page. Nine ranges from a day to everything held; area, line, candles and bars; drag, pinch, wheel, keys and buttons to move and zoom; up to three stocks or the S&P 500 beside it as percent change; 20, 50 and 200-day averages, VWAP, RSI 14 and MACD 12/26/9; marks for insider trades, results, dividends and reactor shutdowns, each with its date and source. Each choice says in a sentence what it shows, and that RSI and MACD describe past prices, since nothing in research/ supports more. The page says how far back the prices and the reactor reports really go.
+**The look (owner, 20:36Z: "Make it look more high-end looks cheap").** One accent, two soft colours for up and down (they differ in lightness too, so they hold for colour-blind readers), grey volume, no upright grid lines, plain text ranges, and four words (Compare, Style, Indicators, Marks) that each open one short list, from the bottom on a phone. The large price reads the day under the pointer, so the figures sit in one place. The four boxes of numbers became plain rows. The site-wide scan-line texture is off on this page, because it showed as stripes in the chart's shade.
+**Phones.** Looked at once more at 360 by 780 and 412 by 915, upright and sideways. Held sideways, the chart was taller than the screen and the lists hid it; now the whole chart and its ranges fit, and a list stands at the left, clear of the newest prices.
+**Own drawing, no package.** lightweight-charts 5.4.0 (Apache-2.0, about 62 KB gzipped) was the other candidate; its notice asks for a credit and a link to TradingView on the page. The bot page's chart already had the scales and the zoom, so this one reuses them: 14 KB gzipped, loaded only where prices show.
+**Checked.** chart/series.test.ts (RSI against Wilder's own worked series), and a scripted run at 1440 and 360 wide with mouse, keys and touch: every range and option, drag, pinch, hold and slide, a tap on a mark, a symbol with no prices, today's server, no bars, every source failing.
+
+**Known gaps.** Only companies in datacore/entity_map.json have sites. The registry still gives FirstEnergy three plants it no longer has; the page leaves them out until the map is corrected.
+
+**Rollback:** revert. The older trading panels are unchanged.
 STARVED: no.

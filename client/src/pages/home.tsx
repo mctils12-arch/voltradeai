@@ -1,4 +1,4 @@
-import { cloneElement, isValidElement, useState, useEffect, useRef, useSyncExternalStore } from "react";
+import { cloneElement, isValidElement, lazy, Suspense, useState, useEffect, useRef, useSyncExternalStore } from "react";
 import { useLocation } from "wouter";
 import { CircleUserRound, BarChart2, ScanLine, Newspaper, Bookmark, Bot, LogOut, LogIn, X, Info, ChevronDown, Eye, Layers, Briefcase, Scale, Calculator, Crosshair, Globe, TrendingUp, Database, Radio, Share2, Code2, Sparkles, LayoutGrid, Target, Brain, FileSearch } from "lucide-react";
 import { apiRequest, queryClient } from "@/lib/queryClient";
@@ -9,6 +9,8 @@ import type { AnalyzeSection } from "./analyze";
 // and the ETF builder are its panels; the old page components stay as the
 // panel bodies' wrappers only.
 import TradePage from "@/trade/TradePage";
+// One page per company (client/src/stock): the price, what to know today, its sites and its filings.
+const StockPage = lazy(() => import("@/stock/StockPage"));
 import { announceSignedIn, onAskSignIn } from "@/lib/askSignIn";
 import { forgetChat } from "@/lib/analystChat";
 import { menuOnHover, menuOnPress, type OpenMenu } from "@/lib/navMenu";
@@ -25,7 +27,7 @@ import LoginPage from "./login";
 import { SignInOverMap } from "../components/SignInOverMap";
 import { keepsShellUnderSignIn, tabAfterSignIn } from "../lib/signInReturn";
 
-type TabId = "analyze" | "research" | "scanner" | "news" | "watchlist" | "data" | "planner" | "taxes" | "forecast" | "brain" | "dossier" | "bot";
+type TabId = "stock" | "analyze" | "research" | "scanner" | "news" | "watchlist" | "data" | "planner" | "taxes" | "forecast" | "brain" | "dossier" | "bot";
 
 interface Tab {
   id: TabId;
@@ -38,6 +40,7 @@ interface Tab {
 }
 
 const TABS: Tab[] = [
+  { id: "stock",     label: "Stock",     icon: <TrendingUp size={14} />, mobileIcon: <TrendingUp size={20} />, requiresAuth: false },
   { id: "analyze",   label: "Analyze",   icon: <BarChart2 size={14} />, mobileIcon: <BarChart2 size={20} />, requiresAuth: false },
   { id: "research",  label: "Research",  icon: <Scale size={14} />,     mobileIcon: <Scale size={20} />,     requiresAuth: false },
   { id: "scanner",   label: "Scanner",   icon: <ScanLine size={14} />,  mobileIcon: <ScanLine size={20} />,  requiresAuth: false },
@@ -59,7 +62,7 @@ const TABS: Tab[] = [
 // ~43px per tab, so labels ran together ("AnalyzeResearchScanner") and tap
 // targets fell under the 44px minimum. Four primary tabs + a More sheet is
 // the standard phone pattern; everything stays one tap from the sheet.
-const MOBILE_PRIMARY_TABS: TabId[] = ["analyze", "research", "news", "data"];
+const MOBILE_PRIMARY_TABS: TabId[] = ["stock", "analyze", "news", "data"];
 
 /** a menu leaf's 14 px desktop icon at the More sheet's size */
 const sheetIcon = (icon: React.ReactNode) =>
@@ -82,11 +85,12 @@ interface HomeProps {
   isOwner?: boolean;
 }
 
-// "#/analyze/<section>/<SYMBOL>" (2026-10-29): a shareable link to one
+// "#/analyze/<section>/<SYMBOL>" (2026-10-29), and "#/stock/<SYMBOL>": a shareable link to one
 // symbol's view. The third segment seeds lib/activeTicker before the Trade
 // page mounts, so it opens loaded; the state→hash sync below writes it back.
 function tickerFromHash(hash: string): string | null {
   const parts = hash.replace("#/", "").split("/");
+  if (parts[0] === "stock" && parts[1]) return parts[1];
   return parts[0] === "analyze" && parts[2] ? parts[2] : null;
 }
 
@@ -155,6 +159,12 @@ const NAV_MENUS: NavMenu[] = [
     id: "trade", label: "Trade", icon: <TrendingUp size={14} />,
     groups: [
       {
+        heading: "Stock",
+        items: [
+          { key: "stock", label: "Stock page", icon: <TrendingUp size={14} />, description: "Price, what is new, sites, filings", accent: "var(--accent)", action: { kind: "tab", tab: "stock" } },
+        ],
+      },
+      {
         heading: "Analyze",
         items: ANALYZE_SECTIONS.map(s => ({
           key: `analyze-${s.id}`, label: s.label, icon: s.icon,
@@ -207,7 +217,7 @@ const NAV_MENUS: NavMenu[] = [
 // underline (highlight "Data" while the map/overlays are open, "Trade" while any
 // trading tab is open). Derived once from the menu actions so it can't drift.
 const MENU_TABS: Record<NavMenuId, Set<TabId>> = {
-  trade: new Set<TabId>(["analyze", "scanner", "watchlist", "research", "news", "planner", "taxes"]),
+  trade: new Set<TabId>(["stock", "analyze", "scanner", "watchlist", "research", "news", "planner", "taxes"]),
   data: new Set<TabId>(["data"]),
   engine: new Set<TabId>(["bot", "dossier", "forecast", "brain"]),
 };
@@ -334,6 +344,9 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       // Carry the active symbol so the URL is a shareable link to this view.
       const sym = getActiveTicker();
       window.location.hash = sym ? `#/analyze/${analyzeSection}/${sym}` : `#/analyze/${analyzeSection}`;
+    } else if (activeTab === "stock") {
+      const sym = getActiveTicker();
+      window.location.hash = sym ? `#/stock/${sym}` : "#/stock";
     } else {
       // Only rewrite when the hash ROOT disagrees with the tab — tabs may own
       // subpaths (e.g. #/data/filings) that this sync must not stomp.
@@ -413,7 +426,7 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
   // Trade tab renders the one cockpit page (trade/TradePage) over one moving
   // map (TradeBackdrop, mounted below) with one active symbol
   // (lib/activeTicker). The tab only says which panel to open.
-  const isTradeTab = MENU_TABS.trade.has(activeTab);
+  const isTradeTab = MENU_TABS.trade.has(activeTab) && activeTab !== "stock"; // the stock page is its own
 
   // Sign-in view. On the Data tab it is drawn OVER the shell, so the map is
   // never torn down (owner report 2026-12-06, lib/signInReturn.ts): the open
@@ -649,6 +662,9 @@ export default function Home({ authenticated, authLoading, isMobile, isOwner }: 
       <main className="page-container tab-page" {...shellInert}>
         {isTradeTab && (
           <TradePage tab={activeTab as "analyze" | "research" | "scanner" | "news" | "watchlist" | "planner" | "taxes"} section={analyzeSection} authenticated={authenticated} isOwner={!!isOwner} />
+        )}
+        {activeTab === "stock" && (
+          <Suspense fallback={null}><StockPage isOwner={!!isOwner} authenticated={authenticated} /></Suspense>
         )}
         {activeTab === "data" && (
           <DataMapPage />
