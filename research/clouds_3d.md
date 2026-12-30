@@ -1,0 +1,77 @@
+# Clouds and rain in 3D: what is measured, what is estimated, how good it is
+
+Layer `clouds_3d`, code in `client/src/lib/clouds3d/`. Everything is read by the browser from NOAA's public buckets on
+AWS (public domain, `Access-Control-Allow-Origin: *`); the server only lists the airports' cloud bases it already polls.
+
+| Part | Source | How often | Measured? |
+|---|---|---|---|
+| Where cloud is, how cold, worldwide | GMGSI mosaic of five satellites, infrared and water vapour, 8 km | hourly | measured; cloud or not is a fit |
+| Top height, thickness, Americas | GOES-18/19 ACHA2KM (2 km) and COD (4 km) | 10 min | measured by satellite |
+| Top height elsewhere | how cold it is, with GFS temperatures | hourly | estimated |
+| Base at an airport | METAR, server/airportWx.ts | about hourly | measured; most US lasers stop at 12,000 ft |
+| Base elsewhere | thickness from optical depth, or the level where ground air condenses | as above | estimated |
+| Low cloud under high cloud, past 72 degrees | GFS 1 degree | 3-hourly | forecast |
+| Rain | MRMS, 8 heights from 1 to 13 km (6 on a phone), US only | 2 min, read every 10 | measured |
+
+## How good the estimates are
+
+One day, so one kind of weather: treat these as a first check, not a climatology.
+
+**Cloud or not, tops (world mosaic against NOAA's own GOES products, 2026-12-29 20 UTC, GOES-19's whole disk, dots held
+out of the fit):** cloud or clear right on 81 of 100 dots; top height off by 2.2 km on average (correlation 0.74), storms
+taller than 12 km read about 1.4 km low; optical depth within a factor of about 3.7.
+
+**Bases against NOAA-20/21 VIIRS cloud base (itself about 1.7 km RMS from the spaceborne lidar CALIPSO):** mean distance
+
+| Pass | Dots | Mean error | Correlation | Guessing the mean |
+|---|---|---|---|---|
+| US west, 20:21 UTC (thickness fitted here) | 15,854 | 1.17 km | 0.83 | 2.29 km |
+| Tropical east Pacific, 20:11 UTC (fitted here) | 4,927 | 1.90 km | 0.63 | 2.50 km |
+| Central US, 19:38 UTC, another satellite, NOT fitted | 12,767 | 1.01 km | 0.87 | 2.86 km |
+| Same three, world mosaic only (no GOES) | | 2.1, 5.3, 2.1 km | 0.20, 0.19, 0.70 | |
+
+The first thickness rule (280 m + 95 m per unit of depth) put bases 2.2 km too high; the fit halved the error. Over
+storms in the tropics without GOES (Africa, Asia) the base is a rough guess: drawn soft, and the tap says "estimated".
+
+**A storm's spread-out top (anvil).** From above it looks as thick as the storm. Where the US radar has echoes within a
+degree and hears nothing at 3 km under a cloud taller than 8.5 to 11 km, its base is put 4.2 km under its top, and low
+cloud below becomes a layer of its own. This is an estimate and is NOT checked against VIIRS, whose base over storms is
+itself a guess. Outside US radar nothing changes.
+
+**Files change shape.** Trying 4 July 2026 (storm line over Kansas) turned up three things the winter files don't show:
+GOES files whose list of names stands at the very end, a world mosaic one column wider, a radar height left out of a
+scan. All three are read now and have a test.
+
+Decoration: the billows inside one data dot are noise, made so that they thin one place as much as they thicken the next.
+Never for flying: the row, the legend and the card say so.
+
+## What it costs
+
+Measured 2026-12-29 over the storm off California with a software-drawn browser (no graphics card), so the walk and
+frame times say only what got cheaper, never how fast a real machine is. Memory and download are real. The processor was
+slowed 4 times for the computer and 6 times for the phone.
+
+| | Computer 1440 x 900, before | after | Phone 390 x 844, before | after |
+|---|---|---|---|---|
+| Memory, page and worker | 110 MB | 50 MB | 80 MB | 28 MB |
+| Graphics memory (made by the layer) | 61 MB | 36 MB | 19 MB | 13 MB |
+| Browser tab, once settled | +165 MB | +94 MB | +133 MB | +71 MB |
+| First download | 23 MB | 19 MB | 23 MB | 18 MB |
+| One walk while moving | 272 ms | 208 ms | 66 ms | 57 ms |
+| Walks for one resting picture | 24 | 16, 12 when slow | 24 | 16, 12 when slow |
+| Walks at rest | 0 | 0 | 0 | 0 |
+| Page and graphics memory after switching off | given back | given back | given back | given back |
+
+- **Nothing is loaded while the row is off**, and nothing is asked for while its tab is hidden.
+- **The same hour's world picture and the same forecast are not downloaded again** (they were, every five minutes: about
+  11 MB each time).
+- **It gives way first** (`pace.ts`): when frames take over 25 ms while the clouds are being worked out, they are walked
+  with fewer dots, fewer steps and less often, in up to three steps; one step is taken back after about two seconds of
+  good frames, and not within a minute of a slow spell. Everybody starts one step down.
+- A phone keeps one dot in four of the world's picture (about 16 km); its close-up of the Americas stays 2 to 4 km.
+
+## The horizon
+
+Low down the map draws its sky from a line that its ground does not reach, which left a dark strip; the layer lays air
+there, in the map's own horizon colour (`AIR` in `shader.ts`). From higher up, far cloud was a little see-through, so the
+ground's edge behind it showed as a line; past the horizon cloud is now nearly solid.
