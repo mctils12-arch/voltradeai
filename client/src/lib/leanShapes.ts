@@ -180,7 +180,7 @@ export class LeanShapes {
           for (let k = 0; k < p.length; k += 3) if (p[k + 2] > weight) dots.push(p[k], p[k + 1]);
           if (this.closed) wind(dots, r === this.shapeAt[i]);
           const n = dots.length / 2 - (this.closed ? 1 : 0); // a ring's last corner is its first: the tile says "close"
-          if (n < (this.closed ? 3 : 2)) continue; // nothing a line could be drawn along
+          if (n < (this.closed ? 1 : 2)) continue; // a ring too small to see stays: a tap still finds it, as before
           for (let k = 0; k < n; k++) {
             const X = Math.round(EXTENT * (dots[k * 2] * z2 - x)), Y = Math.round(EXTENT * (dots[k * 2 + 1] * z2 - y));
             if (k === 0) geo.int((1 << 3) | 1); else if (k === 1) geo.int(((n - 1) << 3) | 2);

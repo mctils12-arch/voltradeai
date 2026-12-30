@@ -27,7 +27,7 @@ const inside = (r: Ring) => r.filter(([x, y]) => x > -SEEN && y > -SEEN && x < E
 /** both ways of cutting the same tile: the same shapes, tags, order and corners, one dot of 8,192 apart at most */
 function same(index: ReturnType<typeof stock>, lean: LeanShapes, z: number, x: number, y: number): number {
   const want = ((index.getTile(z, x, y)?.features ?? []) as { type: number; tags: Record<string, unknown>; geometry: Ring[] }[])
-    .map((f) => ({ ...f, geometry: f.geometry.filter((r) => r.length > (f.type === 3 ? 3 : 1)) })).filter((f) => f.geometry.some((r) => inside(r).length));
+    .map((f) => ({ ...f, geometry: f.geometry.filter((r) => r.length > 1) })).filter((f) => f.geometry.some((r) => inside(r).length));
   const got = read(lean.tile(z, x, y)).filter((f) => f.rings.some((r) => inside(r).length));
   const at = `${z}/${x}/${y}`; let corners = 0;
   assert.deepEqual(got.map((f) => f.props), want.map((f) => ({ ...f.tags })), at);
