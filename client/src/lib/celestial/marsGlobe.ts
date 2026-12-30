@@ -48,6 +48,8 @@ export interface MarsGlobe {
   heightM(lonDeg: number, latDeg: number): number;
   /** how tall one of its rovers or landers stands in the last picture, css px; 0 when none is drawn. */
   standing(c: MoonCraftSpot): number;
+  /** as moonGlobe.ts's. */
+  warm(c: MoonCraftSpot): void;
   credits(): { text: string; short?: string }[];
   stats(): MarsGlobeStats;
   dispose(): void;
@@ -388,7 +390,7 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
   const D = (a: V3, b: V3): number => a.x * b.x + a.y * b.y + a.z * b.z;
 
   // ── the rovers and landers: the Moon's own drawing (moonLanders.ts), in Mars's light ──
-  let landers: MoonLanders | null = null, landersAsked = false, plain = false;
+  let warmed = "", landers: MoonLanders | null = null, landersAsked = false, plain = false;
   const soft = softTarget(gl);
   function askLanders(): void {
     if (landersAsked) return;
@@ -396,6 +398,7 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
     (deps.loadLanders ?? (() => import("./moonLanders")))().then((m) => {
       if (disposed) return;
       landers = m.createMoonLanders(gl, deps.onUpdate, undefined, MARS_LOOK);
+      if (warmed) landers.warm(warmed);
       deps.onUpdate();
     }).catch((err) => { console.warn("[marsGlobe] the 3D rovers did not load", err); setTimeout(() => { landersAsked = false; }, 60_000); });
   }
@@ -564,6 +567,7 @@ export function createMarsGlobe(deps: MarsGlobeDeps): MarsGlobe {
     render,
     get ready() { return colorReady && shader.built && !disposed && !gl.isContextLost(); },
     heightM: (lon, lat) => heightAt(lon, lat, deps.now(), true),
+    warm(c) { warmed = c.model; if (landers) landers.warm(warmed); else askLanders(); },
     standing: (c) => landers?.standing(c) ?? 0,
     credits() {
       return [

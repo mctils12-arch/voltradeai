@@ -269,7 +269,7 @@ import { mountMarsGlobe } from "./marsGlobe.js";
 import { MARS_RADIUS_M, marsMinAltitudeM } from "./marsTiles.js";
 import type { OnCanvas } from "./globeKit.js";
 import { litArrivalDir, minAltitudeM, worldToBody, type MoonView } from "./moonGlobeMath.js";
-import { MOON_SET, craftFloorM, craftSizeM, liftM, siteCraft, type CraftSet } from "./moonCraft.js";
+import { MOON_SET, craftFloorM, craftSizeM, liftM, parkedRover, siteCraft, type CraftSet } from "./moonCraft.js";
 import { MARS_SET } from "./marsCraft.js";
 import {
   dragOverGround, goOver, groundUnder, holdGround, holdPoint, keepTurn, keepTurnShare, leanCeilingDeg, surfaceCamera,
@@ -586,6 +586,8 @@ const SITE_NAME_MIN_DISC_PX = 140;
 const OWN_NAME_MAX_DISC_PX = 240;
 /** the view's middle closes this share of what is left each frame. */
 const MIDDLE_EASE = 0.18;
+/** a tap on the view this soon after a card opened or closed was meant for the card, ms. */
+const CARD_TAP_MS = 350;
 /** close up over a whole body: a low pass, its ground filling the view. */
 const BODY_INSPECT_RADII = 1.25;
 const TURN_DAMPING_PER_S = 7;
@@ -1089,19 +1091,6 @@ export function fmtSpaceDistance(meters: number): string {
   return `${au.toFixed(au >= 10 ? 1 : au >= 1 ? 2 : 3)} AU`;
 }
 
-/**
- * Re-anchor a camera pose on a new focus body WITHOUT moving the camera:
- * the released/re-focused camera keeps its world position exactly (above
- * the min-distance floor). This is the release gesture's math (click empty
- * space → back to the Sun frame) and cancelFlight's re-anchor — and the
- * FOLLOW contract's inverse: while focused, camPos = focusPos + dir·dist,
- * so the camera translates by exactly the body's per-frame motion delta.
- */
-export function reanchorPose(camPos: Vec3, focusPos: Vec3, minDistM: number): { dir: Vec3; dist: number } {
-  const rel = sub(camPos, focusPos);
-  return { dir: norm3(rel), dist: Math.max(len3(rel), minDistM) };
-}
-
 // ── the scale bar (B1 §1: "mi → thousands of mi → AU, respecting the
 // existing mi/km units toggle") ─────────────────────────────────────────────
 
@@ -1449,7 +1438,8 @@ export interface SpaceFrameOptions {
    *  null on release/fly-home — the parent's site card follows it. */
   onFocusSite?: (id: string | null) => void;
   /** a tap on nothing (empty space, bare ground): the parent folds its card, as it does on the map. */
-  onEmptyTap?: () => void;
+  /** `ground`: the body whose bare ground was tapped; undefined for the empty sky. */
+  onEmptyTap?: (ground?: string) => void;
   /** the view a card's button put the camera in; null once a hand has moved it. */
   onView?: (view: SpaceView | null) => void;
   /** what has to be said about the picture on screen (credits, the scale it is drawn at), whenever that changes. */
@@ -1490,8 +1480,8 @@ export interface ButtonCamera {
   reset(nowMs: number): void;
 }
 
-/** The views a card offers: the whole of it, close up, or going round it. */
-export type SpaceView = "fly" | "inspect" | "orbit";
+/** The views a card offers: the whole of it, close up, going round it, or beside the rover parked there. */
+export type SpaceView = "fly" | "inspect" | "orbit" | "rover";
 
 /** What the page writes about the picture: it used to be five lines on the canvas (owner, 2026-12-29: "Can you make it
  *  smaller like a hover and popup for the credits on the moon"). */
@@ -2183,6 +2173,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   // THE MIDDLE OF THE VIEW, px off the canvas's own: a card on the left (or a phone's sheet) must not stand in front of
   // what it is about. At the Earth it is 0: there the live map takes over, with a padding of its own.
   let midX = 0, midY = 0, padX = 0, padY = 0;
+  let paddedAt = -1e9;                    // when a card last opened, closed or changed size
   let freeW = 1, freeH = 1;               // share of the canvas the card leaves
   const midGoal = (): { x: number; y: number } => ((flight ? flight.toId : focusId) === anchorDef.id ? { x: 0, y: 0 } : { x: padX, y: padY });
   const midMoving = (): boolean => { const g = midGoal(); return midX !== g.x || midY !== g.y; };
@@ -2208,7 +2199,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   // ── the bodies the graphics chip draws, ground and all: each mounted when it becomes worth it, freed when another one
   // is, and on exit ──
-  type Globe = Pick<MoonGlobe, "render" | "ready" | "heightM" | "credits" | "dispose"> & Partial<Pick<MoonGlobe, "standing">> & OnCanvas & { stats(): Partial<MoonGlobeStats> };
+  type Globe = Pick<MoonGlobe, "render" | "ready" | "heightM" | "credits" | "dispose"> & Partial<Pick<MoonGlobe, "standing" | "warm">> & OnCanvas & { stats(): Partial<MoonGlobeStats> };
   interface Solid {
     mount: (onUpdate: () => void) => Globe | null;
     globe: Globe | null; tried: boolean;
@@ -4547,11 +4538,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // the goal is over the ground as it is now: what came in while the view stood still is in it already, and rideGround must not add it again
     rideAt = { id: body, lon: site.lon, lat: site.lat, h: standHeight(body, site) };
     const floor = solids[body].minAltM(site.lon, site.lat, liveK());      // its maps may still be on their way
-    const craft = apolloSitesOn ? siteCraft(siteId, CRAFT[body]) : undefined;
+    const craft = apolloSitesOn ? (view === "rover" ? parkedRover : siteCraft)(siteId, CRAFT[body]) : undefined;
     if (craft && view !== "fly") {                    // close enough to walk round it
       // farther off in a narrow window, so the legs are not cut by its sides
       const { w, h } = cssSize(), mid = pivotR(body, n), size = craftSizeM(craft, CRAFT[body]) * Math.max(1, (0.8 * h) / Math.max(1, w));
-      return view === "inspect" ? { toDist: mid + size * 2.4, toTilt: SITE_CRAFT_TILT_DEG } : { toDist: mid + size * 3.4, toTilt: SITE_CRAFT_TILT_DEG - 8 };
+      return view !== "orbit" ? { toDist: mid + size * 2.4, toTilt: SITE_CRAFT_TILT_DEG } : { toDist: mid + size * 3.4, toTilt: SITE_CRAFT_TILT_DEG - 8 };
     }
     if (view === "inspect") return { toDist: ground + SITE_INSPECT_FLOORS * floor, toTilt: SITE_INSPECT_TILT_DEG };
     if (view === "orbit") return { toDist: ground + Math.max(SITE_ROUND_ALT_M, SITE_INSPECT_FLOORS * floor), toTilt: SITE_ROUND_TILT_DEG };
@@ -4562,16 +4553,21 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
    *  notify the parent's site card. toDir/toDist given explicitly, so
    *  clamp to the zoom floor ourselves (beginFlight bypasses its arrival
    *  clamp when both are provided). */
-  const flyToSiteImpl = (siteId: string, view: SpaceView = "fly"): void => {
-    // MUST stay on the same array as the marker loop above — markers drawn
-    // from one list and fly-to resolved from another is a silent no-op click.
+  // A tap on a site goes all the way down to what stands there; "Fly to" shows its surroundings (owner, 2026-12-29:
+  // "It takes me a while to get down to the render").
+  // MUST stay on the same array as the marker loop above — markers drawn
+  // from one list and fly-to resolved from another is a silent no-op click.
+  const flyToSiteImpl = (siteId: string, asked?: SpaceView): void => {
     const body = Object.keys(SITES).find((b) => SITES[b].some((s) => s.id === siteId)), site = body && SITES[body].find((s) => s.id === siteId);
     if (!body || !site) return;
-    const a = axesOf(body), n = normalFromLonLat(site.lon, site.lat, a.X, a.Y, a.Z, a.wDeg);
+    const stands = apolloSitesOn ? siteCraft(siteId, CRAFT[body]) : undefined, rover = asked === "rover" ? parkedRover(siteId, CRAFT[body]) : undefined;
+    const view: SpaceView = asked === "rover" && !rover ? "inspect" : asked ?? (stands ? "inspect" : "fly");
+    const at = rover ?? site, a = axesOf(body), n = normalFromLonLat(at.lon, at.lat, a.X, a.Y, a.Z, a.wDeg);
     selectedSite = siteId;
     // siteClaim: the site card is the ONE card this click opens (see beginFlight)
-    beginFlight(body, { toDir: n, ...siteArrival(body, site.id, site, n, view), siteClaim: true, view });
+    beginFlight(body, { toDir: n, ...siteArrival(body, site.id, at, n, view), siteClaim: true, view });
     opts.onFocusSite?.(siteId);
+    if (stands && view !== "fly") globeOf(body)?.warm?.(rover ?? stands);     // its model is asked for now, not on arrival
   };
   /** What a tap here means: a landing site by its symbol or its name (they sit ON the Moon, so they come first), a body
    *  by its name, then the nearest disc. */
@@ -4599,7 +4595,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // The Earth's map lies under this view, out of sight or a small ball: a tap here is not for its layers. A satellite
     // behind the Moon's label would have opened as well.
     e.stopPropagation();
-    if (dragMoved >= 4 || exited || !lastState) return;
+    if (dragMoved >= 4 || exited || !lastState || performance.now() - paddedAt < CARD_TAP_MS) return;   // (or the second half of a double tap on a card's X)
     const rect = container.getBoundingClientRect();
     const mx = e.clientX - rect.left;
     const my = e.clientY - rect.top;
@@ -4613,34 +4609,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       return;
     }
     // the ground of the body you are over is not empty space, wherever its centre projects to
-    if (!flight && overGround(focusId) && cursorHitOffset(mx, my)) { opts.onEmptyTap?.(); return; }
-    // EMPTY SPACE → release back to the Sun/heliocentric frame (the
-    // reference's open todo, implemented): tracking stops, the camera
-    // keeps its exact world position (reanchorPose invariant). Guarded at
-    // the seam — releasing while focused on the map anchor would disarm
-    // the seam exit under the user's feet.
+    if (!flight && overGround(focusId) && cursorHitOffset(mx, my)) { opts.onEmptyTap?.(focusId); return; }
+    // EMPTY SPACE is nothing to go to: the camera stays where it is. (Until 2026-12-29 such a tap let go of the body and
+    // turned the view to the Sun. On a phone the card's X stands over the sky, so a second tap on it, or one just beside
+    // it, threw you off the Moon: owner, "when I click X on the moon card, it shoots me off the moon".)
     opts.onEmptyTap?.();
-    if (!flight && focusId !== sunDef.id && focusId !== anchorDef.id) {
-      const posL = layoutNow(timeMs);
-      // the camera keeps its exact world position (look-at offset included)
-      const cam = add(posL[focusId], poseNow().off);
-      const up = poseNow().basis.u;
-      tiltDeg = 0;
-      headGoal = leanGoal = null;
-      zoomHold = null;
-      const pose = reanchorPose(cam, posL[sunDef.id], MIN_DISTANCE_RADII * radiusM(sunDef.id));
-      focusId = sunDef.id;
-      dir = pose.dir;
-      dist = pose.dist;
-      headingDeg = headingOf(dir, up);
-      // released to the Sun frame ⇒ centred look-at (offsets were the body's)
-      focusOff = v3(0, 0, 0);
-      focusOffTarget = v3(0, 0, 0);
-      distTarget = dist;
-      setView(null);
-      opts.onFocusBody?.(null);
-      kick();
-    }
   };
 
   /** A drag by this much, in degrees over the body: the ground follows the finger at any height. */
@@ -4735,7 +4708,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         beginFlight(id, { view, toDir: n, toDist: radiusM(id) * BODY_INSPECT_RADII });
       } else beginFlight(id, { view });
     },
-    flyToSite(siteId: string, view: SpaceView = "fly"): void {
+    flyToSite(siteId: string, view?: SpaceView): void {
       flyToSiteImpl(siteId, view);
     },
     setSelectedSite(siteId: string | null): void {
@@ -4749,6 +4722,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       freeW = Math.max(0.2, 1 - (pad.left + pad.right) / w); freeH = Math.max(0.2, 1 - (pad.top + pad.bottom) / h);
       if (x === padX && y === padY) return;
       padX = x; padY = y;
+      paddedAt = performance.now();
       kick();
     },
     flyHome,

@@ -167,6 +167,12 @@ fills it, says what the thing is with one plain picture, and must read at
 two symbols told apart by color alone. Each layer sets a dark
 icon-halo-color, which the distance fields draw as the outline.
 
+Every row of the Layers list has such a symbol, in a real color, never gray
+or white. A layer that puts no symbol on the map (a raster, lines, areas, a
+data page) has a drawing in lib/rowShapes.ts, on the same grid by the same
+rules; a layer that colors by class shows one of its own classes. The list
+shows every layer of an open group: no "more" control.
+
 Underwater sensors are the one family drawn as badges: a solid plate in the
 kind's color with one dark picture cut out of it. Round plates drift, square
 ones stay in one place. No other point layer uses a plate, so a plate on the
