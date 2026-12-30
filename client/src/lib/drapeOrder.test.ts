@@ -13,6 +13,7 @@ import {
   drapeSinkPlan,
   settleAirspace,
   sinkDrapedLayers,
+  settleOnDrape,
   DRAPED_TYPES,
   type OrderedLayer,
 } from './drapeOrder.js';
@@ -214,8 +215,7 @@ test('settleAirspace: over the ground, the clouds and the city, under craft and 
   const { map, state } = fakeMap([L('bg', 'background'), L('clouds-3d-view', 'custom'), L('names', 'symbol'), L('craft', 'custom')]);
   const ids = ['class-airspace-columns', 'flight-restrictions-columns'];
   for (const id of ids) { state.layers[id] = { ...L(id, 'custom') }; state.order.push(id); }
-  // what the clouds do: always the first layer over the drape
-  const cloud = (): void => { const o = fullLayerOrder(map as any), first = o.find((l) => l.type !== 'background' && l.type !== 'line'); if (first && first.id !== 'clouds-3d-view') (map as any).moveLayer('clouds-3d-view', first.id); };
+  const cloud = (): void => { settleOnDrape(map as any, 'clouds-3d-view'); };
   map.on('styledata', cloud);
   for (const id of ids) map.on('styledata', () => { settleAirspace(map as any, id); });
   installDrapeOrderGuard(map as any);
@@ -229,4 +229,24 @@ test('settleAirspace: over the ground, the clouds and the city, under craft and 
   (map as any).emit('styledata'); await new Promise((r) => setTimeout(r, 5));
   assert.equal(state.moved.length, moves, 'settled: nothing moves again');
   assert.equal(settleAirspace(map as any, 'gone'), false); assert.equal(settleAirspace({} as any, ids[0]), false);
+});
+
+test('settleOnDrape: a cloud stays over the ground and under craft and names, with the guard, whichever hears first', async () => {
+  for (const first of ['guard', 'cloud']) {
+    const { map, state } = fakeMap([L('bg', 'background'), L('cloud', 'custom'), L('names', 'symbol'), L('craft', 'custom')]);
+    const settle = (): void => { settleOnDrape(map as any, 'cloud'); };
+    if (first === 'cloud') map.on('styledata', settle);
+    installDrapeOrderGuard(map as any);
+    if (first === 'guard') map.on('styledata', settle);
+    for (const l of [L('borders', 'line'), L('planes', 'symbol')]) { state.layers[l.id] = { ...l }; state.order.push(l.id); }
+    (map as any).emit('styledata');
+    await new Promise((r) => setTimeout(r, 5));
+    assert.deepEqual(state.order.slice(0, 3), ['bg', 'borders', 'cloud'], first);
+    assert.equal(drapeStackCount(fullLayerOrder(map as any)), 1);
+    const moves = state.moved.length;
+    (map as any).emit('styledata'); await new Promise((r) => setTimeout(r, 5));
+    assert.equal(state.moved.length, moves, 'settled: nothing moves again');
+  }
+  const alone = fakeMap([L('bg', 'background'), L('cloud', 'custom')]);
+  assert.equal(settleOnDrape(alone.map as any, 'cloud'), false); assert.equal(settleOnDrape(alone.map as any, 'gone'), false); assert.equal(settleOnDrape({} as any, 'x'), false);
 });

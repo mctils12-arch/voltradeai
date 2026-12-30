@@ -159,6 +159,17 @@ export function settleAirspace(map: MapLike, id: string): boolean {
   } catch { return false; /* style torn down */ }
 }
 
+/** Puts a layer that belongs over the ground but under every icon, label and craft (a cloud) back there: whatever is
+ *  switched on later lands above it, and pass 1 may have floated it to the top. True when it moved. No-throw. */
+export function settleOnDrape(map: MapLike, id: string): boolean {
+  try {
+    const order = fullLayerOrder(map), first = order.find((l) => !DRAPED_TYPES.has(l.type));
+    if (!first || first.id === id || !order.some((l) => l.id === id)) return false;
+    map.moveLayer(id, first.id);
+    return true;
+  } catch { return false; /* style torn down */ }
+}
+
 /** Float every buried custom layer to the top (relative order preserved —
  *  they are moved bottom-most first). Returns how many moved. No-throw. */
 export function floatBuriedCustomLayers(map: MapLike): number {

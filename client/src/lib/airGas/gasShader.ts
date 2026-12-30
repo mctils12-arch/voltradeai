@@ -185,9 +185,9 @@ void main() {
   }
   float soft = by > 0.0 ? sum / by : 0.5;
   // a few km straight down must read apart, a hundred km from the side must stay see-through
-  float thick = all * mix(0.62, 1.38, smoothstep(0.25, 0.75, soft));
-  float a = u_most * (1.0 - exp(-0.4 * pow(thick, 0.85)));
-  o = vec4(mix(c, vec3(1.0), 0.3 * smoothstep(0.45, 0.95, soft)) * a, a * 0.9) + (fract(52.983 * fract(dot(gl_FragCoord.xy, vec2(0.0671106, 0.0058372)))) - 0.5) / 255.0; // no bands in eight bits
+  float thick = all * mix(0.8, 1.2, smoothstep(0.25, 0.75, soft));
+  float a = u_most * (1.0 - exp(-0.36 * pow(thick, 0.95)));
+  o = vec4(mix(c, vec3(1.0), 0.2 * smoothstep(0.45, 0.95, soft)) * a, a * 0.9) + (fract(52.983 * fract(dot(gl_FragCoord.xy, vec2(0.0671106, 0.0058372)))) - 0.5) / 255.0; // no bands in eight bits
 }`;
 
 /** lays it over the map */
