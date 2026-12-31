@@ -181,17 +181,22 @@ function buttonWith(marker: string): string {
   return page.slice(start, page.indexOf("</button>", i));
 }
 
-test("✕ on the card closes the CARD, never the selection", () => {
-  const x = buttonWith('aria-label="Close details" title="Close the card');
-  assert.match(x, /setDetailMin\(true\)/);
-  assert.doesNotMatch(x, /setDetail\(null\)|clearTrail\(\)|stopSatFocus/);
+// owner 2026-12-29: "I click X on the card … it still shows like a separate card afterwards". Until then the card's ✕
+// only folded it (2026-12-15), so ending a selection took two presses.
+test("an ✕ ends the selection in one press: on the card, on the folded bar, and with Escape", () => {
+  for (const marker of ['aria-label="Close details"', 'aria-label="Clear selection"'])
+    assert.match(buttonWith(marker), /onClick=\{endSelection\}/, marker);
+  assert.match(page, /case "card":[\s\S]{0,250}?endSelection\(\);/, "Escape");
+  const end = page.slice(page.indexOf("const endSelection = ("), page.indexOf("};", page.indexOf("const endSelection = (")));
+  for (const step of [/setDetail\(null\)/, /setDetailMin\(false\)/, /clearTrail\(\)/, /stopSatFocusRef\.current\?\.\(\)/]) assert.match(end, step);
 });
 
-test("only Clear selection (or Escape) ends the selection", () => {
-  const c = buttonWith('aria-label="Clear selection"');
-  assert.match(c, /setDetail\(null\)/);
-  assert.match(c, /clearTrail\(\)/);
-  assert.match(c, /stopSatFocusRef\.current\?\.\(\)/);
+test("shrinking the card is its own button, on the side card and on a phone's half card", () => {
+  for (const marker of ['aria-label="Minimize details"', "data-vt-card-fold"]) {
+    const b = buttonWith(marker);
+    assert.match(b, /setDetailMin\(true\)/, marker);
+    assert.doesNotMatch(b, /endSelection/, marker);
+  }
 });
 
 test("Show on map folds the card to the selection bar", () => {

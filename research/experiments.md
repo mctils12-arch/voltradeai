@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner-asked, on a call, 18:05 to 18:14 ET) [REPAIR] — AN X CLOSES A CARD AND ALL THAT BELONGS TO IT; SHRUNK, IT IS ONE SMALL BOX (client/src/pages/datamap.tsx, components/FlightProfilePanel.tsx, index.css) (v1.0.2001)
+TERRITORY: T-CLIENT, the map's one detail card. No server file, no data source, no layer.
+ASK (the owner): "I click X on the card … it still shows like a separate card afterwards"; "you have to do it twice to get rid of something"; "you press minimize, and it could just go to that small little one … it doesn't have to pop up the other one with the other one"; "it's any of the cards that when you click on anything".
+FOUND: since 2026-12-15 the card's X only folded it to the selection bar, whose own X ended the selection. Folded, a plane's altitude chart came up beside the bar (on a phone it had been hidden until then), and so did a satellite's camera buttons.
+CHANGED: 1 every X, and Escape, end the selection in one press (endSelection: card, bar, chart, track, ring, follow, satellite camera). This replaces the 2026-12-15 behaviour, at his word. 2 a shrunk card is the bar alone; the chart or the camera buttons come on a button of the bar, stay when he used them himself, and always for a past flight (it is played with them) and on board a satellite (its way off is there). A chart that goes puts the plane back at its live end. 3 a phone's half card has an arrow down that shrinks it; it could only be dragged. 4 the small box on a computer is as wide as what it says. A tap on empty map still shrinks, "Show on map" too. 5 a second tap where the X was lands on nothing for half a second (lib/tapShield.ts): a map button slid under the finger there, or the tap picked what lay below.
+TESTS: detailCard (2 changed); visual_check --page cardclose (new): a plane, a ship, a place, a satellite and a Moon site, each opened, shrunk, opened again, closed from the card, from the bar and with Escape, at 412 x 915, 360 x 780, 780 x 360, 820 x 1180, 1280 x 551 and 1440 x 900; also that an X leaves the middle of the map where it was. --page detailcard follows the new X.
+FALSIFIED BY: anything about the picked thing left on the page after one X.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.1997)
 - A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
 - New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.
@@ -129505,7 +129515,7 @@ NOT CHECKED: a real phone.
 ROLLBACK: revert.
 STARVED: no.
 
-## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — The controlled airspace layer draws the part of the country that is in view (v1.0.2020)
+## 2026-12-29 (owner: "and work on speed fixes for all the layers") [REPAIR] — The controlled airspace layer draws the part of the country that is in view (v1.0.2002)
 **MEASURED (owner's PC, Chrome, 03:25 to 03:33 ET, every layer on, 3D ground, map turning):** the controlled airspace alone takes 2.0 ms of the graphics chip's 9.7 ms a frame at 1280x551 and 1.8 of 32.2 at 2560x1440. The same in both windows, so it is the number of corners, not what they cover: 1.19 million, the whole country, on every frame.
 **Before:** all of it went to the chip, also with the map on one city. **After:** over Charlotte at zoom 10.5, 1 to 7 percent of it, whichever window (volumeParts.ts). With the whole country in view it is one draw of everything, as before.
 **How:** when the layer's data lands its triangles are cut into runs that lie close together (15 to 35 ms on the bench, once). Before a frame a run is left out if all of it is past one edge of the window, or behind the earth. The order stays, so what is see-through mixes as before. It sits in the shared volume renderer, so the flight restrictions, GPS cloud, aurora and meteor shapes have it too; those are small and gain little.
@@ -129515,7 +129525,7 @@ STARVED: no.
 **Rollback:** revert.
 STARVED: no. Queued: the list of all layers by cost; the GPS cloud's 2.6 ms of chip in the large window.
 
-## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The controlled airspace layer holds a quarter of the memory (v1.0.2020)
+## 2026-12-29 (owner: a lighter map, "a giant load" on his PC) [REPAIR] — The controlled airspace layer holds a quarter of the memory (v1.0.2002)
 **MEASURED (map-speed/memory.md, the site's own page run without a screen, garbage cleared, main memory only):** of all 302 layers this one held the most, 126 MB: 75 in the page and 51 in MapLibre's helper. The page kept the file, its outlines as a second list, the columns' corners as pairs of numbers and the 30 MB of triangles that are on the graphics chip anyway; the helper kept a copy of the outlines and every tile cut from them.
 **After:** ground and photos plus this layer 292 -> 202 MB. The outlines are one block of whole numbers (leanShapes.ts, under 3.5 MB), moved to a small helper of its own that cuts a map tile when it is asked for; the columns' rings are flat; the triangles are let go of once they are on the chip and built again if the graphics context is lost; the file's corners are dropped when both are made, the words for the cards stay.
 **The same picture and the same taps:** tiles of the real file cut both ways and compared corner by corner (every tile of zoom 0 to 4, and nine places from the Aleutians to Puerto Rico at zoom 5 to 18, with MapLibre's own library): same shapes, order, tags and corners, one dot of 8,192 apart at most. The columns' triangles are byte for byte the same, 4,000 taps on them give the same shelf. On the page itself, eight views (zoom 1.5 to 17, flat, tilted, globe) in 1280x551, 384x824 and 824x384: the same shapes answer at the same points.
