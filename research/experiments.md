@@ -3,6 +3,31 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — The Today page: your stocks with what is new about each, and the reactors behind them (client/src/stock/{TodayPage.tsx,today.ts} new; client/src/pages/home.tsx; scripts/visual_check.mjs) (v1.0.2002)
+
+**Before.** The watchlist showed prices only. To learn that a company's reactor was off you had to open that company.
+
+**Built.** `#/today`, first in the Trade menu and the phone bar (News moves under More). Left: the account's own list, stocks with something to know on top (a reactor at 0%, then reduced, then a weather warning, then an insider's trade), each line with its source, by the stock page's own rules. Right: every US reactor under a third of full power, on a map, with the stock behind it and the day it went off; then the weather warnings over power plants. A press opens that stock's page.
+
+**Honest gaps.** A source that failed or is still filling is said to be missing; the page never calls the list quiet then. A plant with no matched listed company has no stock beside it. Start days need the shutdown record of the longer-charts update; without it they are left out.
+
+**Unchanged.** No server file. Prices are asked for only for the owner, in one request. No pick, score or direction.
+
+**Checked.** today.test.ts; every control at 1440 and 360 px; 360x780, 412x915, both sideways, 820 px; no list, 23 stocks, a failed source, a filling source.
+
+**Not checked.** Real prices and a real list in the owner's account; a real phone.
+
+ROLLBACK: revert.
+
+## 2026-12-30 (owner's stock page, looked at with real prices the evening it went live) [PRODUCT] — THE STOCK PAGE STOPS JUMPING, AND SAYS WHAT ITS RECORD LACKS (client/src/stock/{StockPage.tsx,facts.ts,facts.test.ts,stock.css}) (v1.0.2000)
+- **The jump.** Pressing a section with little in it (Options, Company) made the page shorter than the scroll, so the browser moved it: 87 to 94 px on a 1440 and a 1920 px screen. A section is now at least one screen tall. Every section pressed at 360, 412, 780, 915, 1440 and 1920 px wide, from two scroll places: the section bar moves 2 px or less.
+- **Insider filings.** The page said nobody had filed since July 2026. Our record starts there and does not hold every filing, so it now says what the record has, when it starts, and that it is not complete.
+- **A missing quarter.** For Constellation the newest quarter shown was Q2 2026, though the company reported Q3 on 2026-11-09. The page now names the quarter our record lacks, from 45 days after that quarter ended. A fourth quarter is not named, because companies report the year instead.
+- **Why the record lacks it: not known yet.** The nightly read ran and finished on 2026-12-29 with no failed frame logged in the week before. LIKELY, not shown: SEC's list for that quarter has no row for this company. A fix is a server change and comes on its own.
+- **Also:** "Dec 29" keeps its capital in "at the close, Dec 29".
+- **Test:** the quarter named, and the four cases where none is (`facts.test.ts`).
+- ROLLBACK: revert. No server file, no request added.
+
 ## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.1997)
 - A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
 - New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.

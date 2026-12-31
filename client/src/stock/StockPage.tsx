@@ -9,10 +9,10 @@ import { FIRST_VISIT_LAYERS, MAP_VIEW_KEY, MAP_VIEW_VERSION, readMapView } from 
 import { fmtAmount } from "@/lib/fundamentalsView";
 import { project } from "./usMap";
 import {
-  dayWords, isDown, isLow, kindCounts, kindWords, money, optionsAgainstPast, salesSentence, shortCompany, signedPct, tabsFor, toneOf,
+  dayWords, isDown, isLow, kindCounts, kindWords, missingQuarter, money, optionsAgainstPast, salesSentence, shortCompany, signedPct, tabsFor, toneOf,
   type Site, type TabKey,
 } from "./facts";
-import { useStock, type Stock } from "./useStock";
+import { useList, useStock, type Stock } from "./useStock";
 import type { Reading } from "./PriceChart";
 import "./stock.css";
 
@@ -29,14 +29,14 @@ export default function StockPage({ isOwner, authenticated }: { isOwner: boolean
 }
 
 // ── finding a company ───────────────────────────────────────────────────────
-function LookUp({ hint = "Look up a stock" }: { hint?: string }) {
+export function LookUp({ hint = "Look up a stock", onGo = setActiveTicker }: { hint?: string; onGo?: (sym: string) => void }) {
   const [v, setV] = useState("");
   const [bad, setBad] = useState(false);
   const submit = (e: FormEvent) => {
     e.preventDefault();
     const t = normalizeTicker(v);
     if (!t) { setBad(true); return; }
-    setBad(false); setV(""); setActiveTicker(t);
+    setBad(false); setV(""); onGo(t);
     (document.activeElement as HTMLElement | null)?.blur?.();
   };
   return (
@@ -47,9 +47,6 @@ function LookUp({ hint = "Look up a stock" }: { hint?: string }) {
       {bad && <span role="alert">Type a symbol, like CEG.</span>}
     </form>
   );
-}
-function useList(on: boolean) {
-  return useQuery<{ tickers: string[] }>({ queryKey: ["/api/watchlist"], queryFn: async () => (await apiRequest("GET", "/api/watchlist")).json(), enabled: on, staleTime: 60_000, retry: 1 });
 }
 function Start({ authenticated }: { authenticated: boolean }) {
   const mine = useList(authenticated).data?.tickers ?? [];
@@ -152,7 +149,7 @@ function Price({ s, r }: { s: Stock; r: Reading | null }) {
         </p>
       ) : (
         <p className="sp-chg">
-          <span><Change v={d!.price_change_pct} /> {d!.price_is_partial_session === false ? asOf(d!.price_asof, false, s.nowMs).toLowerCase().replace(/^close, /, "at the close, ") : "today"}</span>
+          <span><Change v={d!.price_change_pct} /> {d!.price_is_partial_session === false ? asOf(d!.price_asof, false, s.nowMs).replace(/^close, /i, "at the close, ") : "today"}</span>
           {r?.range && r.gain !== null && <span><Change v={r.gain} /> {r.range}</span>}
           {d!.price_is_partial_session !== false && <span>{asOf(d!.price_asof, d!.price_is_partial_session, s.nowMs)}</span>}
         </p>
@@ -306,7 +303,7 @@ function Options({ s, sym }: { s: Stock; sym: string }) {
   );
 }
 function Statements({ s, prices }: { s: Stock; prices: boolean }) {
-  const t = s.statements, sentence = salesSentence(t), f = s.d?.fundamentals;
+  const t = s.statements, sentence = salesSentence(t), missing = missingQuarter(t, s.nowMs), f = s.d?.fundamentals;
   const [all, setAll] = useState(false);
   const pays: Array<[string, string]> = prices && f ? ([
     ["Price to earnings", f.trailing_pe && f.trailing_pe > 0 ? f.trailing_pe.toFixed(1) : ""], ["Company worth at today’s price", f.market_cap ? fmtAmount(f.market_cap, "USD") : ""],
@@ -333,12 +330,12 @@ function Statements({ s, prices }: { s: Stock; prices: boolean }) {
         )}
         {pays.length > 0 && <section><h2>What you pay for it</h2><dl className="sp-kv">{pays.map(([a, b]) => <div key={a}><dt>{a}</dt><dd>{b}</dd></div>)}</dl></section>}
       </div>
-      <p className="sp-note">The results are the company’s own figures from its SEC filings.</p>
+      <p className="sp-note">The results are the company’s own figures from its SEC filings.{missing ? ` Our record doesn’t have ${missing} yet, so a newer report may be out.` : ""}</p>
     </>
   );
 }
 function InsiderList({ s, max }: { s: Stock; max: number }) {
-  if (!s.insiders.length) return <p className="sp-lead">{s.loading.graph ? "Reading insider filings." : s.failed.graph ? "Insider filings didn’t load. They will be asked for again." : "No insider has filed since July 2026, when our record starts."}</p>;
+  if (!s.insiders.length) return <p className="sp-lead">{s.loading.graph ? "Reading insider filings." : s.failed.graph ? "Insider filings didn’t load. They will be asked for again." : "Our record has no filing by an insider here. It starts in July 2026 and doesn’t hold every one."}</p>;
   return (
     <ul className="sp-rows">{s.insiders.slice(0, max).map((r) => (
       <li key={r.key}><div><p><b>{r.name}</b> <span className="sp-quiet">{r.role}</span></p><p className={r.kind === "open_market_buy" ? "sp-up" : ""}>{kindWords(r.kind)}{r.shares ? `, ${Math.round(r.shares).toLocaleString("en-US")} shares` : ""}{r.price ? ` at ${money(r.price)}` : ""}</p></div>
@@ -354,10 +351,10 @@ function Buying({ s, prices }: { s: Stock; prices: boolean }) {
     <div className={prices && f?.short_pct_float ? "sp-two" : "sp-one"}>
       <section>
         <h2>Insiders</h2>
-        {s.insiders.length > 0 && <p className="sp-lead">{buys + sells ? insiderWords(buys, sells) : "Nobody has reported buying or selling on the open market since July 2026."}</p>}
+        {s.insiders.length > 0 && <p className="sp-lead">{buys + sells ? insiderWords(buys, sells) : "Our record has nobody buying or selling on the open market."}</p>}
         <InsiderList s={s} max={all ? 200 : 10} />
         {s.insiders.length > 10 && <button type="button" className="sp-btn" aria-expanded={all} onClick={() => setAll(!all)}>{all ? "Show the newest 10" : `Show all ${s.insiders.length}`}</button>}
-        <p className="sp-note">The last thing each insider reported on SEC Form 4. Shares given as pay and shares kept back for tax aren’t a choice to buy or sell.</p>
+        <p className="sp-note">{s.insiders.length > 0 && "The last thing each insider reported, from our record. It starts in July 2026 and doesn’t hold every filing. "}These are SEC Form 4 reports. Shares given as pay and shares kept back for tax aren’t a choice to buy or sell.</p>
       </section>
       {prices && f?.short_pct_float ? (
         <section><h2>Short sellers</h2><p className="sp-lead">People betting that the price falls.</p><dl className="sp-kv">

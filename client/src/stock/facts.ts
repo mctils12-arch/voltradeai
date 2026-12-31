@@ -38,6 +38,7 @@ export function signedPct(v: number | null | undefined, digits = 2): string {
 /** "Constellation Energy Corporation" reads as "Constellation Energy". */
 export function shortCompany(name: string | null | undefined, ticker: string): string {
   if (!name || name.toUpperCase() === ticker) return "";
+  if (/^The \S+ (Company|Corporation)$/.test(name)) return name.slice(4); // "The Southern Company": without its last word it is no name
   const plain = name === name.toUpperCase() && name.length > 5
     ? name.toLowerCase().replace(/(^|[\s&-])([a-z])/g, (_, a: string, b: string) => a + b.toUpperCase()) : name;
   return plain.replace(/,?\s+(Inc\.?|Incorporated|Corp\.?|Corporation|Co\.?|Company|Ltd\.?|Limited|PLC|N\.V\.|S\.A\.)$/i, "").trim();
@@ -70,6 +71,7 @@ export function siteName(label: string, nuclear = false): string {
 /** The registry still names FirstEnergy as the owner of the three plants it handed over in 2020
  *  (Vistra has run them since 2024). Until the registry is corrected they are not shown as FirstEnergy's. */
 const NO_LONGER = new Set(["FE|FirstEnergy Nuclear Operating Company"]);
+export const stillRuns = (ticker: string, owner: string): boolean => !NO_LONGER.has(`${ticker}|${owner}`);
 
 export interface AlertPlants { event: string; ends?: string | null; plants: Array<{ name: string; operator: string }> }
 
@@ -87,7 +89,7 @@ export function sitesOf(ticker: string, graph: GraphReply | undefined, reactors:
     const a = n.attrs;
     if (n.type !== "facility" || !runs.has(n.id) || !isNum(a.lat) || !isNum(a.lon)) continue;
     const owner = String(a.owner ?? a.operator ?? "");
-    if (NO_LONGER.has(`${ticker}|${owner}`)) continue;
+    if (!stillRuns(ticker, owner)) continue;
     const idx = /^facility:plant:(\d+)$/.exec(n.id)?.[1];
     const plant = idx === undefined ? undefined : byIdx.get(Number(idx));
     out.push({
@@ -295,6 +297,15 @@ export function statementsOf(facts: readonly CompanyFact[]): Statements {
   })).filter((r) => r.cells.some((c) => c !== null));
   const newest = columns.length ? facts.find((f) => f.period === columns[columns.length - 1].period) : undefined;
   return { columns, rows, filing: newest?.filing ?? null };
+}
+/** The quarter after the newest one shown, once a company has had 45 days to report it: our record can lack a filing that is out.
+ *  A fourth quarter is left alone, because companies report the year instead. */
+export function missingQuarter(s: Statements, nowMs: number): string | null {
+  const m = /^CY(\d{4})(?:Q([1-4]))?$/.exec(s.columns[s.columns.length - 1]?.period ?? "");
+  if (!m) return null;
+  const year = Number(m[1]) + (m[2] ? 0 : 1), q = m[2] ? Number(m[2]) + 1 : 1;
+  if (q > 3) return null;
+  return nowMs > Date.UTC(year, q * 3, 1) + 45 * DAY ? `Q${q} ${year}` : null;
 }
 /** "Sales rose 7% in 2025, and it kept 11 cents of each dollar." Only from two full years it reported. */
 export function salesSentence(s: Statements): string | null {

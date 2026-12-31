@@ -12,33 +12,40 @@ import {
 } from "./facts";
 
 const WAIT_MS = 25_000; // every loading state on the page ends within 30 seconds
-async function read<T>(url: string): Promise<T> {
+export async function read<T>(url: string): Promise<T> {
   return (await apiRequest("GET", url, undefined, { timeoutMs: WAIT_MS })).json() as Promise<T>;
 }
 /** A source still filling after a restart says so, and one that failed is asked again a minute later. */
 const again = (q: { state: { data?: unknown; status: string } }): number | false =>
   (q.state.data as { warming_up?: boolean } | undefined)?.warming_up ? 15_000 : q.state.status === "error" ? 60_000 : false;
-const steady = { retry: retryTransient, retryDelay: transientRetryDelay, staleTime: 5 * 60_000, refetchInterval: again };
+export const steady = { retry: retryTransient, retryDelay: transientRetryDelay, staleTime: 5 * 60_000, refetchInterval: again };
+
+/** what is on record around one company or place; no record is an answer, not a failure */
+export const graphQuery = (entity: string) => ({
+  queryKey: ["/api/data/graph", entity], ...steady,
+  queryFn: async (): Promise<GraphReply> => {
+    try { return await read<GraphReply>(`/api/data/graph?entity=${encodeURIComponent(entity)}&hops=1`); }
+    catch (e) { if (String(e).includes("404")) return { nodes: [], edges: [] }; throw e; }
+  },
+});
+export const useReactors = (on: boolean) => useQuery<{ date?: string; plants?: PlantReactorStatus[]; warming_up?: boolean }>({
+  queryKey: ["/api/data/nrc-reactor-status"], queryFn: () => read("/api/data/nrc-reactor-status"), enabled: on, ...steady,
+});
+export const useWarnings = (on: boolean) => useQuery<{ alerts?: AlertPlants[]; warming_up?: boolean }>({
+  queryKey: ["/api/data/plants-under-alerts"], queryFn: () => read("/api/data/plants-under-alerts"), enabled: on, ...steady,
+});
+export const useInsiders = () => useQuery<{ filings?: InsiderFiling[]; warming_up?: boolean }>({
+  queryKey: ["/api/data/insider"], queryFn: () => read("/api/data/insider"), ...steady,
+});
+export function useList(on: boolean) {
+  return useQuery<{ tickers: string[] }>({ queryKey: ["/api/watchlist"], queryFn: async () => (await apiRequest("GET", "/api/watchlist")).json(), enabled: on, staleTime: 60_000, retry: 1 });
+}
 
 export function useStock(sym: string, showPrices: boolean) {
   const analysis = useAnalyze(sym, { enabled: showPrices });
-  const graph = useQuery<GraphReply>({
-    queryKey: ["/api/data/graph", sym], ...steady,
-    queryFn: async () => {
-      try { return await read<GraphReply>(`/api/data/graph?entity=${encodeURIComponent(`company:${sym}`)}&hops=1`); }
-      catch (e) { if (String(e).includes("404")) return { nodes: [], edges: [] }; throw e; } // no record of this company is an answer
-    },
-  });
+  const graph = useQuery<GraphReply>(graphQuery(`company:${sym}`));
   const hasSites = !!graph.data?.edges?.some((e) => e.type === "operates" && e.from === `company:${sym}`);
-  const reactors = useQuery<{ date?: string; plants?: PlantReactorStatus[]; warming_up?: boolean }>({
-    queryKey: ["/api/data/nrc-reactor-status"], queryFn: () => read("/api/data/nrc-reactor-status"), enabled: hasSites, ...steady,
-  });
-  const alerts = useQuery<{ alerts?: AlertPlants[]; warming_up?: boolean }>({
-    queryKey: ["/api/data/plants-under-alerts"], queryFn: () => read("/api/data/plants-under-alerts"), enabled: hasSites, ...steady,
-  });
-  const latest = useQuery<{ filings?: InsiderFiling[]; warming_up?: boolean }>({
-    queryKey: ["/api/data/insider"], queryFn: () => read("/api/data/insider"), ...steady,
-  });
+  const reactors = useReactors(hasSites), alerts = useWarnings(hasSites), latest = useInsiders();
   const facts = useQuery<CompanyPayload>({
     queryKey: ["/api/data/xbrl-fundamentals/company", sym], ...steady,
     queryFn: async () => {

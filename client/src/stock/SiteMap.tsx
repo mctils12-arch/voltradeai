@@ -1,13 +1,13 @@
-// SiteMap: a company's sites on the outline of the United States, framed to fit them. Colour is the
+// SiteMap: a company's sites on the outline of the United States, framed to fit them (or whole). Colour is the
 // reactor's power today; everything else stays pale. A tap picks a site.
 import { useEffect, useMemo, useRef, useState } from "react";
 import { LAND, STATE_LINES } from "./usOutline";
-import { frameOf, placeLabels, project } from "./usMap";
+import { frameOf, MAP_H, MAP_W, placeLabels, project } from "./usMap";
 import { toneOf, type Site } from "./facts";
 
 const FILL = { full: "var(--sp-full)", low: "var(--sp-warm)", down: "var(--sp-down)", plain: "var(--sp-full)" } as const;
 
-export default function SiteMap({ sites, picked, onPick }: { sites: readonly Site[]; picked: string | null; onPick: (id: string) => void }) {
+export default function SiteMap({ sites, picked, onPick, whole = false }: { whole?: boolean; sites: readonly Site[]; picked: string | null; onPick: (id: string) => void }) {
   const box = useRef<HTMLDivElement>(null);
   const [w, setW] = useState(0);
   useEffect(() => {
@@ -17,11 +17,11 @@ export default function SiteMap({ sites, picked, onPick }: { sites: readonly Sit
     ro.observe(el); setW(el.clientWidth);
     return () => ro.disconnect();
   }, []);
-  const aspect = w && w < 560 ? 1.15 : 1.75;
+  const aspect = whole ? MAP_W / MAP_H : w && w < 560 ? 1.15 : 1.75;
   const { dots, frame } = useMemo(() => {
     const dots = sites.flatMap((s) => { const p = project(s.lat, s.lon); return p ? [{ id: s.id, name: s.name, x: p[0], y: p[1], site: s, strong: s.units.length > 0 }] : []; });
-    return { dots, frame: frameOf(dots.map((d) => [d.x, d.y] as const), aspect) };
-  }, [sites, aspect]);
+    return { dots, frame: frameOf(whole ? [[0, 0], [MAP_W, MAP_H]] : dots.map((d) => [d.x, d.y] as const), aspect) };
+  }, [sites, aspect, whole]);
   const k = w ? frame.w / w : 1;
   const labels = useMemo(() => {
     // reactors and warnings are named first, then the biggest
