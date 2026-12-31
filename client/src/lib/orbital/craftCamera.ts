@@ -61,6 +61,13 @@ const tiltWithin = (tilt: number, altKm: number): number => {
 };
 /** the same tilt, counted in the turn nearest to `from` (no going round the long way) */
 const nearestTurn = (tilt: number, from: number): number => tilt + 360 * Math.round((from - tilt) / 360);
+/** Straight down and straight up are stops for a hand: past them the picture stands on its head and a sideways drag runs
+ *  the other way, so a drag that only went too far, or a swipe, must not end there. Pushing on by this much, for this long, goes over. */
+export const PAST_STOP_DEG = 30, PAST_STOP_MS = 500;
+/** let go this close behind a stop, the view comes back to it */
+const BACK_TO_STOP_DEG = 12;
+/** a button or key pushes on in one go: after a pause this long the push starts anew, ms */
+const PUSH_PAUSE_MS = 400;
 /** letting go from below: swing back up to here first, then hand over */
 const SWING_BACK_TILT = 60, SWING_BACK_MS = 1300;
 const FOV_MIN = 4, FOV_MAX = 70;
@@ -138,6 +145,11 @@ export class CraftCamera {
   /** which way a sideways drag and a twist turn the view so that the picture goes with the hand; set when a hand takes hold */
   private dragSign = 1;
   private twistSign = 1;
+  /** how far past a stop the hand has pushed so far, degrees */
+  private push = 0;
+  private pushFrom = 0;
+  private pushedAt = -Infinity;
+  private settle = false;
 
   constructor() {
     this.handled = [this.yaw, this.tilt, this.logR, this.panX, this.panY, this.lookYaw, this.lookTilt, this.logFov];
@@ -260,6 +272,8 @@ export class CraftCamera {
   /** a finger or button is holding the view (true) or has let go */
   grip(on: boolean): void {
     this.held = on;
+    this.push = 0;
+    this.settle = !on;
     if (!on) return; // the flick that follows goes the way of the drag
     const t = this.tilt.target;
     this.dragSign = foldTilt(t).over ? -1 : 1;
@@ -273,6 +287,10 @@ export class CraftCamera {
     if (!(dt > 0)) return;
     this.handled.forEach((g) => g.advance(dt, this.held ? HELD_RATE : g.rate));
     this.insX.advance(dt); this.insY.advance(dt);
+    if (!this.settle || Math.abs(this.tilt.value - this.tilt.target) > 0.5) return;
+    this.settle = false;
+    const t = this.tilt.target, f = foldTilt(t), past = Math.min(f.tilt, 180 - f.tilt);
+    if (this._mode === "craft" && f.over && past < BACK_TO_STOP_DEG) this.tilt.setTarget(180 * Math.round(t / 180));
   }
 
   // ── input (moves targets only) ────────────────────────────────────────────
@@ -285,6 +303,22 @@ export class CraftCamera {
   tiltBy(deg: number): void {
     if (this._mode === "board") this.lookTilt.setTarget(clamp(this.lookTilt.target + deg, 0, SWING_MAX));
     else this.tilt.setTarget(this.tilt.target + deg);
+  }
+  /** The same from a hand, a button or a key: it stops where the view looks straight down or straight up, and goes on
+   *  over when that hand keeps pushing (never on a flick's own speed: `push` false). */
+  tiltTo(deg: number, push = true): void {
+    const t = this.tilt.target;
+    if (this._mode === "board" || foldTilt(t).over) { this.tiltBy(deg); return; } // back to the right way up nothing is in the way
+    const lo = 360 * Math.floor(t / 360 + 1e-9), edge = t + deg < lo ? lo : t + deg > lo + 180 ? lo + 180 : null;
+    if (edge == null) { this.push = 0; this.tiltBy(deg); return; }
+    if (!push || (!this.held && this.clock - this.pushedAt > PUSH_PAUSE_MS)) this.push = 0;
+    this.pushedAt = this.clock;
+    if (this.push === 0) this.pushFrom = this.clock;
+    const more = t + deg - edge;
+    if (push) this.push += more;
+    const over = Math.abs(this.push) > PAST_STOP_DEG && this.clock - this.pushFrom >= PAST_STOP_MS;
+    this.tilt.setTarget(over ? edge + more : edge); // on from here with the hand, never catching up what it pushed
+    if (over) this.push = 0;
   }
   /** change in log range (render/zoomInput units: + = out) */
   zoomBy(dLog: number): void {
@@ -301,7 +335,7 @@ export class CraftCamera {
   drag(dx: number, dy: number, degPerPxTurn: number, degPerPxTilt: number): void {
     if (this._mode === "board") { this.dragLook(dx, dy); return; }
     this.rotateBy(-dx * degPerPxTurn * this.dragSign);
-    this.tiltBy(-dy * degPerPxTilt);
+    this.tiltTo(-dy * degPerPxTilt, this.held);
   }
   private dragLook(dx: number, dy: number): void { // the scene sticks to the finger
     const k = Math.exp(this.logFov.target) / Math.max(1, this.view.heightPx);

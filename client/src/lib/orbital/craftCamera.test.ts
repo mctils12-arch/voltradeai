@@ -6,9 +6,9 @@
 // (centre, height) and passed while the satellite was off the screen.
 import { test, beforeEach, after, mock } from "node:test";
 import assert from "node:assert/strict";
-import { RIG_DRAG_TILT_DEG_PX } from "../cameraRig";
+import { RIG_DRAG_TILT_DEG_PX, RIG_TILT_DEG_S } from "../cameraRig";
 import { FrameLoop } from "../../render/frameCore";
-import { CraftCamera, carryBearing, PAN_MARGIN_PX, type CraftFrame } from "./craftCamera";
+import { CraftCamera, carryBearing, PAN_MARGIN_PX, PAST_STOP_DEG, type CraftFrame } from "./craftCamera";
 import { CraftCameraWriter, DOUBLE_TAP_MS, bindCraftGestures, insetsFrom, readPose, readView, type CameraMap } from "./craftCameraMap";
 import { CraftCameraHost } from "./craftCameraHost";
 import { globeHalf, projectOnGlobe, setGlobeCenterElevationActive } from "./globeCenterElevation";
@@ -616,6 +616,44 @@ test("upside down the picture still goes with the hand: sideways drags and twist
     if (Math.abs(Math.cos((tilt * Math.PI) / 180)) > 0.3) assert.ok(right > 0.05, `tilt ${tilt}: twisted clockwise, what was up went to the ${right > 0 ? "right" : "left"} (${right.toFixed(2)})`);
     un();
   }
+});
+
+test("a drag that runs past straight down stays the right way up, and sideways drags keep their direction (owner, 2026-12-29: \"it almost switches it up\")", () => {
+  for (const [name, at] of Object.entries(CRAFTS)) for (const start of [0, 3, 40]) for (const how of ["slow", "flick"] as const) {
+    const h = hostRig(PHONE, at), t = () => h.m.transform as TestTransform & { roll: number }; let y = 0;
+    h.host.go("craft", h.craft()); h.run(150); h.host.cam.tiltBy(start - h.host.cam.tiltTarget); h.run(200);
+    const drag = (dx: number, dy: number, n: number, rest = 8) => {
+      let x = 200; y = 300; h.r.el.emit("pointerdown", touch(1, x, y)); h.run(1);
+      for (let i = 0; i < n; i++) { x += dx; y += dy; h.r.win.emit("pointermove", touch(1, x, y)); h.run(1); }
+      h.run(rest); h.r.win.emit("pointerup", touch(1, x, y)); h.run(120);
+    };
+    // the finger goes further than it takes to look straight down: by 80 px slowly, or by 350 in a swipe down the screen
+    const px = start / RIG_DRAG_TILT_DEG_PX;
+    if (how === "slow") drag(0, (px + 80) / 40, 40); else drag(0, (px + 350) / 14, 14, 0);
+    assert.equal(Math.round(t().roll) % 360, 0, `${name} from ${start}, ${how}: on its head`);
+    assert.ok(t().pitch < 1, `straight down: ${t().pitch}`);
+    const b0 = h.host.cam.bearingTarget; drag(4, 0, 30); // a finger to the right
+    const turned = ((h.host.cam.bearingTarget - b0 + 540) % 360) - 180;
+    assert.ok(turned < -20, `sideways it turns as everywhere else: ${turned}`);
+  }
+});
+
+test("pushing on takes the view over the top in the same drag, and a little over is not left on its head", () => {
+  const h = hostRig(PHONE, CRAFTS["ISS, 420 km"]), t = () => h.m.transform as TestTransform & { roll: number };
+  h.host.go("craft", h.craft()); h.run(150); h.host.cam.tiltBy(-h.host.cam.tiltTarget); h.run(200);
+  const past = PAST_STOP_DEG / RIG_DRAG_TILT_DEG_PX, drag = (px: number) => { h.r.el.emit("pointerdown", touch(1, 200, 100)); for (let i = 1; i <= 60; i++) { h.r.win.emit("pointermove", touch(1, 200, 100 + (px * i) / 60)); h.run(1); } h.run(8); h.r.win.emit("pointerup", touch(1, 200, 100 + px)); h.run(150); };
+  drag(past + 200); assert.ok(Math.abs(t().roll) === 180 && t().pitch > 30, `over: roll ${t().roll}, tilt ${t().pitch}`);
+  drag(-400); assert.ok(Math.round(t().roll) === 0 && t().pitch > 30, "back the right way up with nothing in the way");
+  h.host.cam.tiltBy(-h.host.cam.tiltTarget); h.run(150);
+  drag(past + 30); assert.ok(Math.round(t().roll) === 0 && t().pitch < 0.1, `7 degrees over, then let go: ${t().roll}, ${t().pitch}`);
+  // and two short drags are not one long one
+  drag(100); drag(100); assert.equal(Math.round(t().roll), 0);
+  // looking straight up from underneath it is the same
+  h.host.cam.tiltBy(180 - h.host.cam.tiltTarget); h.run(200); drag(-100); assert.ok(Math.round(t().roll) === 0 && t().pitch > 179);
+  // a held button: it stops, and goes on when it is held on
+  h.host.cam.tiltBy(10 - h.host.cam.tiltTarget); h.run(200);
+  for (let i = 0; i < 40; i++) { h.host.cam.tiltTo(-RIG_TILT_DEG_S / 60); h.run(1); } h.run(120); assert.ok(Math.round(t().roll) === 0 && t().pitch < 0.1);
+  for (let i = 0; i < 100; i++) { h.host.cam.tiltTo(-RIG_TILT_DEG_S / 60); h.run(1); } h.run(120); assert.equal(Math.abs(Math.round(t().roll)), 180);
 });
 
 test("from any view, right way up or not: Orbit, Onboard, another craft and letting go all leave without a jump, upright", () => {
