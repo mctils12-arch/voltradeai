@@ -65,24 +65,24 @@ test("the harness waits for the close-approach toggle itself before clicking it,
 
 // 2026-12-16 [REPAIR] (hd-1): since the layers panel's "On now" section (v1.0.1708) a layer that is on can sit
 // behind "+N more — show all", out of the page. The switch driver read such a row with Playwright's 30 s default,
-// three attempts of nine reads each: about 14 minutes per layer, and the whole data page never finished. The
-// driver now presses "show all" like a person and every read of a row is bounded.
-test("the harness's switch driver reveals rows behind 'show all' and never reads a row with the 30 s default", () => {
+// three attempts of nine reads each: about 14 minutes per layer, and the whole data page never finished. Every
+// read of a row is bounded. Since 2026-12-29 the panel hides no row at all (owner: "just show all, all the time").
+test("no panel row hides behind a control, and the harness's switch driver never reads a row with the 30 s default", () => {
   const src = fs.readFileSync(path.join(here, "..", "scripts", "visual_check.mjs"), "utf8");
   const start = src.indexOf("const clickSwitchVerified = async (id, wantChecked) => {");
   assert.ok(start > 0, "clickSwitchVerified is still the driver's verified toggle");
   const end = src.indexOf("return false;\n      };", start);
   assert.ok(end > start);
   const body = src.slice(start, end);
-  assert.match(body, /page\.locator\("\.vt-layer-showmore"\)\.first\(\)/, "it presses the panel's own 'show all' control");
   const reads = body.match(/sw\.getAttribute\([^)]*\)/g) || [];
   assert.ok(reads.length >= 2, "the driver still reads the switch before and after the press");
   for (const r of reads) assert.match(r, /\{ timeout: SWITCH_READ_MS \}/, `a bounded read: ${r}`);
   const bound = Number((src.match(/const SWITCH_READ_MS = (\d+);/) || [])[1]);
   assert.ok(bound >= 500 && bound <= 3000, `SWITCH_READ_MS is ${bound}: long enough for a loaded machine, far under 30 s`);
-  // the data page carries the control the driver presses (a rename there must be made here too)
+  // the control the driver used to press is gone: every row the driver looks for is in the page
   const page = fs.readFileSync(path.join(here, "..", "client", "src", "pages", "datamap.tsx"), "utf8");
-  assert.ok(page.includes('className="vt-layer-showmore"'));
+  assert.ok(!page.includes("vt-layer-showmore") && !/more — show all/.test(page));
+  assert.match(src, /if \(r\.moreButtons\) scaleFailures\.push\(/, "the synthetic registries check it in a real browser");
 });
 
 // 2026-12-16 [REPAIR] (hd-2): one `await route.fetch()` in a route handler threw ECONNRESET, uncaught, and the

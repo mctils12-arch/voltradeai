@@ -3,7 +3,7 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
-## 2026-12-30 (owner's stock page, looked at with real prices the evening it went live) [PRODUCT] — THE STOCK PAGE STOPS JUMPING, AND SAYS WHAT ITS RECORD LACKS (client/src/stock/{StockPage.tsx,facts.ts,facts.test.ts,stock.css}) (DRAFT, number at its turn)
+## 2026-12-30 (owner's stock page, looked at with real prices the evening it went live) [PRODUCT] — THE STOCK PAGE STOPS JUMPING, AND SAYS WHAT ITS RECORD LACKS (client/src/stock/{StockPage.tsx,facts.ts,facts.test.ts,stock.css}) (v1.0.2000)
 - **The jump.** Pressing a section with little in it (Options, Company) made the page shorter than the scroll, so the browser moved it: 87 to 94 px on a 1440 and a 1920 px screen. A section is now at least one screen tall. Every section pressed at 360, 412, 780, 915, 1440 and 1920 px wide, from two scroll places: the section bar moves 2 px or less.
 - **Insider filings.** The page said nobody had filed since July 2026. Our record starts there and does not hold every filing, so it now says what the record has, when it starts, and that it is not complete.
 - **A missing quarter.** For Constellation the newest quarter shown was Q2 2026, though the company reported Q3 on 2026-11-09. The page now names the quarter our record lacks, from 45 days after that quarter ended. A fourth quarter is not named, because companies report the year instead.
@@ -11,6 +11,60 @@ Each entry: date · change · version tag · backtest result · hypothesis · (l
 - **Also:** "Dec 29" keeps its capital in "at the close, Dec 29".
 - **Test:** the quarter named, and the four cases where none is (`facts.test.ts`).
 - ROLLBACK: revert. No server file, no request added.
+
+## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.1997)
+- A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
+- New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.
+- The model is asked for as the flight starts, not on arrival.
+- Tests: the tap, all four rovers (within 12 m, model asked for at the start), a site with nothing standing, a site with no rover.
+- **Not checked:** the wait on a real phone.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, on his phone at Apollo 12: "the feet are embedded in it's not like they're on the surface of the moon") [REPAIR] — THE LANDERS' FEET STAND ON THE GROUND ON EVERY CHIP (client/src/lib/celestial/{moonGlobe,moonCraft,moonLanders}.ts) (v1.0.1997)
+- **Cause 1, reproduced.** Ground heights are half floats on the chip. Where a chip also rounds what it blends out of them, the ground goes in steps of 1.7 m while the craft was set on the exact height, so it stood up to 0.8 m deep or over the ground. Drawn with that rounding put in by hand, Apollo 14's feet and shadow vanished into the ground. That a phone does this is inferred, not measured on one.
+- **Cause 2, reproduced.** Near the pole (IM-1, IM-2) the phone's budget of ground pieces ran out before the ones under the lander were cut fine, and it stood on a piece 40 km wide.
+- **Fix.** Under a craft the ground is the very plane the craft was set on, handed to the chip in full numbers, out past its feet and then blended into the elevation. The pole is mended by the walk that came with Mars (1993): the ground nearest the craft is cut first.
+- **Size, checked:** the Apollo lander is drawn at its real 7.4 m (24 ft) height and 9.45 m across the legs. The pictures of the ground are placed by their published coordinates. Our elevation has one point every 333 m, so a crater like the one beside Apollo 12 (about 200 m wide) is in the picture but not in the shape of the ground, and the smallest dips close up are drawn, as the card says.
+- Tests: for all craft, on three screens and from five sides, every corner of the ground pieces under the feet is held to the craft's plane (red before at IM-1 and IM-2).
+- **Not checked:** a real phone's chip.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, on his phone: "when I click X on the moon card, it shoots me off the moon") [REPAIR] — A TAP ON THE SKY NO LONGER THROWS YOU OFF THE BODY YOU ARE AT (client/src/lib/celestial/spaceFrame.ts, datamap.tsx, mapClear.css) (v1.0.1997)
+- **Cause, reproduced in a test.** A tap on empty space let go of the body and turned the camera to the Sun. On a phone the card's X stands over the sky, so a second tap on it, or one just beside it, did that. The same for the folded card's X: once it was gone the "home" button slid down into its place, so a second tap flew back to the Earth. X itself never moved the camera, which is why it only happened sometimes.
+- **Fix.** Empty space moves nothing, for every body. A tap within 0.35 s of a card opening or closing is not for the view. On a phone the home button stands above the compass, clear of the X. With no card open, a tap on the ground brings the body's card back.
+- **Leaving** is the home button, Escape on a keyboard, or a tap on the Earth.
+- Tests: the sky tap on the Moon and Mars (red before: focus went to the Sun), the second half of a double tap, the ground's own body.
+- **Not checked:** a real phone.
+ROLLBACK: revert.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner, on a phone, 18:29 ET, locked on a satellite with the ground spot on: "i scroll around on the ground point, it like messes up ... almost switches it up") [REPAIR] — A SWIPE PAST STRAIGHT DOWN NO LONGER STANDS THE PICTURE ON ITS HEAD (client/src/lib/orbital/craftCamera.ts, client/src/components/MapNavCluster.tsx) (v1.0.1996)
+TERRITORY: T-CLIENT, satellite follow. ONE CHANGE, on top of v1.0.1988 (the full turn).
+BEFORE: since v1.0.1988 a drag went on over the top wherever it ran past straight down. A followed satellite opens on a view straight down, so any swipe down the screen did it at once: the picture upside down, the ground spot above the satellite instead of below it, and the next sideways drag turning the other way.
+NOW: straight down and straight up are stops for a hand, a button and a key. A drag that goes too far, or a swipe, ends there the right way up. Pushing on, 30 degrees' worth and at least half a second, still goes over, so the full turn stays. Let go less than 12 degrees over, it comes back. From upside down nothing is in the way back.
+TESTED: five orbits, from three tilts, slow drags and swipes; both new tests fail on v1.0.1991. On the whole page with the ground spot on, by touch at 384x824 with 3D ground and by mouse at 1280x800: one finger, two fingers, pinch, twist, lock off and on, on board and back: no swap left, no error.
+NOT CHECKED YET: a real phone.
+ROLLBACK: revert.
+
+## 2026-12-29 [PIPELINE] — A FAILED CHECK IN THE PAGE SERVER'S TEST NO LONGER HOLDS UP THE WHOLE TEST JOB (server/pageRelease.test.ts) (v1.0.1996)
+TESTS ONLY, no restart. The closing part of #2361.
+SEEN: the test job stood still after its last line and was cut off at 25 minutes (#2352, #2363, main at 1.0.1993).
+WHY: "when anything goes wrong ..." looks again at once. Under load that look can meet the failed look's other download, still writing into the same folder, and fails too. The failed check left the test's small servers open, so the process never ended.
+NOW: every server a test opened is closed when it ends, also when it fails. No check is changed.
+MEASURED on Node 22.24, 16 at a time: 10 of 160 runs stood still before, 0 of 160 now. The check itself still fails now and then under that load (7 of 160): it then says so within seconds. #2361 also lets that one check look again for up to a second (0 of 160 fail); left out here because it asks less of the check. The cause is in server/pageRelease.ts, #2362.
+ROLLBACK: revert.
+
+## 2026-12-29 (owner: "Can we get the weather on earth to to look like the gas i guess radiation belts"; "And there bases") [PRODUCT] — CLOUDS AND RAIN AS SEE-THROUGH 3D GAS AT TRUE HEIGHT (client/src/lib/clouds3d/ new, hooks/useClouds3d.ts new, lib/weather/grib2.ts, pages/datamap.tsx) (v1.0.1995)
+TERRITORY: T-CLIENT, with its row in the server's layer list and one read-only route (`/api/data/cloud-bases`, server/airportWx.ts): one feature, one release. Off until switched on.
+- **Before.** Weather on the map was flat radar.
+- **After.** Clouds are drawn as gas with their tops, thickness and bases at true height, rain inside them at the radar's own heights, lit by the real sun, from orbit down to under a cloud. Flat sharp base = measured at an airport, soft base = estimated; a tap says which, and by what. Never for flying: the row, legend and card say so.
+- **Data.** All public NOAA files read by the browser itself: no load on the server, no cost, no key. Sources, fits and errors: research/clouds_3d.md. Bases over the US off by about 1 km on average against VIIRS on a pass not used for the fit; the world mosaic alone is far rougher (2 to 5 km).
+- **Speed.** At rest the view is walked 16 times (12 on a slow machine), a frame each, then nothing is drawn (0 draws in 4 s). Moving: fewer pixels and steps, the last picture slid under the new camera. No blank frame in fast zooms, turns, jumps, following. Page thread 0.1 to 0.3 ms a frame. Shaders compile beside the page (was a 105 ms freeze when the globe turns flat).
+- **NOT MEASURED**: time on a real graphics card or phone. All pictures and timings are from software drawing.
+TESTS: clouds3d.test.ts, cloudView.test.ts, pace.test.ts, grib2.test.ts.
+STARVED: no.
+- **Load (owner: "it can't be at the cost of a huge" one).** Page and worker memory 110 to 50 MB on a computer, 80 to 28 on a phone; graphics 61 to 36 and 19 to 13; nothing is downloaded twice; when frames get slow the clouds give way first, in three steps. Software-drawn test, not a real graphics card: research/clouds_3d.md.
+ROLLBACK: revert; or take the `clouds_3d` row out of datacore/layers.json.
 
 ## 2026-12-29 (owner: "can we get 3d render of the stuff on the moon like the rover and the landers for the missions", then "then what about mars") [PRODUCT] — THE ROVERS AND LANDERS STAND ON MARS IN 3D, AT THEIR REAL PLACES AND SIZES (client/src/lib/celestial/marsCraft.ts new, moonCraft.ts, moonLanders.ts, marsGlobe.ts, globeKit.ts, moonGlobe.ts, moonGlobeMath.ts, spaceFrame.ts, spaceCards.ts, scripts/models/{marslanders.mjs,blend2glb.py} new, nasa.mjs, nasa.json, client/public/models/{nasa_*,mars_*}.vtm) (v1.0.1993)
 - **What stands there.** 12 craft at 12 sites. NASA's own models (NASA 3D Resources, public domain): Perseverance, Curiosity, Ingenuity, InSight, Viking 1 and 2, Spirit and Opportunity. Ours, from published sizes and mission photos: Phoenix, Pathfinder with Sojourner on it, Zhurong, Beagle 2. Sources are in MODELS.json. Inspect and Orbit go beside them.
@@ -48,7 +102,6 @@ Each entry: date · change · version tag · backtest result · hypothesis · (l
 - **Not checked yet:** a real screen, a real graphics chip and a real phone.
 - ROLLBACK: revert.
 
-## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.2015)
 ## 2026-12-29 (owner: "moderizes the moon it look great and works well after that update") [PRODUCT] — SPACE AND THE MOON WEAR THE PAGE'S OWN LETTERING, AND NO NAME LIES OVER ANOTHER (client/src/lib/celestial/{spaceFrame,spaceTargets}.ts, spaceText.ts new) (v1.0.1990)
 - **Before.** Everything written on the space view was in a computer's typewriter letters: "2026-12-29T17:00:00Z", "at Moon · alt 3804 mi · tracking Moon". A site's name could only stand to the right of its symbol, so "Surveyor 1" ran under Apollo 12's flag, a crash's name could take the room of an Apollo's, and Mars's name was written across the Moon.
 - **After.** The page's font. One rounded plate says where you are and how high ("Moon · 3,804 mi up") over the date and time, which follow the page's Local / Zulu setting; the scale bar has the same plate. A site's name goes to whichever side of its symbol is clear (right, left, under, over), keeps that side while the view turns, and waits for more room where there is none. The open site is named first, then where people stood, then what landed whole. A planet behind the Moon writes its name on its other side. The body you are at is named on the plate only.
@@ -129416,4 +129469,47 @@ STARVED: yes. Queued: a count by function of placing labels and of each source's
 **Known gaps.** Only companies in datacore/entity_map.json have sites. The registry still gives FirstEnergy three plants it no longer has; the page leaves them out until the map is corrected.
 
 **Rollback:** revert. The older trading panels are unchanged.
+STARVED: no.
+
+## 2026-12-29 (nightly [PRODUCT] run, 19:23 ET) [PRODUCT] — Controlled airspace: the transition areas get a camera-height envelope, and a whole-country view costs about half as much (open_questions e5a) (T-CLIENT: client/src/lib/classAirspace/classAirspaceModel.ts + classAirspaceLayer.ts + classAirspace.test.ts, one sentence of the class airspace legend note in datamap.tsx, harness battery `classairspace` in scripts/visual_check.mjs; shared: package.json, research/*) (v1.0.1994)
+
+**Territory.** T-CLIENT (lib/classAirspace/, scripts/visual_check.mjs). No open PR touches lib/classAirspace/ (checked 00:3xZ). #2342 changes the shared volume renderer this layer draws through; this PR does not touch that file, and the two compose (its culling applies to each of this layer's two meshes).
+
+**FINISH WHAT WAS STARTED first.** 71 open PRs. The ones over 48 h that are not `manual-review` (#2165 #2169 #2189 #2196 #2197 #2207 #2212 #2220 #2222) are all drafts held on purpose ("stays a draft until the owner says to put it live", or "ships inside #2183"); #2207 is owner-approved and queued, re-based by another session at 17:25Z today. None was picked up: each is either the owner's to release or someone else's live branch.
+
+**PRIOR (written before measuring, from e5a's own testable form):** the 3,344 transition-area sheets were the doubled frame cost; hiding them at high camera heights would bring a whole-CONUS view near the pre-E5 ratio. Probability 60%.
+
+**Result: the prior was mostly WRONG, and the measurement found the real cost.** Harness (software GL, 1440 x 900), whole-CONUS view (zoom 3.3, top-down), frame p95 / median while the camera moves:
+- main as it is: 233 / 200 ms with the layer, 50 / 50 without.
+- sheets hidden only: 200-217 / 183-200 (three runs). The sheets were about a tenth of it.
+- the same run split by hiding parts: outline lines off 83 / 67; columns and sheets off (lines only) 167 / 167; both off 50 / 33. The SURFACE OUTLINES were the cost; of them the 3,344 transition-area outlines alone: only those hidden 133 / 117, only those shown 167 / 150.
+- shipped (sheets hidden far up AND transition outlines from zoom 6): **117 / 117** at whole-CONUS; the NYC regional battery (zoom 7.2, pitch 60, eased across the country) 133 / 117 against 150-200 / 133-150 before, and its existing 2x + 20 ms bound passes again (it failed on main: 200 vs 83).
+
+**Built.**
+- The sheets live in their own `VolumeMesh` and fade by `CLASS_AIRSPACE_SHEET_LOD` {camMaxKm 600, fadeBandKm 200}, read per frame through the LOD director's math (volumeLodTarget; no camera handler, Law I). Why those numbers: what a sheet shows over its outline is its height, at least 700 ft (213 m); top-down that is under 0.75 px from 400 km up and under 0.5 px from 600 km in a 900 px window (pinned by a test). The NYC regional view (~270 km up) keeps every sheet at full strength. A faded sheet is not tappable.
+- The transition-area outline line layer starts at zoom 6 (MapLibre's own layer zoom range; about 1,300 km up at 40°N, above the sheets' bound, so an outline is never hidden where its sheet shows — test). B/C/D and Class E surface outlines and every B/C/D wall keep every zoom. At a whole-country view those outlines were a faint pink haze (screenshot .visual/data-classairspace-conus-1440.png now shows only the B/C/D shelves and E surface areas, readable).
+- Nothing leaves the data: column counts are the same at every zoom (harness asserts it). The status row and the legend note say it: "their outlines shown from a regional view in, the sheets only from close enough for that height to be seen".
+- Harness: the battery's file route matched `class_airspace.json` without the `?v=` query the page now adds, so phase 1 had been testing the REAL file against fixture expectations (15 failures on main). Fixed to `class_airspace.json*`. New phase-2 checks: NYC keeps every sheet (alpha > 0.9) and draws transition outlines (662 rendered); whole-CONUS draws no sheet and no transition outline, walls keep their opacity, no shelf dropped; the CONUS p95 beside the map without the layer is RECORDED as a warning (still 2.3x: the B/C/D outlines and walls), not a gate.
+
+**Checked.** classAirspace.test.ts 23/23 (two new: the envelope fades out far up, back in by a lerp, walls untouched, nothing dropped; the bounds follow from 213 m under a pixel and the zoom-6 outline start sits above the sheet bound); render/, volume and harness-wiring tests 261/261; tsc error count unchanged (5, all pre-existing: billing.ts, owmTiles.ts, datamap.tsx:5046); `npm run build`; `node scripts/visual_check.mjs --page classairspace` at 1440 and 390: one hard failure, `390: tapping the core's top opened no card`, which fails identically on main (baseline run this session) — not this change, filed as e5g.
+
+**Not checked.** A real GPU or phone. On hardware the vertex cost of the sheets is smaller than on software GL; the outline cost (tile building on the worker + line drawing) is the part expected to carry over.
+
+**Rollback:** revert (one PR; data file untouched).
+STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E surface outlines), e5g (the 390 tap), e5b (airport tie).
+
+## 2026-12-29 (owner-asked, 08:19 ET) [PRODUCT] — Every row of the Layers list has a colored symbol, and every layer is listed (client/src/lib/rowShapes.ts new, rowKeep.ts new; layerSymbols.ts, mapIcons.ts, pages/datamap.tsx, index.css)
+VERSION: v1.0.1998.
+TERRITORY: T-CLIENT, the Layers list and the legend. No bot code, no server file, no new source.
+BACKTEST: N/A.
+ASK (owner, verbatim): "Can we get the symbols to be the same, as in some are colored now and others are not? I like the colored symbols. And get rid of the show X more on the layer sector and just show all, all the time."
+CHANGED, the symbols: 65 layers that put no symbol on the map (rasters, lines, areas, data pages) had a thin gray interface icon. They have a drawing of their own now, in the hand of the map's symbols. The 18 rows that were white or gray because their layer colors by class show one of that layer's own classes. The legend's rows that explain a shape (dams, towers, turbines, readers, refineries, platforms, minerals, coal terminals, infrastructure) take the same color. A gray that means "not stated" stays gray.
+NOT ON THE MAP: the new drawings live outside the map's icon registry, so the map's image atlas does not grow.
+CHANGED, the list: the cap of 12 rows with "+ N more" is gone, for every group and for On now. What the cap was for is met another way: a row out of sight is not laid out or painted (content-visibility); a row that is off is handed back to React as the same element until something it shows changes; closed groups' symbols are drawn while idle.
+CHANGED, on a phone (owner, 18:05 ET on a call: "it works with the phone ... we have so many in some that it just doesn't work"): the heading of the group you are in stays on top while its rows scroll, and closing it from there brings the panel back to it; upright, the search box stays too. The sheet is solid there, because its blur was worked out again over the moving map for every frame. A row's padding holds the name's 44 px, since a row now paints nothing outside itself. A flick past the end no longer pulls the page.
+CHANGED, sideways sliding on a phone (owner, 18:14 and 18:15 ET on the same call: "the X is almost like halfway off my screen ... the little slide back and forth"; the legend shows "American, United, and then like half of Delta"): the panel's load note ("may be slow", many layers on) and its three buttons came to more than the panel, by about 38 px at 360 and 10 to 27 px from 388 px up, worked out from the sizes. The title now gives way and the note takes a second line. A long address in a description breaks. The legend's airline names wrap, four rows of whole names, where they were one row to slide; the card still takes at most 60% of the map and scrolls up and down.
+HARNESS: the layer-scale battery held the opening list to 30 rows, which was the cap. It now holds it to exactly the rows of the two groups that start open, and fails on any control that hides rows.
+FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or scrolling slower than v1.0.1972 on the owner's PC.
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
 STARVED: no.
