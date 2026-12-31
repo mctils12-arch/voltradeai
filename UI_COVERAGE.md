@@ -292,7 +292,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/earthquakes` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/volcanoes` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/buoys` | `server/routes.ts` | a page calls it |
-| route | `GET /api/data/earnings-language` | `server/routes.ts` | a page calls it |
+| route | `GET /api/data/earnings-language` | `server/routes.ts` | The newest 8-K results releases. Since 2026-12-29 the Earnings page (#/data/earnings) reads them as the first page of /api/data/earnings-language/history; the Layers row that asked this route left the list because it drew nothing. The route stays, also as the keyed API's source. |
 | route | `GET /api/data/earnings-language/history` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/filings13f` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/filings13f/history` | `server/routes.ts` | a page calls it |

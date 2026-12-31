@@ -1323,6 +1323,8 @@ const PAGES = {
   // FDIC bank failures — same Phase 5 ratchet rule as
   // streams/vehiclecomplaints above.
   bankfailures: { route: "/app#/data/bank-failures", map: false },
+  // Dark-ship counts (2026-12-29): a note under a Layers row until that row left the list
+  darkships: { route: "/app#/data/dark-ships", map: false },
   // Federal contract awards (USAspending) — same Phase 5 ratchet rule as
   // bankfailures/vehiclecomplaints above; closes the "shipped-data-no-
   // client-page" gap the 2026-08-25 /api/v1 mirror sweep flagged (session
@@ -2287,16 +2289,16 @@ const FIXTURES = {
       { id: "plant_operations", name: "EPA CAMD plant operations (ground truth, TX pilot)", kind: "raw", status: "live", group: "facilities", costTier: "light", source: "U.S. EPA Clean Air Markets Division (CAMD) Continuous Emissions Monitoring, unit-level daily (public domain, 40 CFR Part 75)", description: "Direct plant-utilization ground truth from EPA's own unit-level Continuous Emissions Monitoring reporting; v1 pilot scope Texas only, quarterly cadence." },
       { id: "quakehistory", name: "Earthquakes 1900–now (time machine)", kind: "raw", status: "live", group: "hazards", costTier: "moderate", source: "USGS ANSS Comprehensive Catalog (ComCat), public domain", description: "Every catalogued M6.0+ earthquake since 1900, shares the history time bar with the nuclear-tests layer." },
       { id: "shadowstats", name: "Dark-ship statistics", kind: "raw", status: "live", group: "filings", costTier: "light", source: "Derived from our own AIS archive (terrestrial coverage)", description: "Event COUNTS from our own vessel archive: AIS gap events, identity-change candidates, loitering in known STS/transshipment zones." },
-      { id: "superfund", name: "Superfund sites (EPA NPL)", kind: "raw", status: "live", group: "hazards", costTier: "light", source: "U.S. EPA Superfund National Priorities List (NPL), SEMS — public domain", description: "EPA National Priorities List Superfund sites (~1,840): the nation's most contaminated cleanup sites, colored by NPL status." },
-      { id: "waterviolators", name: "Water violators (EPA CWA)", kind: "raw", status: "live", group: "hazards", costTier: "moderate", source: "U.S. EPA ECHO — Clean Water Act compliance records (public domain)", description: "Active facilities with more than 8 of the last 12 quarters in Clean Water Act noncompliance (~25k)." },
+      { id: "superfund", name: "Superfund sites (EPA NPL)", kind: "raw", status: "live", group: "hazards", costTier: "light", source: "U.S. EPA Superfund National Priorities List (NPL), SEMS — public domain", description: "EPA National Priorities List Superfund sites (~1,840): the nation's most contaminated cleanup sites, colored by NPL status.", contract: { source: "row", row: "archive:finrashortvol", status: "stale", alarm: true, age_h: 411.2, newest: null, note: "finrashortvol: newest record 411.2 h old" } },
+      { id: "waterviolators", name: "Water violators (EPA CWA)", kind: "raw", status: "live", group: "hazards", costTier: "moderate", source: "U.S. EPA ECHO — Clean Water Act compliance records (public domain)", description: "Active facilities with more than 8 of the last 12 quarters in Clean Water Act noncompliance (~25k).", contract: { source: "row", row: "archive:cftccot", status: "fresh", alarm: false, age_h: 122.9, newest: null, note: "cftccot: newest record 122.9 h old" } },
       // freshness contract (server/layerContract.ts; 2026-12-16 the row's ONE
       // freshness chip — the older streams-inventory chip was removed): fresh,
       // stale and a calm weekly reading, so the harness exercises its tones
-      { id: "insider", name: "Insider transactions (Form 4)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "SEC EDGAR", description: "Recent Form 4 filings as filed.", contract: { source: "row", row: "archive:filings", status: "fresh", alarm: false, age_h: 0.4, newest: null, note: "filings: newest record 0.4 h old" } },
+      { id: "insider", name: "Insider transactions (Form 4)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "SEC EDGAR", description: "Recent Form 4 filings as filed." },
       { id: "earnings", name: "Earnings language (8-K)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "SEC EDGAR", description: "As-filed 8-K Item 2.02 results/guidance releases." },
-      { id: "shortvol", name: "Short-sale volume (FINRA)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "FINRA Reg SHO", description: "Daily consolidated short-marked execution volume per symbol — a flow proxy, not short interest.", contract: { source: "row", row: "archive:finrashortvol", status: "stale", alarm: true, age_h: 411.2, newest: null, note: "finrashortvol: newest record 411.2 h old" } },
+      { id: "shortvol", name: "Short-sale volume (FINRA)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "FINRA Reg SHO", description: "Daily consolidated short-marked execution volume per symbol — a flow proxy, not short interest." },
       { id: "attention", name: "Attention proxy (Wikipedia pageviews)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "Wikimedia pageviews API", description: "Daily article pageviews for a curated ticker seed — an attention proxy, not a signal." },
-      { id: "cot", name: "Commitments of Traders (CFTC, disaggregated)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "CFTC Public Reporting Socrata API", description: "Weekly futures-only positioning by trader category — a positioning proxy, not a signal.", contract: { source: "row", row: "archive:cftccot", status: "fresh", alarm: false, age_h: 122.9, newest: null, note: "cftccot: newest record 122.9 h old" } },
+      { id: "cot", name: "Commitments of Traders (CFTC, disaggregated)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "CFTC Public Reporting Socrata API", description: "Weekly futures-only positioning by trader category — a positioning proxy, not a signal." },
       { id: "tff", name: "Traders in Financial Futures (CFTC, futures-only)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "CFTC Public Reporting Socrata API, futures-only", description: "Weekly financial-futures positioning by trader category — a positioning proxy, not a signal." },
       { id: "treasury_auctions", name: "US Treasury auctions", kind: "raw", status: "live", group: "filings", costTier: "light", source: "TreasuryDirect TA_WS, securities/auctioned", description: "Primary-market bid-to-cover + bidder-class shares — a stress proxy, not a signal." },
       { id: "treasury_dts", name: "Treasury Daily Statement", kind: "raw", status: "live", group: "filings", costTier: "light", source: "U.S. Treasury Fiscal Data API, deposits_withdrawals_operating_cash", description: "Daily operating-cash deposit/withdrawal line items — a cash-flow proxy, not a signal." },
@@ -2304,7 +2306,7 @@ const FIXTURES = {
       { id: "clinical_trials", name: "Clinical-trial date drift", kind: "raw", status: "live", group: "filings", costTier: "light", source: "ClinicalTrials.gov API v2", description: "Changes in sponsor-reported primary completion dates — identity-tagged where a ticker matches, not a signal." },
       { id: "vehicle_complaints", name: "Vehicle complaints", kind: "raw", status: "live", group: "filings", costTier: "light", source: "NHTSA Office of Defects Investigation complaints API", description: "Per-vehicle complaint counts (crash/fire-flagged) over a curated ticker-mapped watchlist — a complaint-velocity proxy, not a signal." },
       { id: "bank_failures", name: "Bank failures", kind: "raw", status: "live", group: "filings", costTier: "light", source: "FDIC Bank Data API", description: "Most recent US bank failure/assistance events — a regional-bank-stress proxy, not a signal." },
-      { id: "portdwell", name: "Port dwell (arrivals/departures)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "Own AIS archive + verified port geofences", description: "Per-port dwell stats; lower bounds; anomaly SIGNAL gate-2 locked." },
+      { id: "portdwell", name: "Port dwell (arrivals/departures)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "Own AIS archive + verified port geofences", description: "Per-port dwell stats; lower bounds; anomaly SIGNAL gate-2 locked.", contract: { source: "row", row: "archive:filings", status: "fresh", alarm: false, age_h: 0.4, newest: null, note: "filings: newest record 0.4 h old" } },
       { id: "secftd", name: "Fails-to-deliver (SEC CNS)", kind: "raw", status: "live", group: "filings", costTier: "light", source: "SEC CNS fails-to-deliver, half-month files (public domain, no API key required)", description: "Trailer-checksummed aggregate net fail balances per settlement date — a level, not a daily flow; raw spikes alone are a crowded signal." },
       { id: "fleet_utilization", name: "Corporate/LLC aircraft fleet utilization", kind: "raw", status: "live", group: "filings", costTier: "light", source: "Own aircraft position archive x FAA Aircraft Registry entity spine", description: "Weekly flight-session counts and airborne hours per registered owner — GATE 1 join accuracy passed, GATE 2 not attempted, nothing here is a signal." },
       { id: "grid_demand", name: "Electric grid demand (EIA-930)", kind: "raw", status: "live", group: "facilities", costTier: "light", source: "EIA-930 Hourly Electric Grid Monitor (public domain, EIA_API_KEY-gated)", description: "Hourly demand/day-ahead forecast per balancing authority — GATE 1 revision stability passed, GATE 2 demand-residual-vs-industrial-returns attempted and killed, nothing here is a signal." },
@@ -8843,8 +8845,9 @@ async function main() {
         // A1 (2026-12-05): the first-visit set shrank from the old 14-layer
         // DEFAULT_ON (weight 13) to imagery+aircraft+vessels+boundaries, so the
         // battery now switches the rest of that old set on itself. Same layers,
-        // same 35 total, same "heavy" assertion — only who turned them on moved.
-        const formerDefaults = ["places", "sites", "insider", "earnings", "shortvol", "attention", "cot", "powerplants", "trains", "shadowstats", "portdwell", "graph"];
+        // same "heavy" assertion — only who turned them on moved. 2026-12-29: seven of them (one point each) drew
+        // nothing and left the list (client/src/lib/filingsPages.ts), so the total is 28; "heavy" starts above 26.
+        const formerDefaults = ["places", "sites", "powerplants", "trains", "portdwell"];
         for (const id of formerDefaults) {
           if (await page.locator(`[data-vt-layer="${id}"] [role="switch"]`).count()) await clickSwitchVerified(id, true);
         }
@@ -8856,7 +8859,7 @@ async function main() {
         const costNote = await page.evaluate(() => document.querySelector(".vt-cost-note")?.textContent?.trim() || null);
         checks.info.costBudgetBadge = costNote;
         if (costNote !== "may be slow") {
-          checks.failures.push(`cost-budget: expected 'may be slow' badge with ${extraToggle.length} extra layers on (weight 35), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
+          checks.failures.push(`cost-budget: expected 'may be slow' badge with ${extraToggle.length} extra layers on (weight 28), got '${costNote}' — cost-budget consumer not wired or threshold drifted`);
         }
         // ── DRAPE-ORDER RATCHET (terrain-lag root cause, probe-proven
         // 2026-07-20): with terrain ON (it is, in this battery), a custom GL
@@ -10141,92 +10144,6 @@ async function main() {
     await ctx.close();
     results.push({ page: "data-airwrite", width: 1440, label: "aircraft-write-cadence", screenshot: path.join(OUT, "data-airwrite-1440.png"),
                    tti: null, perf: {}, failures: awFailures, warnings: [], info: { airWrite: awInfo } });
-  }
-
-  // ── FLEET ROW battery ([REPAIR] 2026-12-09, cold scan; datamap.tsx fleet_utilization row) ──
-  // The /data layer row of fleet_utilization switched on against a route that first answers the server's warming
-  // 503: the row says it is building. Then 200: the badge shows the fixture's count. The next poll asks ?top=1 only,
-  // the as_of has not moved, and the badge keeps the same count with no second full request. The row's 5-min poll
-  // is shortened to 3 s for this page only (a setInterval shim for exactly 300000 ms). `--page fleetrow` alone.
-  if (!only || only === "data" || only === "fleetrow") {
-    const frFailures = [];
-    const fail = (m) => frFailures.push("fleet row: " + m);
-    const { ctx, page, flip } = await bootDemandPage(browser, port, 1);
-    const frErrors = [];
-    page.on("pageerror", (e) => frErrors.push(e.message));
-    try {
-      await page.addInitScript(() => {
-        const si = window.setInterval.bind(window);
-        window.setInterval = (fn, ms, ...a) => si(fn, ms === 300000 ? 3000 : ms, ...a);
-      });
-      const FX = FIXTURES["/api/data/fleet-utilization"];
-      let warm = true;
-      const calls = [];
-      await page.route("**/api/data/fleet-utilization**", (route) => {
-        const u = new URL(route.request().url());
-        calls.push(u.pathname + u.search);
-        if (warm) return route.fulfill({ status: 503, contentType: "application/json", headers: { "Retry-After": "60" },
-          body: JSON.stringify({ error: "warming up — first archive scan in progress", warming_up: true, pass_running: true, first_pass_due_at: null, deferred: null }) });
-        const top = Number(u.searchParams.get("top"));
-        const body = top ? { ...FX, count: Math.min(top, FX.count), owners: FX.owners.slice(0, top) } : FX;
-        return route.fulfill({ contentType: "application/json", body: JSON.stringify(body) });
-      });
-      await page.reload({ waitUntil: "load" });
-      for (let i = 0; i < 60; i++) {
-        if (await page.evaluate(() => !document.querySelector(".vt-map-skeleton"))) break;
-        await page.waitForTimeout(250);
-      }
-      await page.waitForTimeout(1500);
-      if (!(await page.locator(".vt-layer-panel").count())) await page.click(".vt-map-fab", { timeout: 2000 }).catch(() => {});
-      await page.waitForTimeout(300);
-      for (let round = 0; round < 8; round++) {
-        const head = page.locator('.vt-layer-group-head[aria-expanded="false"]').first();
-        if (!(await head.count())) break;
-        await head.click().catch(() => {});
-        await page.waitForTimeout(100);
-      }
-      for (let round = 0; round < 8; round++) {
-        const more = page.locator(".vt-layer-showmore").first();
-        if (!(await more.count())) break;
-        await more.click().catch(() => {});
-        await page.waitForTimeout(120);
-      }
-      const row = () => page.evaluate(() => {
-        const r = document.querySelector('[data-vt-layer="fleet_utilization"]');
-        return r ? { rt: r.getAttribute("data-vt-rt"), text: (r.textContent || "").replace(/\s+/g, " ").trim() } : null;
-      });
-      if (!(await flip("fleet_utilization", true))) fail("the fleet_utilization switch never turned on");
-      let r0 = null;
-      for (let i = 0; i < 40; i++) { r0 = await row(); if (r0 && /building from the aircraft archive/.test(r0.text)) break; await page.waitForTimeout(250); }
-      if (!r0) fail("no fleet_utilization row");
-      else {
-        if (!/building from the aircraft archive after a restart — asking again in 5 min/.test(r0.text)) fail(`on the 503 the row reads "${r0.text}"`);
-        if (r0.rt !== "loading") fail(`on the 503 the row state is ${r0.rt}, not loading`);
-      }
-      await page.screenshot({ path: path.join(OUT, "data-fleetrow-warming-1440.png") });
-      warm = false;
-      let r1 = null;
-      for (let i = 0; i < 40; i++) { r1 = await row(); if (r1 && r1.rt === "active") break; await page.waitForTimeout(250); }
-      const want = `${FX.count.toLocaleString()} owners`;
-      if (!r1 || r1.rt !== "active") fail(`the row never became active after the 200 (${r1 && r1.text})`);
-      else if (!r1.text.includes(want)) fail(`the badge reads "${r1.text}", not "${want}"`);
-      const fullAt = calls.length;
-      for (let i = 0; i < 40 && !calls.slice(fullAt).some((c) => /top=1/.test(c)); i++) await page.waitForTimeout(250);
-      await page.waitForTimeout(500);
-      const after = calls.slice(fullAt);
-      if (!after.some((c) => /[?&]top=1\b/.test(c))) fail(`the poll after the full answer did not ask top=1 (asked: ${after.join(", ") || "nothing"})`);
-      if (after.some((c) => c === "/api/data/fleet-utilization")) fail(`a full request followed although as_of did not move (${after.join(", ")})`);
-      const r2 = await row();
-      if (!r2 || !r2.text.includes(want)) fail(`after the top=1 poll the badge reads "${r2 && r2.text}", not "${want}"`);
-      await page.screenshot({ path: path.join(OUT, "data-fleetrow-1440.png") });
-      if (frErrors.length) fail("page errors: " + frErrors.slice(0, 3).join(" | "));
-      console.log(`[fleetrow] calls: ${calls.join(" ")}`);
-    } catch (e) {
-      fail(`battery crashed: ${String(e?.message || e).split("\n")[0]}`);
-    }
-    await ctx.close();
-    results.push({ page: "data-fleetrow", width: 1440, label: "fleet-row", screenshot: path.join(OUT, "data-fleetrow-1440.png"),
-                   tti: null, perf: {}, failures: frFailures, warnings: [], info: {} });
   }
 
   // ── PORT ANCHORAGE battery (2026-12-16; PORT CONGESTION upgrade of the portdwell layer:
@@ -18068,13 +17985,13 @@ async function main() {
         if (w === 1440) await page.screenshot({ path: path.join(OUT, `data-layerspanel-open-${tag}.png`) }).catch(() => {});
         // ONE FRESHNESS CHIP PER ROW ([RULE-REVIEW] 2026-12-16): the layer row's freshness is the contract chip
         // alone (server/layerContract.ts); the older streams-inventory chip (layerFreshness.ts, a second ruler)
-        // is gone. The fixture's insider (fresh), shortvol (stale) and cot (fresh, weekly) rows each show exactly
+        // is gone. The fixture's portdwell (fresh), superfund (stale) and waterviolators (fresh, weekly) rows each show exactly
         // one, saying the verdict in the contract's words; the stale one dims its row.
         {
           const found = await page.evaluate(async () => {
             const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
             for (const head of Array.from(document.querySelectorAll(".vt-layer-panel .vt-layer-group-head"))) {
-              if (document.querySelector('[data-vt-layer="shortvol"]')) break;
+              if (document.querySelector('[data-vt-layer="superfund"]') && document.querySelector('[data-vt-layer="portdwell"]')) break;
               if (head.getAttribute("aria-expanded") === "false") { head.click(); await sleep(150); }
               const more = Array.from(head.parentElement?.querySelectorAll("button") || []).find((b) => /more — show all/.test(b.textContent || ""));
               if (more) { more.click(); await sleep(150); }
@@ -18084,10 +18001,10 @@ async function main() {
               if (!r) return null;
               return { old: r.querySelectorAll(".vt-layer-freshness").length, chips: Array.from(r.querySelectorAll(".vt-layer-contract")).map((c) => (c.textContent || "").trim()), stale: r.classList.contains("vt-layer-row-stale") };
             };
-            return { insider: row("insider"), shortvol: row("shortvol"), cot: row("cot") };
+            return { portdwell: row("portdwell"), superfund: row("superfund"), waterviolators: row("waterviolators") };
           });
           lpInfo[`contractChips_${tag}`] = found;
-          const want = { insider: ["24 m old", false], shortvol: ["stale · 17 d old", true], cot: ["5 d old", false] };
+          const want = { portdwell: ["24 m old", false], superfund: ["stale · 17 d old", true], waterviolators: ["5 d old", false] };
           for (const [id, [text, stale]] of Object.entries(want)) {
             const r = found[id];
             if (!r) { fail(`@${tag}: the ${id} row is not in the panel`); continue; }
@@ -18095,7 +18012,7 @@ async function main() {
             if (r.chips.length !== 1 || r.chips[0] !== text) fail(`@${tag}: ${id} shows ${JSON.stringify(r.chips)}, expected one chip "${text}"`);
             if (r.stale !== stale) fail(`@${tag}: ${id} row ${stale ? "is not" : "is"} dimmed`);
           }
-          await page.locator('[data-vt-layer="shortvol"]').scrollIntoViewIfNeeded().catch(() => {});
+          await page.locator('[data-vt-layer="superfund"]').scrollIntoViewIfNeeded().catch(() => {});
           await page.screenshot({ path: path.join(OUT, `data-layerspanel-chips-${tag}.png`) }).catch(() => {});
         }
         await page.reload({ waitUntil: "load" });

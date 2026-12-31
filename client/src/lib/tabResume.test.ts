@@ -175,6 +175,8 @@ test("datamap.tsx: every feed poller goes through the shared resume signal", () 
   assert.doesNotMatch(src, /window\.setInterval\(load, /, "bare poller: use pollWhenVisible");
   assert.doesNotMatch(src, /addEventListener\("visibilitychange"/,
     "visibilitychange alone misses sleep/wake and reconnect: use onTabResume");
-  assert.ok((src.match(/pollWhenVisible\(load, /g) || []).length >= 34);
+  // 2026-12-29: twenty pollers left with the rows that drew nothing on the map (lib/filingsPages.ts); every one that
+  // is left is counted, so none can slip out of the shared signal unseen
+  assert.ok((src.match(/pollWhenVisible\(load, /g) || []).length >= 21);
   assert.match(src, /signal: timeoutSignal\(LIVE_FETCH_TIMEOUT_MS\)/, "live feed request is time-boxed");
 });
