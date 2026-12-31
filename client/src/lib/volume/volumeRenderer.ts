@@ -4,7 +4,8 @@
 // their real floor and ceiling — draws through one VolumeMesh. Before this
 // file the GPS interference cloud and the aurora shell each carried their own
 // copy of the same shaders, program compile, buffer upload, draw state,
-// failure handling and teardown; a fix to one silently missed the other. A
+// failure handling and teardown; a fix to one silently missed the other. (The
+// aurora has left it since: it is a glow now, lib/auroraShell.) A
 // layer now owns only what is its own (its data, its fade target, its pick
 // rule) and hands the mesh world-space geometry.
 //

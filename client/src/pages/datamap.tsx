@@ -23,7 +23,7 @@ import { versioned } from "@/lib/fileVersions";
 import { DeviceStoreRow } from "@/components/DeviceStoreRow";
 import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, SHEET_COLOR, SHEET_KIND_ORDER, SHEET_LABEL, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
 import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
-import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
+import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE, AURORA_LEGEND, AURORA_LOOK_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
 import {
   serveIcons, warmIcons, twoToneIcon, classifyAircraft, classifyVessel, velocityEndpoint, iconDataURL,
@@ -2679,11 +2679,10 @@ const LegendPanel = memo(function LegendPanel({
                 )}
                 {enabled.spaceweather && (
                   <>
-                    {([["Aurora 2–15%", "#1f8f4f"], ["15–35%", "#37d67a"], ["35–60%", "#ffd23f"], ["60%+", "#ff3b3b"]] as const)
-                      .map(([t, c]) => (
-                        <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
-                      ))}
-                    <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation; {AURORA_HEIGHT_NOTE}</span>
+                    {AURORA_LEGEND.map(([t, c]) => (
+                      <span key={t} className="vt-legend-chip"><i style={{ background: c }} /> {t}</span>
+                    ))}
+                    <span className="vt-legend-note">viewing-probability FORECAST (OVATION Prime model, NOAA SWPC) — not an observation; {AURORA_HEIGHT_NOTE}; {AURORA_LOOK_NOTE}</span>
                   </>
                 )}
                 {enabled.clouds_3d && (
@@ -16756,7 +16755,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
   // ── NOAA SWPC space weather (RAW overlay): aurora viewing-probability
   // FORECAST (OVATION Prime model — always labeled forecast, never passed
   // off as an observation) drawn ON THE IONOSPHERE SHELL (Map Master Prompt
-  // Part 19.4): translucent slabs 100-300 km up, a MODELLED height
+  // Part 19.4): a soft glow 100-300 km up, a MODELLED height
   // (lib/auroraShell/). Observed Kp, R/S/G scales and solar wind carry the
   // status note + tap card. The layer draws in the one frame loop (Law I),
   // declares caps + tears down on toggle-off (Law IV), and the row says when
@@ -16774,8 +16773,8 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     let hidden = false;
     const report = () => {
       if (stop || latest == null) return;
-      const lod = hidden ? shellStatusNote(0) : null;
-      setStatus("spaceweather", "active", count, [cond, "shell 100–300 km (modelled)", lod].filter(Boolean).join(" · "));
+      const lod = layer.renderErrors > 0 ? "this device can't draw the glow" : hidden ? shellStatusNote(0) : null;
+      setStatus("spaceweather", layer.renderErrors > 0 ? "error" : "active", count, [cond, "shell 100–300 km (modelled)", lod].filter(Boolean).join(" · "));
     };
     const layer = new AuroraShellLayer({ map, onHiddenChange: (h) => { hidden = h; report(); } });
     try { map.addLayer(layer); } catch (err) { console.warn("[VT] aurora shell layer not added:", err); }

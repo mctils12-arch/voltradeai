@@ -21,7 +21,7 @@ import { customLayerTransition } from "../glElev.ts";
 import { surfacePixelRatio } from "../deviceTier.ts";
 import { lodOpacity } from "../lod.ts";
 import { BeltRenderer, type Box } from "./beltRenderer.ts";
-import { BELT_LAYER_ID, BELT_LOD, EARTH_R_KM, gainsOf, poseFromGlobeMatrix, poseFromSpace, type BeltGains, type BeltPose, type BeltReading, type SpaceEarth } from "./beltModel.ts";
+import { BELT_FADE, BELT_LAYER_ID, EARTH_R_KM, gainsOf, poseFromGlobeMatrix, poseFromSpace, type BeltGains, type BeltPose, type BeltReading, type SpaceEarth } from "./beltModel.ts";
 
 /** one cloud */
 export const maxFeatures = 1;
@@ -143,7 +143,7 @@ export class BeltView implements CustomLayerInterface {
 
   private look(pose: BeltPose | null, w: number, h: number, why: BeltHidden): void {
     const altKm = pose ? (Math.hypot(pose.cam[0], pose.cam[1], pose.cam[2]) - 1) * EARTH_R_KM : null;
-    this.target = pose ? lodOpacity(BELT_LOD, altKm) : 0;
+    this.target = pose ? lodOpacity(BELT_FADE, altKm) : 0;
     const hidden: BeltHidden = why ?? (this.target > 0 || this.inSpace() ? null : "below");
     if (hidden !== this.hidden) { this.hidden = hidden; this.onHidden(hidden); }
     // a view that is fading out keeps its last camera
