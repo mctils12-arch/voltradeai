@@ -11,7 +11,8 @@
 //
 // LICENSES (surfaced in the panel + the in-frame caption — the visible
 // credit for the Milky Way panorama is REQUIRED by its CC-BY terms):
-//  · Planet maps (mercury/venus/mars/jupiter/saturn/uranus/neptune, sun,
+//  · The Sun (sun_churn): our own, made from sunShader.ts.
+//  · Planet maps (mercury/venus/mars/jupiter/saturn/uranus/neptune,
 //    Saturn ring strips): NASA/JPL planetary mosaics (public domain),
 //    distributed via the threex.planets texture pack.
 //  · Moon (moonmap1k / moonbump1k / 2k_moon / moon_8k): NASA LRO WAC
@@ -59,7 +60,7 @@ export const SPACE_TEXTURE_BASE = "/space/";
  *  deliberately ABSENT: Earth is the live map canvas (handoff integration
  *  point 1), never a texture. */
 export const SPACE_TEXTURE_FILES: Record<string, string> = {
-  sun: "sunmap.jpg",
+  sun: "sun_churn.jpg",     // ours: one still of sunGlobe.ts's own surface, so the small Sun turns into the living one unseen
   mercury: "mercurymap.jpg",
   venus: "venusmap.jpg",
   mars: "marsmap1k.jpg",

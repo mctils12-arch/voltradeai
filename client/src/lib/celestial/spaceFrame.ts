@@ -266,6 +266,7 @@ import { getApolloSitesPref } from "./apolloSites.js";
 // stays for Mars/Mercury/Venus and for a browser with no WebGL2.
 import { mountMoonGlobe, type MoonGlobe, type MoonGlobeStats } from "./moonGlobe.js";
 import { mountMarsGlobe } from "./marsGlobe.js";
+import { mountSunGlobe, type SunBody, type SunInfo } from "./sunGlobe.js";
 import { MARS_RADIUS_M, marsMinAltitudeM } from "./marsTiles.js";
 import type { OnCanvas } from "./globeKit.js";
 import { litArrivalDir, minAltitudeM, worldToBody, type MoonView } from "./moonGlobeMath.js";
@@ -575,6 +576,10 @@ export const UPGRADE_CHUNK_PX = 45_000;
 export const MOON_PATCH_ACTIVATE_RADII = 3.5;
 /** below this disc the small sprite is as good as the GPU Moon. */
 const GLOBE_MIN_DISC_PX = 24;
+/** The Sun's drawn grain is still sharp this low, metres. */
+const SUN_MIN_ALT_M = 9_000_000;
+/** Inspect on the Sun: how far before the group, how high, how far leaned. */
+const SUN_LOOK = { backDeg: 3, radii: 1.3, tiltDeg: 62 } as const;
 /** fewest Moon pixels per side, as a share of the full resolution, while frames come late. */
 const GLOBE_SCALE_MIN = 0.55;
 /** where a landing-site flight arrives: low enough that the ground has shape. */
@@ -1291,6 +1296,8 @@ export interface BodyCardInfo {
    *  from the IAU model, distances live from the ephemeris at timeMs,
    *  lengths through the units formatters. */
   rows: { label: string; value: string }[];
+  /** the Sun only: what NOAA last listed, and what is being shown. */
+  sun?: SunInfo;
 }
 
 function fmtDayLength(id: string): string {
@@ -1325,7 +1332,8 @@ export function bodyCardInfo(id: string, timeMs: number): BodyCardInfo | null {
   let radiusKm: number;
   if (id === "sun") {
     typeLabel = "STAR";
-    distRow = "—";
+    const e = helio.get("earth")!;
+    distRow = `${fmtSpaceDistance(Math.hypot(e.x, e.y, e.z) * AU_M)} from Earth`;
     orbitRow = "—";
     radiusKm = BODY_RADIUS_M.sun / 1000;
   } else if (id === "moon") {
@@ -1451,6 +1459,7 @@ export interface SpaceFrameOptions {
   mountMoon?: typeof mountMoonGlobe;
   /** the same for Mars. */
   mountMars?: typeof mountMarsGlobe;
+  mountSun?: typeof mountSunGlobe;
   getMapSeam: () => MapSeamState;
   /** apply the anchor to the maplibre canvas; null ⇒ release (dispose). */
   applyEarthAnchor: (a: EarthAnchor | null) => void;
@@ -1672,6 +1681,8 @@ export interface SpaceFrameState {
   /** the GPU Moon: drawn this frame, its resolution share, and its own counters once mounted. */
   moonGlobe: { drew: boolean; scale: number } & Partial<MoonGlobeStats>;
   marsGlobe: { drew: boolean } & Partial<MoonGlobeStats>;
+  /** the living Sun: in the last picture, and what it stands on. */
+  sun: { drew: boolean; info: SunInfo | null };
 }
 
 interface FlightState {
@@ -2210,6 +2221,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const solids: Record<string, Solid> = {
     moon: { mount: opts.mountMoon ?? mountMoonGlobe, globe: null, tried: false, busy: false, drew: false, minAltM: minAltitudeM, deepM: 9_000 },
     mars: { mount: opts.mountMars ?? mountMarsGlobe, globe: null, tried: false, busy: false, drew: false, minAltM: marsMinAltitudeM, deepM: 8_300 },
+    sun: { mount: (kickIt) => (opts.mountSun ?? mountSunGlobe)(kickIt, () => timeMs), globe: null, tried: false, busy: false, drew: false, minAltM: () => SUN_MIN_ALT_M, deepM: 0 },
   };
   const solidIds = Object.keys(solids) as RotationBodyId[];
   /** the one whose ground the camera was near in the last picture. */
@@ -2236,9 +2248,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     b.globe?.dispose();
     b.globe = null;
     b.tried = b.busy = b.drew = false;
+    if (id === sunDef.id) sunSince = 0;
   }
   const globeOf = (id: string): Globe | null => solids[id]?.globe ?? null;
   const globeOn = (id: string): boolean => !!globeOf(id)?.ready;
+  const theSun = (): SunBody | null => globeOf(sunDef.id) as SunBody | null;
+  /** when the living Sun first took over from its small picture, for the fade between them. */
+  let sunSince = 0;
+  /** Inspect was asked for before the Sun, or NOAA's list, was there: the view goes on down once they are. */
+  let sunLook = false;
 
   interface BodyAxes { X: Vec3; Y: Vec3; Z: Vec3; wDeg: number }
   function axesOf(id: string): BodyAxes {
@@ -2254,7 +2272,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     return g.heightM(ll.lonDeg, ll.latDeg);
   }
   /** a body with ground to fly over (Moon, Mars, Mercury, Venus); Earth's ground is the live map. */
-  const overGround = (id: string): boolean => id !== anchorDef.id && !!trekBody(id);
+  const overGround = (id: string): boolean => id !== anchorDef.id && (!!trekBody(id) || (id === sunDef.id && globeOn(id)));
   /** radius of the ground under the camera's own point. */
   const pivotR = (id: string, n: Vec3): number => radiusM(id) + groundHeightM(id, n) + craftLiftM(id, n);
   /** beside a lander the camera turns about its middle and not the dust under it. */
@@ -2771,7 +2789,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   function drawGlobe(
     d: { id: string; p: ProjectedPoint; discPx: number; layoutDistM: number },
     sunPos: Vec3, at: Vec3, camPos: Vec3, basis: CamBasis,
-    k: number, cx: number, cy: number, w: number, h: number, sunlit: number,
+    k: number, cx: number, cy: number, w: number, h: number, sunlit: number, alpha = 1,
   ): boolean {
     const b = solids[d.id], globe = b?.globe;
     if (!ctx || !globe || !globe.ready) return false;
@@ -2799,7 +2817,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const cv = globe.canvas;
     const sw = Math.max(1, Math.round(cv.width * globeScale));
     const sh = Math.max(1, Math.round(cv.height * globeScale));
+    ctx.globalAlpha = alpha;
     ctx.drawImage(cv, 0, cv.height - sh, sw, sh, 0, 0, w, h);
+    ctx.globalAlpha = 1;
     b.drew = true;
     return true;
   }
@@ -2826,6 +2846,16 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (!rt) return null;
     ringBands = ringBandsFromTextures(rt.color, rt.alpha, 14);
     return ringBands;
+  }
+
+  function paintSunGlow(d: { p: { x: number; y: number }; discPx: number }, alpha: number): void {
+    if (!ctx) return;
+    const glow = sunGlowSprite(), gs = d.discPx * SUN_GLOW_SCALE;
+    ctx.save();
+    ctx.globalCompositeOperation = "lighter";
+    ctx.globalAlpha = alpha;
+    ctx.drawImage(glow, d.p.x - gs / 2, d.p.y - gs / 2, gs, gs);
+    ctx.restore();
   }
 
   /** the reference's sun glow canvas (additive sprite, drawn at 7×). */
@@ -3116,7 +3146,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   // ── flight construction (always from the LIVE pose: cancels any flight
   // in progress first, freezing its blended camera as the new start) ──
-  function beginFlight(toId: string, o?: { view?: SpaceView;  toDist?: number; toDir?: Vec3; exitOnArrival?: boolean; siteClaim?: boolean; toTilt?: number }): void {
+  function beginFlight(toId: string, o?: { view?: SpaceView;  toDist?: number; toDir?: Vec3; exitOnArrival?: boolean; siteClaim?: boolean; toTilt?: number; toHeading?: number }): void {
     cancelFlight();
     ensureGlobe(toId);    // its maps load while the camera travels
     // a fly-to lands looking at the target body's centre — drop any
@@ -3149,7 +3179,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // The Moon and Mars: straight in, to the face you came toward (from Earth, the one everybody knows, with most of the
       // landings), turned toward the Sun until at least half of it is lit. Swinging past it kept the Moon off the
       // screen for most of the flight and then spun it into view (owner, 2026-12-29).
-      if (solids[toId] && len3(outbound) > 1) toDir = litArrivalDir(scale3(away, -1), norm3(sub(pos[sunDef.id], to)), 0.5);
+      // The Sun the same way: the side NOAA sees, with the day's real sunspot groups on it.
+      if (toId === sunDef.id && len3(outbound) > 1) toDir = rotateAbout(scale3(away, -1), camBasis(away, CAMERA_UP_ECL).u, 12);
+      else if (solids[toId] && len3(outbound) > 1) toDir = litArrivalDir(scale3(away, -1), norm3(sub(pos[sunDef.id], to)), 0.5);
       const { w, h } = cssSize();
       toDist = o?.toDist ?? Math.max(
         MIN_DISTANCE_RADII * radiusM(toId),
@@ -3166,6 +3198,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const north = solids[toId] ? northHeading(toId, toDir) : 0;   // (another planet keeps its lean against the orbits)
     const toHeading = o?.siteClaim ? north + wrap180(kept - north) * keepTurnShare(toDir, CAMERA_UP_ECL) : north;
     headGoal = leanGoal = null;
+    const turnMore = o?.toHeading ?? 0;
     flight = {
       fromId: focusId,
       toId,
@@ -3179,8 +3212,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       fromTilt: tiltDeg,
       toTilt: o?.toTilt ?? 0,
       fromHeading: headingDeg,
-      toHeading,
-      turnDeg: toHeading - kept,
+      toHeading: wrap180(toHeading + turnMore),
+      turnDeg: wrap180(toHeading + turnMore - kept),
     };
     zoomHold = null;
     setView(o?.exitOnArrival ? null : o?.view ?? "fly");
@@ -3496,7 +3529,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         // computed from TRUE positions at the sim-clock instant. 1 for planets
         // (no parent) and whenever realistic lighting is off.
         const eclipse = eclipseFactor(d.id, posT);
-        if (onGpu.has(d.id) && drawGlobe(d, sunPos, pos[d.id], camPos, basis, kNow, cx, cy, w, h, eclipse)) { if (d === nearD) nearId = d.id; continue; }
+        // the living Sun fades in over its small picture, whose wide glow stays faintly under it
+        const sunIn = def.emissive && onGpu.has(d.id) ? Math.min(1, Math.max(0, (d.discPx - GLOBE_MIN_DISC_PX) / 12), (performance.now() - (sunSince ||= performance.now())) / 500) : 0;
+        const sunUnder = 0.3 * Math.min(1, 90 / d.discPx);
+        if (sunIn === 1) paintSunGlow(d, sunUnder);
+        if ((!def.emissive || sunIn === 1) && onGpu.has(d.id) && drawGlobe(d, sunPos, pos[d.id], camPos, basis, kNow, cx, cy, w, h, eclipse)) { if (d === nearD) nearId = d.id; continue; }
         if (
           trekBody(d.id) &&
           d.layoutDistM < MOON_PATCH_ACTIVATE_RADII * radiusM(d.id) &&
@@ -3509,14 +3546,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         const sunCam = v3(dot(toSunW, basis.r), dot(toSunW, basis.u), -dot(toSunW, basis.f));
         // the Sun's flare: the additive glow sprite at 7× the disc
         // (reference look), under the textured/emissive disc
-        if (def.emissive) {
-          const glow = sunGlowSprite();
-          const gs = d.discPx * SUN_GLOW_SCALE;
-          ctx.save();
-          ctx.globalCompositeOperation = "lighter";
-          ctx.drawImage(glow, d.p.x - gs / 2, d.p.y - gs / 2, gs, gs);
-          ctx.restore();
-        }
+        if (def.emissive) paintSunGlow(d, 1 - (1 - sunUnder) * sunIn);
         // textured when the asset is resident AND the body has an IAU
         // rotation model (axisEcl + W drive the texture orientation —
         // B3's rotation state becomes VISIBLE here); Lambert otherwise
@@ -3566,6 +3596,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         const shadeR = sprite.width / 2 - 1;
         const box = (r / shadeR) * sprite.width;
         ctx.drawImage(sprite, d.p.x - box / 2, d.p.y - box / 2, box, box);
+        if (sunIn > 0) drawGlobe(d, sunPos, pos[d.id], camPos, basis, kNow, cx, cy, w, h, 1, sunIn);
         paintRings(false);
       } else if (r >= 0.5) {
         ctx.fillStyle = defById.get(d.id)!.color;
@@ -3577,6 +3608,22 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         ctx.globalAlpha = 0.9;
         ctx.fillStyle = defById.get(d.id)!.color;
         ctx.fillRect(Math.round(d.p.x), Math.round(d.p.y), 1, 1);
+        ctx.globalAlpha = 1;
+      }
+    }
+
+    // the flare of the moment says which one it is, beside it
+    const flare = labelsOn && solids.sun.drew && !skyHidden ? theSun()?.mark() : null;
+    if (flare?.play.flare.label && drawn.find((x) => x.id === sunDef.id)!.discPx >= 260) {
+      const f = flare.play, text = `${f.flare.label} flare · ${f.now ? "now" : fmtDateTime(f.flare.maxMs)}`;
+      ctx.font = spaceFont(12);
+      ctx.textBaseline = "middle"; ctx.textAlign = "left";
+      const tw = ctx.measureText(text).width, right = flare.x + 34 + tw < w - 8, tx = right ? flare.x + 34 : flare.x - 34 - tw, ty = flare.y - 30;
+      if (tx > 8 && ty > 70 && flare.x > 0 && flare.x < w && flare.y < h - 8) {
+        ctx.globalAlpha = Math.min(1, f.at * 8, (1 - f.at) * 6);
+        ctx.strokeStyle = "rgba(255,226,170,0.8)";
+        ctx.beginPath(); ctx.moveTo(flare.x + (right ? 8 : -8), flare.y - 8); ctx.lineTo(flare.x + (right ? 29 : -29), ty); ctx.stroke();
+        edgedText(ctx, text, tx, ty, "rgba(255,240,214,0.97)");
         ctx.globalAlpha = 1;
       }
     }
@@ -4058,6 +4105,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       nearId,
       moonGlobe: { drew: solids.moon.drew, scale: globeScale, ...(solids.moon.globe?.stats() ?? {}) },
       marsGlobe: { drew: solids.mars.drew, ...(solids.mars.globe?.stats() ?? {}) },
+      sun: { drew: solids.sun.drew, info: theSun()?.info() ?? null },
     };
   }
 
@@ -4088,6 +4136,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // focusOff == focusOffTarget so this is a no-op mid-pan.
       if (!flight) { advanceZoomEase(); goRound(); easeTurn(); }
       easeMiddle();
+      if (sunLook && (camView !== "inspect" || (focusId !== sunDef.id && flight?.toId !== sunDef.id) || lookAtFlares())) sunLook = false;
       inLoop = true;
       try { draw(); } finally { inLoop = false; }
       const coasting = Math.abs(orbitVelYaw) > ORBIT_INERTIA_EPS_DEG || Math.abs(orbitVelPitch) > ORBIT_INERTIA_EPS_DEG;
@@ -4665,6 +4714,16 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     ro.observe(container);
   }
 
+  /** Down beside the group that flares most, so its loops and flares stand up against the edge. False = not known yet. */
+  function lookAtFlares(): boolean {
+    const aim = theSun()?.aim();
+    if (!aim) return false;
+    const id = sunDef.id, a = axesOf(id), south = aim.latDeg > 0;
+    const n = normalFromLonLat(aim.lonDeg, aim.latDeg + (south ? -1 : 1) * SUN_LOOK.backDeg, a.X, a.Y, a.Z, a.wDeg);
+    beginFlight(id, { view: "inspect", toDir: n, toDist: radiusM(id) * SUN_LOOK.radii, toTilt: SUN_LOOK.tiltDeg, toHeading: south ? 0 : 180 });
+    return true;
+  }
+
   function flyHome(): void {
     if (exited) return;
     cancelFlight(); // freeze any flight first: home starts from the LIVE pose
@@ -4699,7 +4758,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     flyTo(id: string, view: SpaceView = "fly"): void {
       if (exited || !defById.has(id)) return;
       if (id === anchorDef.id) return flyHome();
-      if (view === "inspect" && overGround(id)) {
+      if (view === "inspect" && id === sunDef.id) {
+        sunLook = !lookAtFlares();
+        if (sunLook) beginFlight(id, { view });
+      } else if (view === "inspect" && overGround(id)) {
         // down to its ground, under where you are looking from
         const n = id === focusId && !flight ? dir : litArrivalDir(dir, norm3(sub(layoutNow(timeMs)[sunDef.id], layoutNow(timeMs)[id])), 0.5);
         beginFlight(id, { view, toDir: n, toDist: radiusM(id) * BODY_INSPECT_RADII });
@@ -4804,7 +4866,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       kick();
     },
     getBodyCard(id: string): BodyCardInfo | null {
-      return bodyCardInfo(id, timeMs);
+      const c = bodyCardInfo(id, timeMs), sun = c && id === sunDef.id ? theSun()?.info() : null;
+      return c && sun ? { ...c, sun } : c;
     },
     getState(): SpaceFrameState {
       if (!lastState) draw();

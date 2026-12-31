@@ -11,12 +11,15 @@ import { marsSite, type MarsSite } from "./marsMissions";
 import { marsMetresPerTexel } from "./marsTiles";
 import { KIND_LABEL, OUTCOME_LABEL } from "./lunarSymbols";
 import { finestMetresPerTexel } from "./moonGlobeMath";
+import { fmtDateTime } from "../timeDisplay";
 import type { BodyCardInfo, SpaceView } from "./spaceFrame";
+import type { SunInfo } from "./sunGlobe";
+import { SUN_SPEEDUP } from "./sunModel.ts";
 
 /** The view buttons, in the plane and satellite cards' own words. */
 export const SPACE_VIEWS: readonly { view: SpaceView; label: string; title: string }[] = [
   { view: "fly", label: "Fly to", title: "Fly there and see the whole of it" },
-  { view: "inspect", label: "Inspect", title: "Go down as close as the pictures are sharp" },
+  { view: "inspect", label: "Inspect", title: "Go down as close as it stays sharp" },
   { view: "orbit", label: "Orbit", title: "Circle it slowly. Drag to stop, zoom as you like" },
   { view: "rover", label: "Rover", title: "Go to the rover where it was parked" },
 ];
@@ -130,6 +133,37 @@ export const surfaceSiteCard = (id: string): SpaceCard | null => moonSiteCard(id
 const row = (b: BodyCardInfo, label: string): string => b.rows.find((r) => r.label === label)?.value ?? "—";
 
 /** The Moon, a planet, one of its moons or the Sun. Written again every second while it is open: the distances move. */
+/** Bodies whose Inspect goes somewhere of its own: the Sun's to the group that flares most. */
+export const canInspect = (id: string): boolean => GROUND_BODIES.has(id) || id === "sun";
+
+/** The Sun: which parts are measured, which are drawn, how old the lists are and how much its motion is sped up. */
+function sunWords(s: SunInfo | undefined): Pick<SpaceCard, "facts" | "body" | "technical"> {
+  const colors = "The colors are the false ones of ultraviolet pictures: to the eye the Sun is white.";
+  const drawn = `The moving surface, the loops and the shape of each flare are drawn, about ${SUN_SPEEDUP} times faster than on the real Sun.`;
+  if (!s || s.state !== "real") return {
+    facts: [{ label: "Sunspots", value: s?.state === "made-up" ? "Made up: NOAA's list has not come" : "Shown once you are closer" }],
+    body: `${s?.state === "made-up" ? "NOAA's lists could not be read just now, so the spots and flares you see are made up. It asks again by itself. " : ""}${drawn} ${colors}`,
+    technical: [{ label: "Sunspots and flares", value: "NOAA Space Weather Prediction Center" }],
+  };
+  const f = s.play?.flare, what = (x: { label: string; maxMs: number }): string => `${x.label}, ${fmtDateTime(x.maxMs)}`;
+  return {
+    facts: [
+      { label: "Sunspot groups now", value: `${s.groups} on the side facing Earth` },
+      { label: `Flares, last ${s.days} days`, value: s.flares ? String(s.flares) : "None" },
+      ...(s.biggest ? [{ label: "Strongest of them", value: what(s.biggest) }] : []),
+      { label: "On screen", value: f ? (s.play!.now ? `${what(f)}, happening now` : what(f)) : s.flares ? "Between two flares" : "No flare" },
+    ],
+    body: `Each group of dark spots is a real one, where NOAA places it today, and each flare is a real one from the group it came from, played one after another. ${drawn} ${colors}`,
+    technical: [
+      { label: "Sunspots and flares", value: "NOAA Space Weather Prediction Center" },
+      { label: "List made", value: fmtDateTime(s.listMs) },
+      { label: "Read", value: fmtDateTime(s.readMs) },
+      ...(s.hidden ? [{ label: "Far side", value: `${s.hidden} where last seen, up to two weeks ago` }] : []),
+      { label: "Flare strength", value: "GOES X-rays. M is 10 times C, X is 10 times M" },
+    ],
+  };
+}
+
 export function bodyCard(b: BodyCardInfo): SpaceCard {
   const kind = b.typeLabel[0] + b.typeLabel.slice(1).replace(/^[A-Z]+/, (w) => w.toLowerCase());
   const dist = row(b, "distance"), [far, from] = dist.split(" from ");
@@ -138,6 +172,7 @@ export function bodyCard(b: BodyCardInfo): SpaceCard {
     { label: "Radius", value: row(b, "radius") },
     { label: "Day", value: row(b, "day length") },
   ];
+  const sun = b.id === "sun" ? sunWords(b.sun) : null;
   return {
     title: b.name,
     subtitle: kind,
@@ -146,8 +181,9 @@ export function bodyCard(b: BodyCardInfo): SpaceCard {
     facts: [
       ...(row(b, "orbit period") !== "—" ? [{ label: "Goes round in", value: row(b, "orbit period") }] : []),
       ...(row(b, "axial tilt") !== "—" ? [{ label: "Axis leans", value: row(b, "axial tilt") }] : []),
+      ...(sun?.facts ?? []),
     ],
-    body: "Where it is and how far away are worked out for this moment and keep moving. The view may squeeze the distances to fit; these figures never are.",
-    technical: [{ label: "Positions", value: "Schlyter / van Flandern, about an arc minute" }, { label: "Turning", value: "IAU rotation model" }],
+    body: sun ? sun.body : "Where it is and how far away are worked out for this moment and keep moving. The view may squeeze the distances to fit; these figures never are.",
+    technical: [...(sun?.technical ?? []), { label: "Positions", value: "Schlyter / van Flandern, about an arc minute" }, { label: "Turning", value: "IAU rotation model" }],
   };
 }

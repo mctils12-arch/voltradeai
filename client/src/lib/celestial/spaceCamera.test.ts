@@ -589,3 +589,74 @@ test("OWNER 2026-12-29 (it takes me a while to get down to the render): one tap 
   assert.equal(s.h.getState().view, "inspect");
   s.h.dispose();
 });
+
+/** the living Sun's stand-in: writes down the camera, knows one group, moves all the time. */
+const sunStandIn = () => {
+  const s = { views: [] as MoonView[], aim: null as { lonDeg: number; latDeg: number } | null, gone: 0, moves: true };
+  const mount = () => ({ ready: true, canvas: { width: 1, height: 1 }, heightM: () => 0, credits: () => [{ text: "NOAA" }], stats: () => ({ plain: false }), mark: () => null, aim: () => s.aim, info: () => ({ state: "real", groups: 1 }), dispose() { s.gone++; }, resize() { /* */ }, render: (v: MoonView) => { s.views.push(v); return s.moves; } });
+  return { s, mount: mount as never };
+};
+const len = (v: { x: number; y: number; z: number }): number => Math.hypot(v.x, v.y, v.z);
+/** the biggest step between two frames: degrees the look turned, share the height changed. */
+const steps = (v: readonly MoonView[]): { look: number; zoom: number } => v.slice(1).reduce((a, b, i) => ({
+  look: Math.max(a.look, Math.acos(Math.min(1, dot(b.f, v[i].f))) / DEG, roll(v[i], b)), zoom: Math.max(a.zoom, Math.abs(Math.log((len(b.eye) - 1) / (len(v[i].eye) - 1)))),
+}), { look: 0, zoom: 0 });
+
+test("THE SUN (owner 2026-12-29: every view, nothing glitches): it is met from the Earth's side, and every move there is smooth", async () => {
+  const { s: sun, mount } = sunStandIn(), s = await rig(0, { mountSun: mount });
+  s.h.flyTo("sun"); s.run(6000);
+  const seen = sun.views.at(-1)!, { subEarthLon } = await import("./sunModel.ts"), { bodyToLonLat } = await import("./moonGlobeMath.ts");
+  const off = Math.abs(((bodyToLonLat(seen.eye).lonDeg - subEarthLon(Date.UTC(2026, 11, 29, 16)) + 540) % 360) - 180);
+  assert.ok(off < 20, `the side NOAA sees faces the camera, ${off.toFixed(1)} degrees off`);
+  assert.ok(lean(seen) < 0.5);
+  const check = (what: string, most = 4, act: () => void = () => { /* */ }): void => {
+    sun.views = [sun.views.at(-1)!];
+    act(); s.run(900);
+    const m = steps(sun.views);
+    assert.ok(m.look <= most && m.zoom < (what.startsWith("tilt") ? 0.35 : 0.16),   // (leaning over swings the camera down in an arc)
+      `${what}: ${JSON.stringify(m)}`);
+    for (const v of sun.views) assert.ok([v.eye.x, v.eye.y, v.eye.z, v.f.x, v.r.x, v.u.x, v.cx, v.cy].every(Number.isFinite) && len(v.eye) > 1.005, what);
+  };
+  const drag = (dx: number, dy: number, button = 0) => (): void => {
+    s.ptr("down", 1, 700, 450, button);
+    for (let i = 1; i <= 20; i++) { s.ptr("move", 1, 700 + (dx * i) / 20, 450 + (dy * i) / 20, button); s.run(16); }
+    s.ptr("up", 1, 700 + dx, 450 + dy, button);
+  };
+  for (const near of [0, 9, 14]) {
+    check(`zoom in ${near}`, 4, () => { for (let i = 0; i < near; i++) { s.wheel(-100, 760, 420); s.run(48); } });
+    for (const [name, x, y, b] of [["pan right", 200, 0, 0], ["pan left", -200, 0, 0], ["pan down", 0, 150, 0], ["pan up", 0, -150, 0], ["turn right", 150, 0, 2], ["turn left", -150, 0, 2], ["tilt up", 0, -160, 2], ["tilt down", 0, 160, 2]] as const) check(`${name}, step ${near}`, 10, drag(x, y, b));
+  }
+  assert.ok(len(sun.views.at(-1)!.eye) < 1.2, "close enough to see a flare stand up");
+  check("all the way out", 4, () => { for (let i = 0; i < 24; i++) { s.wheel(100); s.run(48); } });
+  s.h.dispose();
+  assert.equal(sun.gone, 1, "its picture and its memory go with the view");
+});
+
+test("Inspect at the Sun goes down beside the group that flares most and leans toward it, also when the list comes only on the way", async () => {
+  for (const late of [false, true]) for (const latDeg of [14, -14]) {
+    const { s: sun, mount } = sunStandIn(), s = await rig(0, { mountSun: mount }), { bodyToLonLat } = await import("./moonGlobeMath.ts");
+    const group = { lonDeg: 20, latDeg };
+    if (!late) { s.h.flyTo("sun"); s.run(6000); sun.aim = group; }
+    s.h.flyTo("sun", "inspect"); s.run(late ? 3000 : 6000);
+    if (late) { sun.aim = group; s.run(7000); }
+    const v = sun.views.at(-1)!, t = -dot(v.eye, v.f) - Math.sqrt(Math.max(0, dot(v.eye, v.f) ** 2 - dot(v.eye, v.eye) + 1));
+    const at = bodyToLonLat({ x: v.eye.x + v.f.x * t, y: v.eye.y + v.f.y * t, z: v.eye.z + v.f.z * t });
+    assert.ok(Math.abs(at.lonDeg - 20) < 3 && Math.abs(at.latDeg - latDeg) < 5, `looks at ${JSON.stringify(at)}`);
+    assert.ok(lean(v) > 40 && len(v.eye) < 1.6, `${lean(v)} ${len(v.eye)}`);
+    s.h.dispose();
+  }
+});
+
+test("the Sun moves only while it is looked at: away from it no frame is drawn, and at it the frames go on", async () => {
+  const { s: sun, mount } = sunStandIn(), s = await rig(0, { mountSun: mount });
+  s.run(3000);
+  assert.equal(sun.views.length, 0, "nothing of it is made before anyone leaves for it");
+  s.h.flyTo("sun"); s.run(6000);
+  let n = sun.views.length; s.run(1600);
+  assert.ok(sun.views.length - n > 80);
+  s.h.flyTo("jupiter"); s.run(9000);
+  n = sun.views.length; s.run(1600);
+  assert.equal(sun.views.length, n);
+  assert.equal(frames.size, 0, "no loop runs on");
+  s.h.dispose();
+});
