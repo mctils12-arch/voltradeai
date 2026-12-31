@@ -16,6 +16,8 @@ import { ballFrame, ballBox, surfaceRadius, type BallBox } from "./ballMath.ts";
 export const WORLD_BASE = "/space/worlds/";
 /** the large map is worth its bytes from this many pixels of disc on. */
 const LARGE_FROM_PX = 420;
+/** and the heights from this many. */
+const HIGH_FROM_PX = 120;
 /** the clouds are drawn moving from this many pixels of disc on. */
 const MOVES_FROM_PX = 90;
 const FADE_MS = 280;
@@ -40,13 +42,14 @@ void main(){ gl_Position=vec4(gl_VertexID==1?3.:-1.,gl_VertexID==2?3.:-1.,0.,1.)
 
 const HEAD = `#version 300 es
 precision highp float; precision highp sampler2D;
-uniform sampler2D uMapS, uMapL, uNoise, uStrip;
+uniform sampler2D uMapS, uMapL, uNoise, uStrip, uHigh, uPits;
+uniform float uHighK;                  // what a full step of the height map is, radii
 uniform float uLarge;                  // how far the large map has faded in
 uniform vec4 uCen;                     // the body's middle on the picture (px), pixels a radian, close-up camera (1) or far (0)
 uniform vec3 uC, uA, uB, uW;           // far: toward the middle, one pixel sideways and up there (radii), and their share of the way in
 uniform vec3 uEye, uR, uU, uF;         // close: the eye and its axes
 uniform vec3 uSun; uniform vec4 uLit;  // toward the Sun; real light?, map light, sunlight left by another body's shadow, how big it is (px)
-uniform float uTime, uDist, uSquash;   // seconds; eye to middle (radii); 1 / (1 - flattening)
+uniform float uTime, uDist; uniform vec3 uSquash;   // seconds; eye to middle (radii); 1 over its three half-lengths
 uniform vec4 uAir; uniform float uAirBright;
 uniform vec2 uRing;
 out vec4 frag;
@@ -65,7 +68,7 @@ void main(){
   vec3 ro,rd; float back;              // where along the ray the eye is
   if(uCen.w>.5){ ro=uEye; rd=normalize(uF*uCen.z+uR*d.x+uU*d.y); back=0.; }
   else { float w=uW.x+dot(d,uW.yz); ro=(uA*d.x+uB*d.y)/w; rd=normalize(uC+ro/uDist); back=-uDist; }
-  vec3 q=vec3(1.,1.,uSquash), o=ro*q, v=rd*q; float vl=length(v); v/=vl;
+  vec3 q=uSquash, o=ro*q, v=rd*q; float vl=length(v); v/=vl;
   float b=dot(o,v); vec3 near=o-v*b; float miss=length(near), h2=1.-miss*miss;
   float tMid=-b/vl, pix=(tMid-back)/uCen.z;                  // one pixel, in radii, at the body
   float cover=sat((1.-miss)/pix+.5);
@@ -166,44 +169,81 @@ void main(){
   frag=vec4(clamp((r-.5)*1.5+.5,0.,1.),clamp((g-.5)*1.5+.5,0.,1.),clamp(.5+y*14.,0.,1.),clamp(.5-x*14.,0.,1.));
 }`;
 
-const UNIFORMS = ["uMapS", "uMapL", "uNoise", "uStrip", "uLarge", "uCen", "uC", "uA", "uB", "uW", "uEye", "uR", "uU", "uF", "uSun", "uLit", "uTime", "uDist", "uSquash", "uAir", "uAirBright", "uRing"] as const;
+/** A tile of craters, all sizes: slope in r and g, how fresh the ground is in b, height in a. */
+const PITS_FRAG = `#version 300 es
+precision highp float; out vec4 frag;
+vec3 h3(vec2 p,float s){ vec3 q=fract(vec3(p.xyx)*vec3(.1031,.1030,.0973)+s); q+=dot(q,q.yzx+33.33); return fract((q.xxy+q.yzz)*q.zyx); }
+vec2 field(vec2 p){                                        // height, freshness
+  float H=0., B=0., n=3., amp=1.;
+  for(int o=0;o<5;o++){
+    vec2 c=floor(p*n);
+    for(int y=-1;y<=1;y++) for(int x=-1;x<=1;x++){
+      vec2 i=c+vec2(x,y); vec3 r=h3(mod(i,n),float(o)*.713+.2); vec3 r2=h3(mod(i,n)+7.,float(o)*.31+.5);
+      if(r2.x>.72) continue;
+      float R=mix(.12,.46,r.z*r.z*r.z)/n, d=length(p-(i+.2+.6*r.xy)/n)/R;
+      if(d>2.6) continue;
+      float worn=mix(.35,1.,r2.y), bowl=d<1.?(d*d-1.)*.62+max(0.,.16-d*d*2.)*step(.6,r2.z):0., rim=.26*exp(-pow((d-1.)/(d<1.?.16:.42),2.));
+      H+=worn*R*(bowl+rim)*1.25; B+=worn*(d<1.?-.05:.16*exp(-(d-1.)*2.2))*(r2.y>.8?2.2:.7);
+    }
+    n*=2.; amp*=.8;
+  }
+  return vec2(H,B);
+}
+void main(){
+  vec2 p=gl_FragCoord.xy/512.; const float E=1./512.;
+  vec2 a=field(p); float x=field(p+vec2(E,0.)).x-a.x, y=field(p+vec2(0.,E)).x-a.x;
+  frag=vec4(clamp(.5+vec2(x,y)/E*.25,0.,1.),clamp(.5+a.y,0.,1.),clamp(.5+a.x*4.,0.,1.));
+}`;
+
+const UNIFORMS = ["uMapS", "uMapL", "uNoise", "uStrip", "uHigh", "uPits", "uHighK", "uLarge", "uCen", "uC", "uA", "uB", "uW", "uEye", "uR", "uU", "uF", "uSun", "uLit", "uTime", "uDist", "uSquash", "uAir", "uAirBright", "uRing"] as const;
 type Uni = Record<(typeof UNIFORMS)[number], WebGLUniformLocation | null>;
 
 /** The program of one body: everything it doesn't have is left out before the compiler sees it. */
 export function worldShader(w: World): string {
-  return [HEAD, w.map.large ? "#define LARGE" : "", w.air ? "#define AIR" : "", w.rings ? "#define RINGS" : "", w.rings?.fine ? "#define FINE" : "", SPOT_GLSL, KIT_GLSL, w.glsl, MAIN].join("\n");
+  return [HEAD, w.map.large ? "#define LARGE" : "", w.air ? "#define AIR" : "", w.rings ? "#define RINGS" : "", w.rings?.fine ? "#define FINE" : "", w.high ? "#define HIGH" : "", SPOT_GLSL, KIT_GLSL, w.glsl, MAIN].join("\n");
 }
 
 /** What all of them share: the drawing surface, the noise, the clock. Made with the first body, gone with the last. */
-interface Shared { gl: WebGL2RenderingContext; kit: TextureKit; deps: GlobeDeps; noise: WebGLTexture; black: WebGLTexture; dispose(): void }
+interface Shared { gl: WebGL2RenderingContext; kit: TextureKit; deps: GlobeDeps; noise: WebGLTexture; pits(): WebGLTexture; black: WebGLTexture; /** a tile is drawn, not just asked for. */ made(t: WebGLTexture): boolean; dispose(): void }
 export function createShared(deps: GlobeDeps, signal: AbortSignal, onFail: () => void): Shared {
   const { gl } = deps, kit = textureKit(gl, { name: "worldGlobe", now: deps.now, lowPower: !!deps.lowPower, signal, onFail });
-  const noise = kit.make(gl.REPEAT, () => gl.texStorage2D(gl.TEXTURE_2D, 10, gl.RGBA8, NOISE_PX, NOISE_PX), false);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
-  gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
-  let drawn = false;
-  const vao = gl.createVertexArray();
-  const prog = globeProgram(gl, {
-    name: "worldNoise", vert: VERT, frag: NOISE_FRAG, uniforms: [], units: {}, onFail,
-    onReady: () => {
-      if (drawn) return;
-      drawn = true;
-      const fb = gl.createFramebuffer();
-      gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
-      gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, noise, 0);
-      gl.viewport(0, 0, NOISE_PX, NOISE_PX);
-      gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
-      gl.useProgram(prog.prog);
-      gl.bindVertexArray(vao);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
-      gl.bindVertexArray(null);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, null);
-      gl.deleteFramebuffer(fb);
-      gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, noise); gl.generateMipmap(gl.TEXTURE_2D);
-      deps.onUpdate();
-    },
-  });
-  return { gl, kit, deps, noise, black: kit.flat([0, 0, 0, 0]), dispose() { prog.dispose(); gl.deleteVertexArray(vao); kit.dispose(); } };
+  const vao = gl.createVertexArray(), progs: { dispose(): void }[] = [];
+  /** a tile the chip draws for itself, once: nothing to fetch. */
+  const tile = (name: string, frag: string): WebGLTexture => {
+    const t = kit.make(gl.REPEAT, () => gl.texStorage2D(gl.TEXTURE_2D, 10, gl.RGBA8, NOISE_PX, NOISE_PX), false);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+    gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    let drawn = false;
+    const prog = globeProgram(gl, {
+      name, vert: VERT, frag, uniforms: [], units: {}, onFail,
+      onReady: () => {
+        if (drawn) return;
+        drawn = true;
+        const fb = gl.createFramebuffer();
+        gl.bindFramebuffer(gl.FRAMEBUFFER, fb);
+        gl.framebufferTexture2D(gl.FRAMEBUFFER, gl.COLOR_ATTACHMENT0, gl.TEXTURE_2D, t, 0);
+        gl.viewport(0, 0, NOISE_PX, NOISE_PX);
+        gl.disable(gl.SCISSOR_TEST); gl.disable(gl.BLEND);
+        gl.useProgram(prog.prog);
+        gl.bindVertexArray(vao);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.bindVertexArray(null);
+        gl.bindFramebuffer(gl.FRAMEBUFFER, null);
+        gl.deleteFramebuffer(fb);
+        gl.activeTexture(gl.TEXTURE7); gl.bindTexture(gl.TEXTURE_2D, t); gl.generateMipmap(gl.TEXTURE_2D);
+        made.add(t);
+        deps.onUpdate();
+      },
+    });
+    progs.push(prog);
+    return t;
+  };
+  const made = new Set<WebGLTexture>(), noise = tile("worldNoise", NOISE_FRAG);
+  let pits: WebGLTexture | null = null;
+  return {
+    gl, kit, deps, noise, black: kit.flat([0, 0, 0, 0]), pits: () => (pits ??= tile("worldPits", PITS_FRAG)), made: (t) => made.has(t),
+    dispose() { for (const p of progs) p.dispose(); gl.deleteVertexArray(vao); kit.dispose(); },
+  };
 }
 
 export function createWorld(w: World, radiusM: number, sh: Shared, onUpdate: () => void, base = WORLD_BASE): WorldGlobe {
@@ -211,10 +251,10 @@ export function createWorld(w: World, radiusM: number, sh: Shared, onUpdate: () 
   let disposed = false, failures = 0, frameMs = 0, alive = false, box: BallBox | null = null, bytes = 0;
   const vao = gl.createVertexArray();
   const prog: GlobeProgram<Uni> = globeProgram(gl, {
-    name: `world ${w.id}`, vert: VERT, frag: worldShader(w), uniforms: UNIFORMS, units: { uMapS: 0, uMapL: 1, uNoise: 2, uStrip: 3 },
+    name: `world ${w.id}`, vert: VERT, frag: worldShader(w), uniforms: UNIFORMS, units: { uMapS: 0, uMapL: 1, uNoise: 2, uStrip: 3, uHigh: 4, uPits: 5 },
     onReady: () => { if (!disposed) onUpdate(); }, onFail: () => { failures++; },
   });
-  let small: WebGLTexture | null = null, large: WebGLTexture | null = null, strip: WebGLTexture | null = null, largeAt = 0, asked = false;
+  let small: WebGLTexture | null = null, large: WebGLTexture | null = null, strip: WebGLTexture | null = null, high: WebGLTexture | null = null, largeAt = 0, asked = false;
   const get = (file: string, wrap: number, put: (t: WebGLTexture) => void): Promise<void> => kit.attempt(`${w.id} ${file}`, async () => {
     if (disposed) return;
     const m = await deps.loadMap(versioned(base + file), "rgba", abort.signal);
@@ -228,13 +268,16 @@ export function createWorld(w: World, radiusM: number, sh: Shared, onUpdate: () 
   });
   void get(w.map.small, gl.REPEAT, (t) => { small = t; });
   if (w.rings) void get(w.rings.strip, gl.CLAMP_TO_EDGE, (t) => { strip = t; });
-  const flat = w.flat ?? 0, squash = 1 / (1 - flat), reach = Math.max(1 + (w.air ? w.air.h * 9 : 0), w.rings?.outer ?? 0);
+  const wantHigh = (): void => { if (w.high && !askedHigh) { askedHigh = true; void get(w.high.file, gl.REPEAT, (t) => { high = t; }); } };
+  let askedHigh = false;
+  const pits = w.pits ? sh.pits() : null;
+  const ax = w.axes ?? [1, 1, 1 - (w.flat ?? 0)], big = Math.max(...ax), reach = Math.max(big + (w.air ? w.air.h * 9 : 0), w.rings?.outer ?? 0);
   const t0 = deps.now();
   const bind = (unit: number, t: WebGLTexture | null): void => { gl.activeTexture(gl.TEXTURE0 + unit); gl.bindTexture(gl.TEXTURE_2D, t ?? sh.black); };
 
   return {
     // (without its rings Saturn would show, then grow them: it waits for the strip too)
-    get ready() { return !disposed && !!small && (!w.rings || !!strip) && prog.get() !== null; },
+    get ready() { return !disposed && !!small && (!w.rings || !!strip) && sh.made(sh.noise) && (!pits || sh.made(pits)) && prog.get() !== null; },
     get box() { return box; },
     get alive() { return alive; },
     render(v, light, _scale, _still) {
@@ -247,6 +290,7 @@ export function createWorld(w: World, radiusM: number, sh: Shared, onUpdate: () 
         asked = true;
         void get(w.map.large, gl.REPEAT, (t) => { large = t; largeAt = deps.now(); });
       }
+      if (px > HIGH_FROM_PX / Math.max(1, v.dpr)) wantHigh();
       const inPx = box ? { x: Math.floor(box.x * v.dpr), y: Math.floor((v.h - box.y - box.h) * v.dpr), w: Math.ceil(box.w * v.dpr) + 1, h: Math.ceil(box.h * v.dpr) + 1 } : { x: 0, y: 0, w: W, h: H };
       gl.bindFramebuffer(gl.FRAMEBUFFER, null);
       gl.viewport(0, 0, W, H);
@@ -258,7 +302,7 @@ export function createWorld(w: World, radiusM: number, sh: Shared, onUpdate: () 
       if (box && (box.w <= 0 || box.h <= 0)) { gl.disable(gl.SCISSOR_TEST); return false; }
       gl.useProgram(prog.prog);
       const up = large ? Math.min(1, (start - largeAt) / FADE_MS) : 0;
-      bind(0, small); bind(1, large); bind(2, sh.noise); bind(3, strip);
+      bind(0, small); bind(1, large); bind(2, sh.noise); bind(3, strip); bind(4, high); bind(5, pits);
       const K = v.k * v.dpr, three = (l: WebGLUniformLocation | null, a: { x: number; y: number; z: number }, by = 1): void => gl.uniform3f(l, a.x * by, a.y * by, a.z * by);
       gl.uniform1f(u.uLarge, up);
       if (f.near) {
@@ -273,7 +317,8 @@ export function createWorld(w: World, radiusM: number, sh: Shared, onUpdate: () 
       gl.uniform4f(u.uLit, light.realistic ? 1 : 0, light.mapLight, light.sunlit, px);
       gl.uniform1f(u.uTime, ((start - t0) / 1000) % 100_000);
       gl.uniform1f(u.uDist, f.dist);
-      gl.uniform1f(u.uSquash, squash);
+      gl.uniform3f(u.uSquash, 1 / ax[0], 1 / ax[1], 1 / ax[2]);
+      gl.uniform1f(u.uHighK, w.high && high ? w.high.m / radiusM : 0);
       if (w.air) { gl.uniform4f(u.uAir, ...w.air.color, w.air.h); gl.uniform1f(u.uAirBright, w.air.bright); }
       if (w.rings) gl.uniform2f(u.uRing, w.rings.inner, w.rings.outer);
       gl.bindVertexArray(vao);
@@ -284,7 +329,7 @@ export function createWorld(w: World, radiusM: number, sh: Shared, onUpdate: () 
       frameMs = deps.now() - start;
       return !!large && up < 1;
     },
-    heightM: (_lon, latDeg) => radiusM * (surfaceRadius(latDeg, flat) - 1),
+    heightM: (lonDeg, latDeg) => radiusM * (surfaceRadius(lonDeg, latDeg, ax) - 1),
     credits: () => w.credits.slice(),
     stats: () => ({ ready: !!small, frameMs, bytes, large: !!large, plain: false, failures }),
     dispose() {
@@ -293,8 +338,8 @@ export function createWorld(w: World, radiusM: number, sh: Shared, onUpdate: () 
       abort.abort();
       prog.dispose();
       gl.deleteVertexArray(vao);
-      for (const t of [small, large, strip]) kit.drop(t);
-      small = large = strip = null;
+      for (const t of [small, large, strip, high]) kit.drop(t);
+      small = large = strip = high = null;
     },
   };
 }

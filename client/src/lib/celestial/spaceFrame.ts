@@ -2236,7 +2236,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // the other planets and moons: one file each (worlds/world.ts says how one is added)
     ...Object.fromEntries(Object.values(WORLDS).filter((w) => defById.has(w.id)).map((w): [string, Solid] => {
       const R = radiusM(w.id);
-      return [w.id, { mount: (cb) => (opts.mountWorld ?? mountWorld)(w, R, cb), globe: null, tried: false, busy: false, drew: false, minAltM: () => w.lowest * R, deepM: (w.flat ?? 0) * R }];
+      return [w.id, { mount: (cb) => (opts.mountWorld ?? mountWorld)(w, R, cb), globe: null, tried: false, busy: false, drew: false, minAltM: () => w.lowest * R, deepM: (1 - Math.min(1 - (w.flat ?? 0), ...(w.axes ?? []))) * R }];
     })),
   };
   const solidIds = Object.keys(solids) as RotationBodyId[];

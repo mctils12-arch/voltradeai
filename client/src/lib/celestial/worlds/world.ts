@@ -21,7 +21,13 @@ export interface World {
   id: string;
   /** how much shorter the axis is than the equator: Saturn 0.098. */
   flat?: number;
+  /** or, for a body that isn't round at all: its three half-lengths, in the radius the registry gives (longitude 0, 90 east, pole). */
+  axes?: readonly [number, number, number];
   map: WorldMap;
+  /** a grey map of heights without the planet-wide shape, 128 = level, 0 and 255 = `m` metres down and up. Needs ROCK_GLSL. */
+  high?: { file: string; m: number };
+  /** draws the made-up small craters of ROCK_GLSL. */
+  pits?: boolean;
   /** GLSL. Must define `void surface(inout Spot s)`. See SPOT_GLSL for what it is given and what it sets. */
   glsl: string;
   /** the glow past the edge: colour (0..1), how fast it thins (radii), how bright. */
@@ -112,4 +118,43 @@ float streaks(Spot s,float scale){
     f*=3.7; amp*=.72;
   }
   return n;
+}`;
+
+
+/** Solid ground: `ground` bends the light by the measured heights (World.high), `pits` adds craters finer than any map holds
+ *  (made up; the credits say so). `rock` is both, the usual way. */
+export const ROCK_GLSL = `
+vec3 bend(vec3 n,vec3 slope){ return normalize(n-(slope-n*dot(slope,n))); }
+#ifdef HIGH
+float highAt(float lon,float lat,float lod){ return textureLod(uHigh,vec2(lon/(2.*PI)+.5,.5-lat/PI),lod).r; }
+vec3 ground(Spot s,float k){
+  float c=max(cos(s.lat),.05), e=max(.0031,s.foot), lod=max(0.,log2(s.foot/.0031));
+  float x=highAt(s.lon+e/c,s.lat,lod)-highAt(s.lon-e/c,s.lat,lod), y=highAt(s.lon,min(s.lat+e,1.569),lod)-highAt(s.lon,max(s.lat-e,-1.569),lod);
+  float g=k*uHighK/e;                              // (tex*2-1)*metres/radius over a step of 2e
+  vec3 E=vec3(-sin(s.lon),cos(s.lon),0.), N=cross(s.p/length(s.p),E);
+  return E*(x*g)+N*(y*g);
+}
+#else
+vec3 ground(Spot s,float k){ return vec3(0.); }
+#endif
+// craters on three planes, blended: rg = slope, b = brightness of the ground thrown out, from big (f) to small
+vec3 pits(Spot s,float f,float depth,out float fresh){
+  vec3 w=pow(abs(s.p)/length(s.p),vec3(6.)); w/=w.x+w.y+w.z;
+  vec3 g=vec3(0.); fresh=0.; float amp=1.;
+  for(int i=0;i<4;i++){
+    float show=smoothstep(.10,.02,s.foot*f); if(show<=0.) break;
+    float l=max(0.,log2(s.foot*f*512.)-.5);
+    vec3 q=s.p*f+float(i)*.37;
+    if(w.x>.02){ vec3 a=textureLod(uPits,q.yz,l).rgb; vec2 d=(a.rg-.5)*4.; g+=w.x*show*amp*vec3(0.,d); fresh+=w.x*show*amp*(a.b-.5); }
+    if(w.y>.02){ vec3 a=textureLod(uPits,q.xz+.5,l).rgb; vec2 d=(a.rg-.5)*4.; g+=w.y*show*amp*vec3(d.x,0.,d.y); fresh+=w.y*show*amp*(a.b-.5); }
+    if(w.z>.02){ vec3 a=textureLod(uPits,q.xy+.25,l).rgb; vec2 d=(a.rg-.5)*4.; g+=w.z*show*amp*vec3(d,0.); fresh+=w.z*show*amp*(a.b-.5); }
+    f*=4.7; amp*=.82;
+  }
+  return g*depth;
+}
+// c: the ground's colour. high: how strong the measured heights show, f: where the made-up craters start (tiles a radius)
+void rock(inout Spot s,vec3 c,float high,float f,float depth){
+  float fresh; vec3 g=ground(s,high)+pits(s,f,depth,fresh);
+  float z=noiseAt(s.p.xy*f*.31+s.p.z*f*.17,s.foot*f*.35).r-.5;
+  s.n=bend(s.n,g); s.color=c*(1.+fresh*.5+z*.22); s.limb=.58;
 }`;

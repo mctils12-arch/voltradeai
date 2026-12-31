@@ -37,11 +37,10 @@ export function ballBox(v: Pick<MoonView, "k" | "cx" | "cy" | "w" | "h">, f: Bal
   return { x: x0, y: y0, w: Math.max(0, x1 - x0), h: Math.max(0, y1 - y0) };
 }
 
-/** Middle to surface at a (planetocentric) latitude, in equatorial radii. */
-export function surfaceRadius(latDeg: number, flat: number): number {
-  if (!flat) return 1;
-  const s = Math.sin((latDeg * Math.PI) / 180), k = 1 / (1 - flat);
-  return 1 / Math.sqrt(1 - s * s + s * s * k * k);
+/** Middle to surface in a direction (planetocentric), for a body of the given half-lengths, in the same unit. */
+export function surfaceRadius(lonDeg: number, latDeg: number, axes: readonly number[]): number {
+  const la = (latDeg * Math.PI) / 180, lo = (lonDeg * Math.PI) / 180;
+  return 1 / Math.hypot((Math.cos(la) * Math.cos(lo)) / axes[0], (Math.cos(la) * Math.sin(lo)) / axes[1], Math.sin(la) / axes[2]);
 }
 
 /** The way to look at a ringed body from: `dir` (body to camera, unit) kept at least `minDeg` off the plane of its rings, on
