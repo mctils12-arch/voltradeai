@@ -129488,3 +129488,19 @@ STARVED: no.
 
 **Rollback:** revert (one PR; data file untouched).
 STARVED: yes. Queued: e5f (the remaining 2.3x at whole-CONUS: the B/C/D and E surface outlines), e5g (the 390 tap), e5b (airport tie).
+
+## 2026-12-29 (owner-asked, 08:19 ET) [PRODUCT] — Every row of the Layers list has a colored symbol, and every layer is listed (client/src/lib/rowShapes.ts new, rowKeep.ts new; layerSymbols.ts, mapIcons.ts, pages/datamap.tsx, index.css)
+VERSION: v1.0.1998.
+TERRITORY: T-CLIENT, the Layers list and the legend. No bot code, no server file, no new source.
+BACKTEST: N/A.
+ASK (owner, verbatim): "Can we get the symbols to be the same, as in some are colored now and others are not? I like the colored symbols. And get rid of the show X more on the layer sector and just show all, all the time."
+CHANGED, the symbols: 65 layers that put no symbol on the map (rasters, lines, areas, data pages) had a thin gray interface icon. They have a drawing of their own now, in the hand of the map's symbols. The 18 rows that were white or gray because their layer colors by class show one of that layer's own classes. The legend's rows that explain a shape (dams, towers, turbines, readers, refineries, platforms, minerals, coal terminals, infrastructure) take the same color. A gray that means "not stated" stays gray.
+NOT ON THE MAP: the new drawings live outside the map's icon registry, so the map's image atlas does not grow.
+CHANGED, the list: the cap of 12 rows with "+ N more" is gone, for every group and for On now. What the cap was for is met another way: a row out of sight is not laid out or painted (content-visibility); a row that is off is handed back to React as the same element until something it shows changes; closed groups' symbols are drawn while idle.
+CHANGED, on a phone (owner, 18:05 ET on a call: "it works with the phone ... we have so many in some that it just doesn't work"): the heading of the group you are in stays on top while its rows scroll, and closing it from there brings the panel back to it; upright, the search box stays too. The sheet is solid there, because its blur was worked out again over the moving map for every frame. A row's padding holds the name's 44 px, since a row now paints nothing outside itself. A flick past the end no longer pulls the page.
+CHANGED, sideways sliding on a phone (owner, 18:14 and 18:15 ET on the same call: "the X is almost like halfway off my screen ... the little slide back and forth"; the legend shows "American, United, and then like half of Delta"): the panel's load note ("may be slow", many layers on) and its three buttons came to more than the panel, by about 38 px at 360 and 10 to 27 px from 388 px up, worked out from the sizes. The title now gives way and the note takes a second line. A long address in a description breaks. The legend's airline names wrap, four rows of whole names, where they were one row to slide; the card still takes at most 60% of the map and scrolls up and down.
+HARNESS: the layer-scale battery held the opening list to 30 rows, which was the cap. It now holds it to exactly the rows of the two groups that start open, and fails on any control that hides rows.
+FALSIFIED BY: a gray symbol in the list; a "more" button; the list opening or scrolling slower than v1.0.1972 on the owner's PC.
+NOT CHECKED: a real phone.
+ROLLBACK: revert.
+STARVED: no.
