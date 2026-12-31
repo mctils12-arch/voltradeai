@@ -118,7 +118,7 @@ vec4 near4(float t) { // the cubic spline's four weights: they add up to 1 every
 }
 float forecast(vec3 d) {
   ivec2 n = textureSize(u_cells, 0);
-  vec2 g = vec2((atan(d.y, d.x) / 6.28318530718 + 0.5) * float(n.x), (asin(clamp(d.z, -1.0, 1.0)) / 3.14159265359 + 0.5) * float(n.y)) - 0.5;
+  vec2 g = vec2((atan(d.y, d.x) / ${f(2 * Math.PI, 11)} + 0.5) * float(n.x), (asin(clamp(d.z, -1.0, 1.0)) / ${f(Math.PI, 11)} + 0.5) * float(n.y)) - 0.5;
   vec2 i = floor(g);
   vec4 wx = near4(g.x - i.x), wy = near4(g.y - i.y);
   float sum = 0.0;
@@ -140,7 +140,7 @@ uniform vec3 u_fwd;     // line of sight = fwd + ndc.x * right + ndc.y * up
 uniform vec3 u_right;
 uniform vec3 u_up;
 uniform float u_scale;  // flat: km per mercator unit at the camera
-const float R = ${EARTH_KM.toFixed(4)}, FLOOR = ${f(AURORA_FLOOR_KM, 1)}, CEIL = ${f(AURORA_CEIL_KM, 1)}, PI = 3.14159265358979;
+const float R = ${EARTH_KM.toFixed(4)}, FLOOR = ${f(AURORA_FLOOR_KM, 1)}, CEIL = ${f(AURORA_CEIL_KM, 1)}, PI = ${f(Math.PI, 14)};
 `;
 
 /**

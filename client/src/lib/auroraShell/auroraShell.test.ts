@@ -6,7 +6,7 @@ import * as layerModule from "./auroraShellLayer.ts";
 import { AuroraShellLayer, SETTLE_MS } from "./auroraShellLayer.ts";
 import {
   auroraCard, auroraCellsOf, auroraLook, cellIndex, cellPicture, chartSpan, litBox, litPatches, magMatrix, pickCell, projectGlow, shellStatusNote, worstCaseBytes,
-  AURORA_CEIL_M, AURORA_FLOOR_M, AURORA_LAYER_ID, AURORA_LEGEND, AURORA_LOD, EARTH_KM, MAG_POLE, maxFeatures, vramBudget, type AuroraCell, type GlowPose,
+  AURORA_CEIL_M, AURORA_FLOOR_M, AURORA_LAYER_ID, AURORA_LEGEND, AURORA_LOD, EARTH_KM, AURORA_POLE, maxFeatures, vramBudget, type AuroraCell, type GlowPose,
 } from "./auroraShellModel.ts";
 import { AURORA_COVER, CHART_FRAG, CURTAIN_FRAG, GLOW_FRAG, GLOW_JOIN, GLOW_SMOOTH } from "./auroraGlowShader.ts";
 import { BELT_FADE, BELT_LOD } from "../beltCloud/beltModel.ts";
@@ -102,9 +102,9 @@ test("the chart reaches past the farthest cell of either pole, and no farther th
 test("the curtains follow the same tilted pole as the radiation cloud", async () => {
   const fs = await import("node:fs");
   const field = JSON.parse(fs.readFileSync(new URL("../beltCloud/beltField.json", import.meta.url), "utf8"));
-  assert.deepEqual([...MAG_POLE], field.pole);
+  assert.deepEqual([...AURORA_POLE], field.pole);
   const m = magMatrix(), at = (v: V3) => [0, 1, 2].map((r) => m[r] * v[0] + m[3 + r] * v[1] + m[6 + r] * v[2]);
-  const top = at(MAG_POLE);
+  const top = at(AURORA_POLE);
   assert.ok(Math.abs(top[2] - 1) < 1e-4 && Math.abs(top[0]) < 1e-4 && Math.abs(top[1]) < 1e-4, `${top}`);
   assert.ok(Math.abs(Math.hypot(...at([0.6, 0, 0.8])) - 1) < 1e-4, "a turn, no stretch");
 });

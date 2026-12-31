@@ -9,7 +9,7 @@
 // every custom layer.
 
 import { CHART_FRAG, CURTAIN_FRAG, GLOW_FRAG, GLOW_JOIN, GLOW_SMOOTH, GLOW_VERT } from "./auroraGlowShader.ts";
-import { CHART_PX, EARTH_KM, MAX_PIXELS, cellPicture, chartSpan, magMatrix, type AuroraCell, type Box, type GlowPose } from "./auroraShellModel.ts";
+import { CHART_PX, EARTH_KM, GLOW_PIXELS, cellPicture, chartSpan, magMatrix, type AuroraCell, type Box, type GlowPose } from "./auroraShellModel.ts";
 
 type Gl = WebGL2RenderingContext;
 const UNIFORMS = ["at", "height", "fwd", "right", "up", "scale", "span", "mag", "cells", "curtains", "wide", "chart", "steps", "pixel", "part", "alpha", "frontIn", "backIn"] as const;
@@ -175,7 +175,7 @@ export class AuroraGlowRenderer {
   walk(pose: GlowPose, w: number, h: number, box: Box, rest: boolean): void {
     const gl = this.gl;
     if (!this.chart) return;
-    const most = MAX_PIXELS[Math.min(w, h) < 600 && Math.max(w, h) < 1100 ? "narrow" : "wide"], k = Math.min(1, Math.sqrt(most.rest / Math.max(1, w * h)));
+    const most = GLOW_PIXELS[Math.min(w, h) < 600 && Math.max(w, h) < 1100 ? "narrow" : "wide"], k = Math.min(1, Math.sqrt(most.rest / Math.max(1, w * h)));
     const fw = Math.max(8, Math.round(w * k)), fh = Math.max(8, Math.round(h * k)), side = rest ? 1 : Math.sqrt(most.moving / most.rest);
     const s = this.size(fw, fh), pw = Math.max(8, Math.round(fw * side)), ph = Math.max(8, Math.round(fh * side));
     this.begin(false);

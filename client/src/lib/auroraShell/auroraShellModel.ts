@@ -19,10 +19,10 @@
 // trading use (the grid/utility hypothesis stays validation-gated).
 
 import { flatPose, globePose, type CloudPose } from "../clouds3d/camera.ts";
-import { EARTH_KM as MEAN_KM, dirOf, lonLatOf, type V3 } from "../clouds3d/geo.ts";
+import { EARTH_KM, dirOf, lonLatOf, type V3 } from "../clouds3d/geo.ts";
 
 export type GlowPose = CloudPose;
-export const EARTH_KM = MEAN_KM;
+export { EARTH_KM };
 
 export const AURORA_REGISTRY_ID = "spaceweather";
 export const AURORA_LAYER_ID = "aurora-shell";
@@ -42,7 +42,7 @@ export const AURORA_LOD = { camMinKm: 800, fadeBandKm: 1200 } as const;
  *  2° grid holds 16,200 cells; a strong storm's two ovals reach a few thousand). */
 export const maxFeatures = 8000;
 /** pixels walked at most, computer and phone, at rest and while the view moves */
-export const MAX_PIXELS = { wide: { rest: 320_000, moving: 90_000 }, narrow: { rest: 120_000, moving: 40_000 } } as const;
+export const GLOW_PIXELS = { wide: { rest: 320_000, moving: 90_000 }, narrow: { rest: 120_000, moving: 40_000 } } as const;
 /** the chart's side, dots, computer and phone */
 export const CHART_PX = { wide: 1024, narrow: 896 } as const;
 
@@ -50,7 +50,7 @@ export const CHART_PX = { wide: 1024, narrow: 896 } as const;
  *  and the curtains it is made from, each with their smaller copies, and four
  *  small pictures. Four bytes a dot throughout. */
 export function worstCaseBytes(): number {
-  return CHART_PX.wide ** 2 * 4 * (4 / 3) * 2 + MAX_PIXELS.wide.rest * 4 * 4 + 360 * 180;
+  return CHART_PX.wide ** 2 * 4 * (4 / 3) * 2 + GLOW_PIXELS.wide.rest * 4 * 4 + 360 * 180;
 }
 /** MB */
 export const vramBudget = 18;
@@ -128,10 +128,10 @@ export const AURORA_LEGEND: ReadonlyArray<readonly [string, string]> = [["Aurora
 // ── the forecast as pictures ────────────────────────────────────────────────
 
 /** Where the forecast's magnetic pole points (geographic axes, x to 0E, z north): beltField.json's own, held equal by a test. */
-export const MAG_POLE: V3 = [0.04681, -0.151594, 0.987334];
+export const AURORA_POLE: V3 = [0.04681, -0.151594, 0.987334];
 /** geographic to magnetic axes, column by column as WebGL wants it */
 export function magMatrix(): Float32Array {
-  const z = MAG_POLE, l = Math.hypot(z[2], z[0]), x: V3 = [z[2] / l, 0, -z[0] / l]; // across the pole's own meridian
+  const z = AURORA_POLE, l = Math.hypot(z[2], z[0]), x: V3 = [z[2] / l, 0, -z[0] / l]; // across the pole's own meridian
   const y: V3 = [z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0]];
   return Float32Array.from([x[0], y[0], z[0], x[1], y[1], z[1], x[2], y[2], z[2]]);
 }
