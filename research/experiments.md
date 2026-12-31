@@ -129506,7 +129506,7 @@ ROLLBACK: revert.
 STARVED: no.
 
 ## 2026-12-29 (owner-asked, 21:26 and 21:29 ET) [PRODUCT] — Layers keeps only what draws on the map; the filings pages open from the Data menu (client/src/lib/filingsPages.ts new, darkShips.ts new, pages/darkShips.tsx new; pages/datamap.tsx, pages/home.tsx, index.css)
-VERSION: v1.0.2029 (placeholder until its turn).
+VERSION: v1.0.2030 (placeholder until its turn).
 TERRITORY: T-CLIENT, the Layers list and the site menu. No server file, no bot code, datacore/layers.json unchanged.
 BACKTEST: N/A.
 ASK (owner, verbatim): "So can we just get rid of it if it doesn't do anything on the map?" and "I'm not trying to like get rid of anything that's not necessary here. Like I mean, I want all the stuff here. It's just the stuff that like doesn't make any sense anymore."
