@@ -1,5 +1,5 @@
 {
- "_doc": "Per-layer freshness contract (2026-12-15, owner directive 'it can't get stale over time'). One entry per datacore/layers.json id, machine-checked by server/layerContract.test.ts. source: row = the layer's data is judged by that row of the ONE freshness table (server/freshnessTable.ts; traced layer -> client fetch -> route -> the writer of that row); client = the browser fetches the provider directly, so the server cannot see its age (cadence_min is the provider's own cadence); server-live = a server route polls or derives it but no freshness row covers it yet (a gap, listed, not hidden); static = bundled reference data, judged by its build; base = basemap or computed client-side; planned = not wired. Never guess a row: a layer whose path was not traced is not 'row'.",
+ "_doc": "Per-layer freshness contract (2026-12-15, owner directive 'it can't get stale over time'; every live layer judged since 2026-12-30). One entry per datacore/layers.json id, machine-checked by server/layerContract.test.ts. source: row = the layer's data is judged by that row of the ONE freshness table (server/freshnessTable.ts): archive:, dataset: or faa: where we keep the data (traced layer -> client fetch -> route -> the writer of that row), feed: where it is read live and nothing keeps it (server/liveFeeds.ts holds its pace, server/feedChecks.ts or its own module says when it last came); base = basemap or computed in the page; planned = not wired yet. There is no class for a live layer without a check: a new one gets a feed: row and a test holds it to that. provider, route, cadence_min and note say where the data comes from. Never guess a row: trace the path.",
  "layers": {
   "imagery": {
    "source": "base",
@@ -23,24 +23,28 @@
    "note": "computed ephemeris client-side"
   },
   "weather": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:weather",
    "provider": "nowcoast.noaa.gov",
    "cadence_min": 5,
    "note": "WMS radar mosaic, client re-buckets tiles every 5 min"
   },
   "clouds_3d": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:clouds_3d",
    "provider": "noaa-goes18.s3.amazonaws.com",
    "cadence_min": 10,
    "note": "the browser reads NOAA's public buckets itself: noaa-goes18/19 (10 min), noaa-gmgsi-pds (hourly), noaa-mrms-pds (2 min, read every 10), noaa-gfs-bdp-pds (3-hourly); cloud bases from /api/data/cloud-bases (server/airportWx.ts, the METAR store)"
   },
   "weather_temp": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:weather_temp",
    "route": "/api/data/wxtile/:layer/:z/:x/:y",
    "note": "proxies OpenWeatherMap temp_new tiles; /api/data/weather/global/status + /api/data/weather/grid"
   },
   "weather_wind": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:weather_wind",
    "route": "/api/data/wxtile/:layer/:z/:x/:y",
    "note": "proxies OpenWeatherMap wind_new tiles; /api/data/weather/grid for arrows"
   },
@@ -62,13 +66,15 @@
    "row": "archive:trains"
   },
   "orbital_sats": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:orbital_sats",
    "provider": "celestrak.org",
    "cadence_min": 120,
-   "note": "browser fetches CelesTrak GP+SATCAT; fallback /api/data/orbital/catalog relays the 6h GitHub mirror; server archive:satellites is dead (CelesTrak firewalls Railway)"
+   "note": "browser fetches CelesTrak GP+SATCAT; fallback /api/data/orbital/catalog relays the 6h GitHub mirror, whose date is what the check reads"
   },
   "space_junk": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:space_junk",
    "provider": "celestrak.org",
    "cadence_min": 120,
    "note": "browser reads CelesTrak GP by name (DEB, R/B) at most every 12 h and keeps its last good list; no server copy (the GitHub mirror holds only the active group and SATCAT)"
@@ -79,9 +85,10 @@
    "note": "/api/data/swim/notam/tfrs = FAA TFR list (faaTfrList.ts, archived by faaTfrArchive.ts) merged with SWIM FNS NOTAM store (no row); job:faa_tfr_list also covers the list read"
   },
   "sites": {
-   "source": "static",
+   "source": "row",
+   "row": "dataset:strategic_sites",
    "file": "datacore/sites/strategic_sites.json",
-   "note": "/api/data/sites; hand-curated (dataset strategic_sites has no freshness row)"
+   "note": "/api/data/sites; hand-curated"
   },
   "powerplants": {
    "source": "row",
@@ -116,24 +123,28 @@
    "note": "/api/data/military_installations -> datacore/military_installations.json"
   },
   "superfund": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:superfund",
    "route": "/api/data/superfund",
-   "note": "superfund.ts polls EPA ArcGIS NPL service; no archive manifest"
+   "note": "superfund.ts polls EPA ArcGIS NPL service"
   },
   "nucleartests": {
-   "source": "static",
+   "source": "row",
+   "row": "dataset:nucleartests",
    "file": "datacore/nuclear_tests.json",
-   "note": "/api/data/nucleartests via LAZY_TABLES; no row"
+   "note": "/api/data/nucleartests via LAZY_TABLES"
   },
   "quakehistory": {
-   "source": "static",
+   "source": "row",
+   "row": "dataset:quakehistory",
    "file": "datacore/quake_history.json",
-   "note": "/api/data/quakehistory via LAZY_TABLES; no row"
+   "note": "/api/data/quakehistory via LAZY_TABLES"
   },
   "waterviolators": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:waterviolators",
    "route": "/api/data/waterviolators",
-   "note": "waterViolators.ts polls EPA ECHO; no archive manifest"
+   "note": "waterViolators.ts polls EPA ECHO"
   },
   "pfas": {
    "source": "row",
@@ -146,7 +157,8 @@
    "note": "/api/data/cancer-rates -> cdcCancer.ts -> datacore/cdc_cancer/county_rates.json"
   },
   "radiation": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:radiation",
    "route": "/api/data/radiation",
    "note": "ambientRadiation.ts polls BfS/Health Canada/FMI/RadNet; dataset:radnet_stations is only RadNet station locations"
   },
@@ -156,7 +168,8 @@
    "note": "/api/data/nukeaccidents -> datacore/nuclear_accidents.json"
   },
   "floodzones": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:floodzones",
    "provider": "hazards.fema.gov",
    "cadence_min": null,
    "note": "FEMA NFHL MapServer export, rendered live by FEMA"
@@ -1059,7 +1072,8 @@
    "note": "/api/data/microstructure -> secMidas.ts"
   },
   "fleet_utilization": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:fleet_utilization",
    "route": "/api/data/fleet-utilization",
    "note": "derived from aircraft archive x FAA entity spine (fleetUtilization.ts peekFleetSeries); payload carries as_of"
   },
@@ -1132,17 +1146,20 @@
    "note": "/api/data/contracts -> usaSpending.ts"
   },
   "shadowstats": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:shadowstats",
    "route": "/api/data/shadowstats",
-   "note": "derived over the vessels AIS archive (precedent: deliberately unmapped)"
+   "note": "derived over the vessels AIS archive"
   },
   "portdwell": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:portdwell",
    "route": "/api/data/portdwell",
-   "note": "derived over the vessels AIS archive (precedent: deliberately unmapped)"
+   "note": "derived over the vessels AIS archive"
   },
   "graph": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:graph",
    "route": "/api/data/graph",
    "note": "derived join: Form 4 + entity_map.json + port-dwell"
   },
@@ -1151,51 +1168,60 @@
    "row": "archive:fires"
   },
   "nightlights": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:nightlights",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 1440
   },
   "aerosol": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:aerosol",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 1440
   },
   "vegetation": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:vegetation",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 11520,
    "note": "8-day composite"
   },
   "soilmoisture": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:soilmoisture",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 1440,
    "note": "~6-day latency; client defaults 7 days back"
   },
   "no2": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:no2",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 1440
   },
   "so2": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:so2",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 1440
   },
   "floods": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:floods",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 4320,
-   "note": "3-day composite"
+   "note": "VIIRS 3-day composite, daily (the MODIS one ended 2026-12-16)"
   },
   "biomass": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:biomass",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": null,
    "note": "GEDI L4B mission-life mean, static"
   },
   "firetemp": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:firetemp",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 10,
    "note": "GOES-East ABI ~10-min"
@@ -1248,14 +1274,16 @@
    "note": "/api/data/spaceweather -> spaceWeather.ts latestSpaceWeather; archiveSpaceWeather"
   },
   "radiation_belts": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:radiation_belts",
    "route": "/api/data/spaceweather/belts",
    "note": "NOAA SWPC GOES integral electrons, read on request at most every 10 min (server/goesBelts.ts), and NOAA NCEI MetOp-B/-C daily belt indices, at most every 6 h (server/metopBelts.ts); the shape is baked in the client from NASA AE-8/AP-8 (scripts/radiation_belts_build.py)"
   },
   "meteors": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:meteors",
    "route": "/api/data/meteors",
-   "note": "meteors.ts poller (NASA/JPL CNEOS) writes meteors.json but has no manifest/row; payload carries fetched_at"
+   "note": "meteors.ts poller (NASA/JPL CNEOS); payload carries fetched_at"
   },
   "earthquakes": {
    "source": "row",
@@ -1271,19 +1299,22 @@
    "row": "archive:buoys"
   },
   "surfacewater": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:surfacewater",
    "provider": "storage.googleapis.com",
    "cadence_min": null,
    "note": "JRC GSW 1984-2021 static tiles"
   },
   "forest": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:forest",
    "provider": "tiles.globalforestwatch.org",
    "cadence_min": null,
    "note": "JRC GFC2020 static tiles"
   },
   "boundaries": {
-   "source": "static",
+   "source": "row",
+   "row": "dataset:boundaries",
    "file": "datacore/boundaries/ne_110m_admin0.json",
    "note": "/api/data/boundaries"
   },
@@ -1293,7 +1324,8 @@
    "note": "/tz/timezone_lines.json"
   },
   "boundaries_admin1": {
-   "source": "static",
+   "source": "row",
+   "row": "dataset:boundaries_admin1",
    "file": "datacore/boundaries/ne_50m_admin1_lines.json",
    "note": "/api/data/boundaries_admin1"
   },
@@ -1307,9 +1339,10 @@
    "note": "/tiles/roads_us.pmtiles (FHWA HPMS 2024, scripts/roads_build.py)"
   },
   "cameras_caltrans": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_caltrans",
    "route": "/api/data/cameras",
-   "note": "server polls the Caltrans CWWP2 catalog (server/cameras.ts, one upstream call per TTL); stills proxied on request; no freshness row yet"
+   "note": "server polls the Caltrans CWWP2 catalog (server/cameras.ts, one upstream call per TTL); stills proxied on request"
   },
   "places": {
    "source": "row",
@@ -1366,127 +1399,152 @@
    "note": "/api/data/gnss_cloud counts NIC-0 position reports per cell and altitude band from the aircraft archive (server/replayGnss.ts)"
   },
   "cameras_wsdot": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_wsdot",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_iowadot": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_iowadot",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_ncdot": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_ncdot",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_ohgo": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_ohgo",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_ga511": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_ga511",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_az511": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_az511",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_nv511": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_nv511",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_id511": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_id511",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_udot511": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_udot511",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_usgs_ashcam": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_usgs_ashcam",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_ndbc_buoycam": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_ndbc_buoycam",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_nps_yellowstone": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_nps_yellowstone",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_usgs_rivers": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_usgs_rivers",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_digitraffic_fi": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_digitraffic_fi",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "cameras_drivebc": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:cameras_drivebc",
    "route": "/api/data/cameras",
    "note": "server reads the owner's camera catalog (server/cameraAdapters, one upstream call per TTL); stills proxied on request"
   },
   "storm_reports": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:storm_reports",
    "route": "/api/data/storm-reports",
    "note": "server/spcReports.ts polls SPC: today's CSV every 10 min, yesterday's CSV + Day 1 outlook hourly; payload carries checked_at, per-day fetched_at, outlook_fetched_at"
   },
   "hurricanes": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:hurricanes",
    "route": "/api/data/hurricanes",
    "note": "server/nhcStorms.ts polls NHC CurrentStorms.json every 15 min (+ the NWS tropical ArcGIS service for active bins only); payload carries checked_at and ok"
   },
   "fire_perimeters": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:fire_perimeters",
    "route": "/api/data/fire-perimeters",
    "note": "server/firePerimeters.ts, WFIGS shared 10-min cache; response carries fetched_at/age_s"
   },
   "lightning": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:lightning",
    "route": "/api/data/lightning",
    "note": "server/glmLightning.ts, demand-driven 60 s poll of noaa-goes19/18; response carries per-satellite newest_age_s"
   },
   "airport_wx": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:airport_wx",
    "route": "/api/data/airport-wx",
    "note": "server/airportWx.ts polls the AWC METAR/TAF bulk cache once per server"
   },
   "tide_gauges": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:tide_gauges",
    "route": "/api/data/tide-gauges",
    "note": "server/coopsTides.ts sweeps NOAA CO-OPS stations once per server"
   },
   "air_monitors": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:air_monitors",
    "route": "/api/data/air-monitors",
    "note": "server/airNowMonitors.ts, AirNow HourlyAQObs polled hourly, 24 h in memory"
   },
   "snow_depth": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:snow_depth",
    "route": "/api/data/snow-depth",
    "note": "server/snotelStations.ts, NRCS AWDB hourly poll, 30 daily values in memory"
   },
   "ocean_salinity": {
-   "source": "server-live",
+   "source": "row",
+   "row": "feed:ocean_salinity",
    "route": "/api/data/ocean-salinity",
    "note": "server/oceanSalinity.ts blends NASA SMAP and NOAA CFSv2 on demand, at most every 6 h; its dates are on the legend and the card"
   },
   "sst": {
-   "source": "client",
+   "source": "row",
+   "row": "feed:sst",
    "provider": "gibs.earthdata.nasa.gov",
    "cadence_min": 1440,
    "note": "GHRSST MUR L4 daily, ~2-day lag"

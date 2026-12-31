@@ -600,6 +600,9 @@ export function cachedGraphSync(): EverythingGraph | null {
   return graphCache?.graph ?? null;
 }
 
+/** when the graph in use was built (ms); null = none yet */
+export const graphBuiltAt = (): number | null => graphCache?.at ?? null;
+
 export function bootGraphPoll(intervalMs = 15 * 60_000): void {
   const refresh = async () => {
     if (graphRefreshing) return;

@@ -18,7 +18,7 @@ page requests it, not that the page shows every field.
 
 | | surfaced | partial | missing | plumbing | legacy |
 |---|---|---|---|---|---|
-| HTTP routes | 345 | 4 | 2 | 25 | 11 |
+| HTTP routes | 346 | 4 | 2 | 25 | 11 |
 | Diagnostic probes (token-gated) | 38 | 19 | 1 | 14 | 0 |
 | Strategies and decision stages | 6 | 4 | 0 | 0 | 0 |
 
@@ -129,7 +129,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | probe | `vessel_history` | An operator's read of the permanent per-day vessel summaries for up to 5 MMSIs over up to 60 days (Part 3 item 6 / sc-3). It verifies that the tier holds named cable ships' history before the cable-fault signal is built on it; the user-facing cable-ship overlay is a separate, later feature. |
 | probe | `loop_profile` | on-demand CPU profile of the server's event loop (a session's diagnostic; it starts a run, so it is not a page read) |
 
-## Surfaced (389)
+## Surfaced (390)
 
 | Kind | Item | Backend location | How |
 |---|---|---|---|
@@ -273,6 +273,7 @@ The panel shows the family as one row, and its regions are chosen on a map in th
 | route | `GET /api/data/plants-near-rivergauges` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/plants-under-alerts` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/streams` | `server/routes.ts` | a page calls it |
+| route | `POST /api/data/feed-seen` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/freshness` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/quality-dashboard` | `server/routes.ts` | a page calls it |
 | route | `GET /api/data/signal-ladder` | `server/routes.ts` | a page calls it |

@@ -8,7 +8,7 @@ export type FreshStatus = "fresh" | "late" | "stale" | "dead" | "idle" | "event"
 
 export interface FreshRow {
   id: string;
-  group: "archive" | "faa" | "job" | "dataset" | "serving";
+  group: "archive" | "faa" | "job" | "dataset" | "serving" | "feed";
   label: string;
   newest: string | null;
   cadence_h: number | null;

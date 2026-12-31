@@ -40,7 +40,7 @@ test("archive rows: polled streams judged on their own cadence; event/session st
     { stream: "cftccot", age_hours: 6 * 24, newest_file: "x" },     // weekly, 6 days: fresh
     { stream: "earthquakes", age_hours: 10, newest_file: "x" },    // 10x hourly
     { stream: "griddemand", age_hours: null, newest_file: null },
-    { stream: "fdicfailures", age_hours: 2000, newest_file: "x" },
+    { stream: "waitlist", age_hours: 2000, newest_file: "x" },
     { stream: "sentinel2", age_hours: 900, newest_file: "x" },
     { stream: "cropconditions", age_hours: 60 * 24, newest_file: "x" }, // December
     { stream: "brand_new", age_hours: 1, newest_file: "x" },
@@ -48,7 +48,7 @@ test("archive rows: polled streams judged on their own cadence; event/session st
   const st = Object.fromEntries(rows.map((r) => [r.label, r.status]));
   assert.deepEqual(st, {
     vessels: "fresh", aircraft: "late", cftccot: "fresh", earthquakes: "stale", griddemand: "dead",
-    fdicfailures: "event", sentinel2: "session", cropconditions: "off", brand_new: "stale",
+    waitlist: "event", sentinel2: "session", cropconditions: "off", brand_new: "stale",
   });
   const air = rows.find((r) => r.label === "aircraft")!;
   assert.equal(air.cadence_h, 1);
@@ -197,4 +197,16 @@ test("the live table carries registered heartbeats; routes.ts registers the FAA 
   assert.match(routes, /setHeartbeatSource\("faastatus", \(\) => faaPollHeartbeat\(\)\)/);
   const t = buildFreshnessTable({ streams: [{ stream: "faastatus", age_hours: 7.7, newest_file: "x" }], faa: noFaa, jobs: [], heartbeats: { faastatus: HB("2026-12-09T13:41:45Z") } }, T);
   assert.ok(!t.not_fresh.includes("archive:faastatus"));
+});
+
+test("volcanoes and bank failures: a quiet stretch is calm, a poller that stopped getting answers is flagged (2026-12-30: both were shown, never judged)", () => {
+  const now = Date.parse("2026-12-30T00:00:00Z"), H = 3_600_000;
+  const facts = [{ stream: "volcanoes", age_hours: 2000, newest_file: "x" }, { stream: "fdicfailures", age_hours: 900, newest_file: "x" }];
+  const at = (h: number) => Object.fromEntries(archiveRows(facts, now, {
+    volcanoes: { lastOkMs: now - h * 0.5 * H, bootMs: now - 99 * H, pollEveryMs: 0.5 * H, standing: null },
+    fdicfailures: { lastOkMs: now - h * 12 * H, bootMs: now - 99 * H, pollEveryMs: 12 * H, standing: null },
+  }).map((r) => [r.label, r.status]));
+  assert.deepEqual(at(1), { volcanoes: "fresh", fdicfailures: "fresh" });
+  assert.deepEqual(at(3), { volcanoes: "late", fdicfailures: "late" });
+  assert.deepEqual(at(6), { volcanoes: "stale", fdicfailures: "stale" });
 });

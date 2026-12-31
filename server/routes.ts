@@ -146,7 +146,7 @@ import { bootCotPoll, latestCot, searchMarkets as searchCotMarkets,
          lookupMarketHistory, readAggregateHistory as readCotAggregateHistory } from "./cftcCot";
 import { bootTffPoll, latestTff } from "./cftcTff";
 import { bootDtsPoll, latestDts } from "./treasuryDts";
-import { bootFailuresPoll, latestFailures } from "./fdicBanks";
+import { bootFailuresPoll, failuresLastOk, latestFailures } from "./fdicBanks";
 import { bootComplaintsPoll, latestComplaintStats } from "./nhtsaComplaints";
 import { bootGridDemandPoll, latestDemand, latestDemandPoll, gridDemandEnabled } from "./gridDemand";
 import { bootGridGenerationPoll, latestGeneration, latestGenerationPoll, gridGenerationEnabled } from "./gridGeneration";
@@ -227,6 +227,9 @@ import { registerRiverGaugesNational } from "./usgsWaterNational";
 import { bootGdeltPoll, latestGdeltEvents, gdeltPollHeartbeat } from "./gdeltEvents";
 import { bootStreamsInventoryPoll, feedsWithSavedData, getStreamsInventoryCached } from "./streamsInventory";
 import { liveFreshnessTable, setHeartbeatSource } from "./freshnessTable";
+import { setFeedSource } from "./liveFeeds";
+import { wireLiveFeeds } from "./liveFeedSources";
+import { addFeedCheck, bootFeedChecks, noteFromPage } from "./feedChecks";
 import { attachLayerContracts, layerHealthList } from "./layerContract";
 import { applyRuntimeStatus, type RegistryLayer } from "./layerRuntimeStatus";
 import {
@@ -1415,14 +1418,28 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // event-loop discipline as the routes it composes.
   // G.3 (2026-12-06): the freshness table, the same one /api/health carries
   // (server/freshnessTable.ts); the Data quality panel renders it. Caches only.
-  app.get("/api/data/freshness", (_req, res) => {
+  // Every live map layer no archive covers (liveFeeds.ts): what our modules know, plus one small timed question
+  // to each source (feedChecks.ts; first one 3 min after a start, one at a time).
+  wireLiveFeeds();
+  bootFeedChecks();
+  const feedsBootMs = Date.now();
+  setHeartbeatSource("volcanoes", () => ({ lastOkMs: latestVolcanoAlerts()?.at ?? null, bootMs: feedsBootMs, pollEveryMs: 30 * 60_000, standing: null }));
+  setHeartbeatSource("fdicfailures", () => ({ lastOkMs: failuresLastOk(), bootMs: feedsBootMs, pollEveryMs: 12 * 3600_000, standing: null }));
+  // CelesTrak refuses this server, so the page says what it got: a feed's name, a date and a number, never text
+  app.post("/api/data/feed-seen", (req, res) => {
+    const r = noteFromPage(req.body);
+    return r.error ? res.status(r.status).json({ error: r.error }) : res.status(r.status).end();
+  });
+  app.get("/api/data/freshness", (req, res) => {
     try {
       let jobs: ReturnType<typeof publicJobsReport>["jobs"] | null = null;
       try { jobs = publicJobsReport().jobs; } catch (e: unknown) { console.error("[freshness] jobs:", e instanceof Error ? e.message : e); }
       res.setHeader("Cache-Control", "no-store");
       const table = liveFreshnessTable(jobs);
-      // per-layer verdicts (server/layerContract.ts) for the Data health list
-      res.json({ ...table, layers: layerHealthList(((datacoreLayers as any).layers || []) as { id: string; name: string }[], table.rows) });
+      // per-layer verdicts (server/layerContract.ts) for the Data health list; ?layers=1 is that list alone,
+      // which the open map asks for now and then so the ages on its layer rows keep moving
+      const layers = layerHealthList(((datacoreLayers as any).layers || []) as { id: string; name: string }[], table.rows);
+      res.json(req.query.layers === "1" ? { evaluated_at: table.evaluated_at, layers } : { ...table, layers });
     } catch (e: unknown) {
       res.status(500).json({ error: e instanceof Error ? e.message : "freshness table failed" });
     }
@@ -1995,7 +2012,8 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
     });
   });
 
-  registerCameras(app); // owner-published public cameras: catalog + lazily proxied stills (server/cameras.ts, adapters in server/cameraAdapters/)
+  const cameraSvc = registerCameras(app); // owner-published public cameras: catalog + lazily proxied stills (server/cameras.ts, adapters in server/cameraAdapters/)
+  for (const id of cameraSvc.sourceIds()) addFeedCheck(`cameras_${id}`, 24 * 3600_000, async () => ({ dataMs: (await cameraSvc.probe(id)).newestStillMs }));
 
   // AWC METAR/TAF for every reporting airport (RAW; server/airportWx.ts — bulk cache, one poll per server per 5 min).
   registerAirportWxRoutes(app);
@@ -2226,6 +2244,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   // LARGE METEORS (NASA/JPL CNEOS bolides) — 6h poll into a volume-persisted
   // store; store-first serving (Freshness Law). Sibling of spaceweather.
   const meteorsPoller = startMeteorsPoller({ fetchImpl: fetch });
+  setFeedSource("meteors", () => { const s = meteorsPoller.getSnapshot(); return { okMs: s.fetched_at, error: s.last_error }; });
   app.get("/api/data/meteors", (_req, res) => {
     const snap = meteorsPoller.getSnapshot();
     res.set("Cache-Control", "public, max-age=300");
@@ -2246,6 +2265,11 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   });
   // the radiation belts as three satellites count them; asks NOAA at most every 10 min (GOES) and 6 h (MetOp), only while someone has the layer on
   const readGoesBelts = createGoesBelts(fetch), readMetopBelts = createMetopBelts(fetch);
+  addFeedCheck("radiation_belts", 6 * 3600_000, async () => {
+    const [g, m] = await Promise.all([readGoesBelts(), readMetopBelts()]);
+    if (g.at == null && m.day == null) throw new Error(g.error ?? m.error ?? "no answer");
+    return { parts: [{ name: "GOES", dataMs: g.at ? Date.parse(g.at) : null, everyH: 6 }, { name: "MetOp", dataMs: m.day ? Date.parse(m.day) : null, everyH: 5 * 24 }] };
+  });
   app.get("/api/data/spaceweather/belts", async (_req, res) => {
     const [r, metop] = await Promise.all([readGoesBelts(), readMetopBelts()]);
     res.set("Cache-Control", r.error || metop.error ? "no-store" : "public, max-age=300");
@@ -4272,6 +4296,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   };
   refreshShadowStats();
   setInterval(() => { refreshShadowStats(); }, 10 * 60_000).unref?.();
+  setFeedSource("shadowstats", () => ({ okMs: shadowCache?.at ?? null }));
   app.get("/api/data/shadowstats", (_req, res) => {
     if (!shadowCache) {
       return res.json({ kind: "raw", warming_up: true, note: "first archive scan in progress — retry shortly" });
@@ -4553,6 +4578,7 @@ export async function registerRoutes(httpServer: Server, app: Express): Promise<
   };
   refreshPortDwell();
   setInterval(() => { refreshPortDwell(); }, 10 * 60_000).unref?.();
+  setFeedSource("portdwell", () => ({ okMs: dwellCache?.at ?? null }));
   app.get("/api/data/portdwell", (_req, res) => {
     if (!dwellCache) {
       return res.json({ kind: "raw", warming_up: true, note: "first archive scan in progress — retry shortly" });

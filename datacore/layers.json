@@ -3354,14 +3354,14 @@
   },
   {
    "id": "floods",
-   "name": "Flood / water extent (MODIS, GIBS)",
+   "name": "Flood / water extent (VIIRS, GIBS)",
    "kind": "raw",
    "status": "live",
    "band": {"id": "surface", "floorM": 0, "ceilM": 0, "basis": "measured"},
    "group": "environmental",
    "costTier": "moderate",
-   "source": "NASA GIBS/ESDIS — MODIS Terra+Aqua 3-day combined flood composite, public domain",
-   "description": "Rolling 3-day surface-water/flood extent composite from MODIS Terra+Aqua, dated (default: yesterday; step back via the on-panel scrubber). Shows ALL standing water — normal rivers, lakes, and reservoirs as well as flood anomalies — this is the honest reading of a water-extent composite, not a defect (distinct from the separate floodzones layer, FEMA's static regulatory hazard-zone designation — this layer is observed current water, not designated risk). As-is display, no predictive claim: flooding over industrial parks/ports/farmland as an exposure signal for insurers, auto/semiconductor plants, and acreage loss is an open gate-2 hypothesis (research/open_questions.md), not yet a signal. Cloud cover can leave gaps.",
+   "source": "NASA GIBS/ESDIS — VIIRS (NOAA-20 and NOAA-21) 3-day combined flood composite, public domain",
+   "description": "Rolling 3-day surface-water/flood extent composite from the VIIRS instruments on NOAA-20 and NOAA-21 (NASA ended the MODIS one on 2026-12-16), dated (default: yesterday; step back via the on-panel scrubber). Shows ALL standing water — normal rivers, lakes, and reservoirs as well as flood anomalies — this is the honest reading of a water-extent composite, not a defect (distinct from the separate floodzones layer, FEMA's static regulatory hazard-zone designation — this layer is observed current water, not designated risk). As-is display, no predictive claim: flooding over industrial parks/ports/farmland as an exposure signal for insurers, auto/semiconductor plants, and acreage loss is an open gate-2 hypothesis (research/open_questions.md), not yet a signal. Cloud cover can leave gaps.",
    "field": true
   },
   {

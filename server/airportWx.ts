@@ -394,6 +394,10 @@ export function bootAirportWxPoll(intervalMs = AIRPORT_WX_POLL_MS): void {
 // ── read side ───────────────────────────────────────────────────────────────
 /** Map payload: compact rows, one per station. */
 export const AIRPORT_WX_FIELDS = ["id", "lat", "lon", "cat", "wdir", "wspd", "wgst", "wind", "t"] as const;
+/** the freshness table's view (liveFeedSources.ts) */
+export function airportWxFact(): { okMs: number | null; dataMs: number | null; error: string | null } {
+  return { okMs: state?.at ?? null, dataMs: Date.parse(state?.fileTime ?? "") || null, error: lastError };
+}
 export function airportWxSnapshot(): null | { at: number; fileTime: string | null; error: string | null; fields: readonly string[]; rows: Array<Array<string | number | null>>; counts: Record<string, number> } {
   if (!state) return null;
   const counts: Record<string, number> = { VFR: 0, MVFR: 0, IFR: 0, LIFR: 0, none: 0 };

@@ -216,6 +216,7 @@ export class CameraService {
     }
   }
 
+  sourceIds(): string[] { return this.adapters.map((a) => a.id); }
   private adapter(id: string): CameraAdapter | undefined { return this.adapters.find((a) => a.id === id); }
 
   /** Refresh one source's catalog if its TTL lapsed (shared in-flight). */
@@ -308,6 +309,35 @@ export class CameraService {
       this.log(`[cameras] still ${cam.id} failed: ${err instanceof Error ? err.message : String(err)}`);
       return null;
     }
+  }
+
+  /** For the freshness table, once a day per source: does its list still come, and how
+   *  new is a picture (the source's own Last-Modified; null where it sends none).
+   *  A list nobody asked for is not kept. Throws when the source gives nothing. */
+  async probe(id: string, maxStills = 8): Promise<{ newestStillMs: number | null }> {
+    const a = this.adapter(id);
+    if (!a) throw new Error(`no camera source ${id}`);
+    const s = this.st.get(id)!;
+    const held = s.cams.length && !s.error && s.fetched_at != null && this.now() - s.fetched_at < a.catalogTtlMs;
+    if (!held) this.upstreamCalls++;
+    const cams = (held ? s.cams : await a.fetchCatalog(this.fetchImpl)).filter((c) => c.in_service && c.still_url);
+    if (!cams.length) throw new Error("the list came back with no working camera");
+    let newest: number | null = null, pictures = 0;
+    for (let i = 0; i < Math.min(maxStills, cams.length); i++) {
+      const cam = cams[Math.floor(((i + 0.5) * cams.length) / Math.min(maxStills, cams.length))];
+      this.upstreamCalls++;
+      const r = await this.fetchImpl(cam.still_url!, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+      const good = !!r?.ok && /^image\//.test(r.headers.get("content-type") || "");
+      const lm = Date.parse(r?.headers.get("last-modified") || "");
+      void r?.body?.cancel().catch(() => {});
+      if (!good) continue;
+      pictures++;
+      if (Number.isFinite(lm)) newest = Math.max(newest ?? 0, lm);
+      // one good look settles it: a picture of the last day, or two from a source that dates none
+      if (newest != null ? this.now() - newest < 86_400_000 : pictures >= 2) break;
+    }
+    if (!pictures) throw new Error("the list came, but none of its pictures did");
+    return { newestStillMs: newest };
   }
 
   private touch(id: string, e: StillEntry) { this.stills.delete(id); this.stills.set(id, e); }

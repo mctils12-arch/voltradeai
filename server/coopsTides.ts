@@ -265,6 +265,17 @@ export function tidesSnapshot(): { rows: Array<Array<string | number | null>>; s
   return { rows, stations: stations.length, read, sweepStarted, error: lastError };
 }
 
+/** the freshness table's view (liveFeedSources.ts): the last gauge read well, and the newest water level */
+export function tidesFact(): { okMs: number | null; dataMs: number | null; error: string | null } {
+  let ok = 0, newest = 0, err: string | null = lastError, tried = 0;
+  latest.forEach((l) => {
+    if (l.t > newest) newest = l.t;
+    if (!l.err && l.readAt > ok) ok = l.readAt;
+    if (l.err && l.readAt > tried) { tried = l.readAt; err = l.err; }
+  });
+  return { okMs: ok || null, dataMs: newest || null, error: ok >= tried ? lastError : err };
+}
+
 export interface TideDetail {
   station: TideStation; datum: string; latest: Latest | null;
   obs: Array<[number, number]>; pred: Array<[number, number]>; resid: Array<[number, number]>;

@@ -140,6 +140,10 @@ export function _resetGlmForTests(): void {
   if (timer) clearInterval(timer);
   timer = null; polling = null; lastRequestAt = 0; state = freshState();
 }
+/** the freshness table's view (liveFeedSources.ts): when it was last read for a viewer */
+export function glmFact(): { okMs: number | null; error: string | null; triedMs: number | null } {
+  return { okMs: state.last_poll_error ? null : state.last_poll_at, error: state.last_poll_error, triedMs: state.last_poll_at };
+}
 export function _glmStateForTests(): State { return state; }
 
 /** Merge decoded rows into the rolling window: drop rows older than the window,

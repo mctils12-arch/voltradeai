@@ -268,6 +268,9 @@ export function backfillFailuresFromArchive(
 
 let cache: { at: number; failures: BankFailure[] } | null = null;
 let polling = false;
+let lastOk: number | null = null;
+/** the last poll the FDIC answered with its list (it always holds the newest failures, whenever they were) */
+export const failuresLastOk = (): number | null => lastOk;
 
 export function latestFailures() {
   return cache;
@@ -277,6 +280,7 @@ export async function refreshFailures(fetchImpl: FetchFn = fetch as any, nowMs?:
                                       baseDir?: string): Promise<void> {
   try {
     const failures = await fetchRecentFailures(fetchImpl, nowMs);
+    if (failures.length) lastOk = nowMs ?? Date.now();
     const next = resolveCacheItems(cache !== null, failures,
       () => backfillFailuresFromArchive(baseDir, nowMs));
     if (next) cache = { at: Date.now(), failures: next };
@@ -291,7 +295,7 @@ export async function refreshFailures(fetchImpl: FetchFn = fetch as any, nowMs?:
 }
 
 export function _resetFailuresCacheForTests(): void {
-  cache = null;
+  cache = null; lastOk = null;
 }
 
 /** Event-driven source (failures announced Friday evenings ET when they

@@ -28,6 +28,9 @@
 //   built datasets (server/datasetFreshness.ts; datacore/datasets.json): a baked
 //     map dataset is fresh until its data (the manifest's source_date) is older
 //     than the dataset's declared max_age_h, stale after; dead = no manifest.
+//   live map feeds (server/liveFeeds.ts, 2026-12-30): the sources the browser or a
+//     server route reads live and no archive keeps. The worse of two ages: when the
+//     source last gave a good answer, and how old its newest record is.
 // Any late, stale or dead row makes the block "degraded". It NEVER gates the
 // top-level status or the HTTP code (healthGate.ts decides those).
 //
@@ -42,6 +45,7 @@ import { aeroChartHealth } from "./aeroCharts";
 import { getStreamsInventoryCached } from "./streamsInventory";
 import { liveDatasetRows } from "./datasetFreshness";
 import { servingRows, servingStats } from "./servingStats";
+import { liveFeedRows } from "./liveFeeds";
 import type { FreshStatus, FreshRow } from "../shared/freshnessTypes";
 
 const H = 1;
@@ -106,7 +110,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   eumacro: { mode: "polled", cadenceH: BUSINESS_DAY },
   faastatus: { mode: "polled", cadenceH: 1 * H, heartbeat: true, note: "writes only when a program starts or changes" },
   fda: { mode: "polled", cadenceH: BUSINESS_DAY },
-  fdicfailures: { mode: "event", note: "bank failures as they occur" },
+  fdicfailures: { mode: "polled", cadenceH: 12 * H, heartbeat: true, note: "bank failures as they occur; judged on its poller's last answer" },
   filings: { mode: "polled", cadenceH: BUSINESS_DAY, note: "EDGAR business days" },
   filings13f: { mode: "polled", cadenceH: BUSINESS_DAY, note: "EDGAR business days" },
   filings_10kq: { mode: "session", note: "sample CLI on demand; the nightly lazy-prices backfill writes outside the archive directory, and its job row carries its freshness" },
@@ -162,7 +166,7 @@ export const STREAM_CADENCE: Record<string, CadenceSpec> = {
   usgswater: { mode: "polled", cadenceH: 1 * H },
   usgswater_national: { mode: "polled", cadenceH: 2 * H, note: "latest national snapshot, rewritten each poll; no history kept" },
   vessels: { mode: "polled", cadenceH: 1 * H },
-  volcanoes: { mode: "event", note: "written when a volcano's status changes" },
+  volcanoes: { mode: "polled", cadenceH: 1 * H, heartbeat: true, note: "written when a volcano's status changes; judged on its poller's last answer" },
   waitlist: { mode: "event", note: "one line per signup" },
   wikiattention: { mode: "polled", cadenceH: 1 * DAY },
   xbrlframes: { mode: "polled", cadenceH: 1 * DAY, note: "a run line every night" },
@@ -313,11 +317,11 @@ export interface FreshnessTable {
 
 const ORDER: Record<FreshStatus, number> = { dead: 0, stale: 1, late: 2, idle: 3, fresh: 4, off: 5, event: 6, session: 7 };
 
-export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null; faa: FaaInputs; jobs: readonly JobFact[] | null; datasets?: readonly FreshRow[]; serving?: readonly FreshRow[]; heartbeats?: Readonly<Record<string, Heartbeat>> }, nowMs: number): FreshnessTable {
+export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null; faa: FaaInputs; jobs: readonly JobFact[] | null; datasets?: readonly FreshRow[]; serving?: readonly FreshRow[]; feeds?: readonly FreshRow[]; heartbeats?: Readonly<Record<string, Heartbeat>> }, nowMs: number): FreshnessTable {
   const missing: string[] = [];
   if (!inp.streams) missing.push("archive streams (the inventory's first scan has not landed)");
   if (!inp.jobs) missing.push("job heartbeats");
-  const rows = [...(inp.streams ? archiveRows(inp.streams, nowMs, inp.heartbeats ?? {}) : []), ...faaRows(inp.faa, nowMs), ...(inp.jobs ? jobRows(inp.jobs, nowMs) : []), ...(inp.datasets ?? []), ...(inp.serving ?? [])]
+  const rows = [...(inp.streams ? archiveRows(inp.streams, nowMs, inp.heartbeats ?? {}) : []), ...faaRows(inp.faa, nowMs), ...(inp.jobs ? jobRows(inp.jobs, nowMs) : []), ...(inp.datasets ?? []), ...(inp.serving ?? []), ...(inp.feeds ?? [])]
     .sort((a, b) => ORDER[a.status] - ORDER[b.status] || a.group.localeCompare(b.group) || a.label.localeCompare(b.label));
   const counts = { fresh: 0, late: 0, stale: 0, dead: 0, idle: 0, event: 0, session: 0, off: 0 } as Record<FreshStatus, number>;
   for (const r of rows) counts[r.status]++;
@@ -326,7 +330,7 @@ export function buildFreshnessTable(inp: { streams: readonly StreamFact[] | null
     evaluated_at: new Date(nowMs).toISOString(),
     status: notFresh.length ? "degraded" : missing.length ? "unknown" : "ok",
     counts, not_fresh: notFresh, rows, missing_inputs: missing,
-    rules: "fresh <= 2x cadence < late <= 5x < stale; dead = no record; FAA cycles: fresh on the cycle in effect, late within 24 h of a rollover, stale after; event- and session-written streams are shown, not judged; built datasets: fresh until their data is older than the dataset's declared max age, stale after, dead without a manifest; serving: a data route's 5xx share over the last hour, fresh <= 5% < late <= 25% < stale, fewer than 20 requests not judged",
+    rules: "fresh <= 2x cadence < late <= 5x < stale; dead = no record; FAA cycles: fresh on the cycle in effect, late within 24 h of a rollover, stale after; event- and session-written streams are shown, not judged; built datasets: fresh until their data is older than the dataset's declared max age, stale after, dead without a manifest; serving: a data route's 5xx share over the last hour, fresh <= 5% < late <= 25% < stale, fewer than 20 requests not judged; live map feeds: the worse of when the source last answered and how old its newest record is, both by the cadence rule",
     gates_top_level_status: false,
   };
 }
@@ -366,7 +370,9 @@ export function liveFreshnessTable(jobs: readonly JobFact[] | null, nowMs = Date
   const datasets = (() => { try { return liveDatasetRows(nowMs); } catch (e) { console.error("[freshness] datasets:", e instanceof Error ? e.message : e); return []; } })();
   // the serving rows (servingStats.ts): each data route's 5xx share over the last hour
   const serving = (() => { try { return servingRows(servingStats(), nowMs); } catch (e) { console.error("[freshness] serving:", e instanceof Error ? e.message : e); return []; } })();
+  // the live map feeds no archive covers (liveFeeds.ts)
+  const feeds = (() => { try { return liveFeedRows(nowMs); } catch (e) { console.error("[freshness] feeds:", e instanceof Error ? e.message : e); return []; } })();
   // which NASR copy is served (the nightly rollover, nasrTables.ts): it names the FAA NASR row
   const nasrOrigin = (() => { try { return nasrChoice(nowMs).origin; } catch { return null; } })();
-  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), nasrOrigin, aero }, jobs, datasets, serving, heartbeats: heartbeatsNow() }, nowMs);
+  return buildFreshnessTable({ streams: inv ? inv.streams : null, faa: { cifp, dtpp: dtppStatusNow(), nasr: navFixesCycle(), nasrOrigin, aero }, jobs, datasets, serving, feeds, heartbeats: heartbeatsNow() }, nowMs);
 }

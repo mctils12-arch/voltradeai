@@ -1177,6 +1177,27 @@ def check_quiet_archives(inventory, poll_routes=None, now_ms=None):
     return finding(OK, label, f"{len(polled) - len(stale)} of {len(polled)} polled streams inside their cadence" + tail)
 
 
+def layers_from_health(health, contract=None):
+    """The same per-layer list, joined here from /api/health's freshness rows and
+    datacore/layer_sources.json. /api/data/* wants an account or DIAG_TOKEN since the
+    accounts release (2026-12-29), so a check without the token read no layers and
+    could only say "unreadable". None when the health answer carries no rows."""
+    rows = (((health or {}).get("checks") or {}).get("freshness") or {}).get("rows") if isinstance(health, dict) else None
+    if not isinstance(rows, list) or not rows:
+        return None
+    if contract is None:
+        with open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "datacore", "layer_sources.json")) as f:
+            contract = json.load(f)["layers"]
+    by_id = {r.get("id"): r for r in rows if isinstance(r, dict)}
+    out = []
+    for lid, d in contract.items():
+        r = by_id.get(d.get("row")) if d.get("source") == "row" else None
+        status = r.get("status") if r else ("unjudged" if d.get("source") == "row" else d.get("source"))
+        out.append({"id": lid, "name": lid, "row": d.get("row"), "status": status, "alarm": status in ("late", "stale", "dead"),
+                    "age_h": r.get("age_h") if r else None, "note": (r or {}).get("note")})
+    return {"layers": out}
+
+
 def check_map_layers(freshness):
     """Map layers whose source is late, stale or has no record (2026-12-15,
     owner directive "it can't get stale over time"): GET /api/data/freshness
@@ -1192,6 +1213,7 @@ def check_map_layers(freshness):
                        "read /api/data/freshness again after the next deploy")
     flagged = [l for l in layers if isinstance(l, dict) and l.get("alarm")]
     unjudged = sum(1 for l in layers if isinstance(l, dict) and l.get("status") == "unjudged")
+    feedless = sum(1 for l in layers if isinstance(l, dict) and l.get("status") in ("base", "planned"))
 
     def age(h):
         if not isinstance(h, (int, float)):
@@ -1199,8 +1221,8 @@ def check_map_layers(freshness):
         return f"{h / 24:.0f} d old" if h >= 48 else f"{h:.1f} h old"
 
     if not flagged:
-        return finding(OK, label, f"{len(layers) - unjudged} of {len(layers)} layers judged current or quiet by design; "
-                                  f"{unjudged} fetched by the browser, static or basemap (not judged)")
+        return finding(OK, label, f"{len(layers) - unjudged - feedless} of {len(layers)} layers judged current or quiet by design; "
+                                  f"{feedless} base map or planned (no feed); {unjudged} not judged")
     by_row = {}
     for l in flagged:
         by_row.setdefault(l.get("row") or "?", []).append(l)
@@ -1457,7 +1479,10 @@ def main():
         findings.append(check_ladder_verdicts(gather_ladder_verdicts(args.base_url, diag_token)))
     inventory = _fetch_json(f"{args.base_url}/api/data/streams")
     findings.append(check_quiet_archives(inventory, gather_poll_routes(args.base_url, inventory)))
-    findings.append(check_map_layers(_fetch_json(f"{args.base_url}/api/data/freshness")))
+    fresh = _fetch_json(f"{args.base_url}/api/data/freshness")
+    if not (isinstance(fresh, dict) and fresh.get("layers")):
+        fresh = layers_from_health(health) or fresh
+    findings.append(check_map_layers(fresh))
 
     if not args.no_ops:
         plan_status, intent_cov, offload, governor, latency, uptime_s = gather_ops(args.base_url, health)

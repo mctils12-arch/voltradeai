@@ -1477,6 +1477,22 @@ def test_map_layers_groups_a_family_on_one_row():
 
 def test_map_layers_ok_when_nothing_flagged_and_warns_on_an_old_build():
     ok = hc.check_map_layers({"layers": [_layer("aircraft", "fresh", False), {"id": "x", "status": "unjudged", "alarm": False}]})
-    assert ok["severity"] == "OK" and "1 fetched by the browser" in ok["detail"]
+    assert ok["severity"] == "OK" and "1 of 2 layers" in ok["detail"] and "1 not judged" in ok["detail"]
+    quiet = hc.check_map_layers({"layers": [_layer("aircraft", "fresh", False), {"id": "imagery", "status": "base", "alarm": False}]})
+    assert "1 base map or planned (no feed); 0 not judged" in quiet["detail"]
     assert hc.check_map_layers({"rows": []})["severity"] == "WARN"
     assert hc.check_map_layers(None)["severity"] == "WARN"
+
+
+def test_map_layers_are_still_read_when_the_data_routes_want_a_sign_in():
+    rows = [{"id": "feed:floods", "status": "stale", "age_h": 336, "note": "the source has sent nothing new since 2026-12-16"},
+            {"id": "archive:aircraft", "status": "fresh", "age_h": 0.1}]
+    contract = {"floods": {"source": "row", "row": "feed:floods"}, "aircraft": {"source": "row", "row": "archive:aircraft"},
+                "imagery": {"source": "base"}, "new": {"source": "row", "row": "archive:gone"}}
+    got = hc.layers_from_health({"checks": {"freshness": {"rows": rows}}}, contract)
+    f = hc.check_map_layers(got)
+    assert f["severity"] == "WARN" and "1 of 4 layers" in f["detail"] and "floods (feed:floods, stale, 14 d old" in f["detail"]
+    assert [l["status"] for l in got["layers"]] == ["stale", "fresh", "base", "unjudged"]
+    assert hc.layers_from_health(None) is None and hc.layers_from_health({"checks": {}}) is None
+    real = hc.layers_from_health({"checks": {"freshness": {"rows": rows}}})
+    assert len(real["layers"]) > 250 and next(l for l in real["layers"] if l["id"] == "floods")["alarm"]

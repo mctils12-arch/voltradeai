@@ -333,6 +333,11 @@ export async function ensurePerimeters(fetchImpl: FetchFn = fetch, nowMs: number
   return cache;
 }
 
+/** the freshness table's view (liveFeedSources.ts) */
+export function perimetersFact(): { okMs: number | null; error: string | null; triedMs: number | null } {
+  return { okMs: cache?.at ?? null, error: lastError?.message ?? null, triedMs: lastError?.at ?? cache?.at ?? null };
+}
+
 export function _resetPerimetersForTests(): void {
   cache = null; inflight = null; lastError = null;
 }
