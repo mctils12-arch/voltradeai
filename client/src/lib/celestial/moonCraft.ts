@@ -6,7 +6,8 @@
 // 2017, lroc.im-ldi.com). A rover whose resting place is not published there (Yutu-2, Pragyan) is not drawn, and neither
 // is anything that crashed: nobody knows the shape of what is left. Those keep their symbol.
 import { LUNAR_SITES } from "./lunarMissions.ts";
-import { MOON_RADIUS_M, lonLatToBody, type Vec3 } from "./moonGlobeMath.ts";
+import { fmtMeters } from "../units.ts";
+import { MOON_RADIUS_M, PATCH_SEGS, lonLatToBody, type DrawTile, type Vec3 } from "./moonGlobeMath.ts";
 
 export interface MoonCraftSpot {
   /** the landing site whose card and symbol it belongs to. */
@@ -49,6 +50,8 @@ export const MOON_CRAFT: readonly MoonCraftSpot[] = [
 export const MOON_SET: CraftSet = { radiusM: MOON_RADIUS_M, spots: MOON_CRAFT, sizes: MODEL_M };
 /** the one a site is known by: its lander, or the rover where the site is the rover's. */
 export const siteCraft = (siteId: string, set: CraftSet = MOON_SET): MoonCraftSpot | undefined => set.spots.find((c) => c.site === siteId);
+/** the rover parked near a site's lander, where there is one. */
+export const parkedRover = (siteId: string, set: CraftSet = MOON_SET): MoonCraftSpot | undefined => set.spots.filter((c) => c.site === siteId)[1];
 export const craftSizeM = (c: MoonCraftSpot, set: CraftSet = MOON_SET): number => set.sizes[c.model][0];
 
 const D2R = Math.PI / 180;
@@ -61,6 +64,22 @@ export function placeAxes(lonDeg: number, latDeg: number): { e: Vec3; n: Vec3; u
 export function groundOffsetM(fromLon: number, fromLat: number, lon: number, lat: number, radiusM = MOON_RADIUS_M): { e: number; n: number } {
   const dLon = ((lon - fromLon + 540) % 360) - 180;
   return { e: dLon * D2R * Math.cos(fromLat * D2R) * radiusM, n: (lat - fromLat) * D2R * radiusM };
+}
+
+/** How far from its middle the ground is held flat under a craft, and where it is the elevation's own again, metres: past
+ *  its feet by a mesh step and a half, so every corner of the pieces they stand on is held. */
+export function footing(sizeM: number, stepM: number): [hold: number, go: number] {
+  const hold = sizeM * 0.75 + Math.min(stepM, 40) * 1.5;
+  return [hold, hold + Math.max(sizeM, stepM * 2, 6)];
+}
+/** The longest mesh step of the drawn ground a craft's feet are on, metres. */
+export function meshStepM(tiles: readonly DrawTile[], c: Pick<MoonCraftSpot, "lat" | "lon" | "model">): number {
+  let most = 0;
+  for (const { frame: f } of tiles) {
+    const o = groundOffsetM(c.lon, c.lat, f.lon0 / D2R, f.lat0 / D2R), half = f.half * MOON_RADIUS_M, foot = MODEL_M[c.model][0] * 0.75;
+    if (Math.abs(o.e) <= half * Math.cos(c.lat * D2R) + foot && Math.abs(o.n) <= half + foot) most = Math.max(most, (half * 2) / PATCH_SEGS);
+  }
+  return most || 3;
 }
 
 /** how near the camera comes, in lengths of the craft. */
@@ -98,6 +117,11 @@ export function craftNote(siteId: string, uncertain: boolean): string | null {
   out.push(lm ? "The 3D lander is NASA's own model, at its real size." : c.model === "moon_change5" ? "The 3D lander is drawn by us from the mission's photos; its exact size is not published, so it is an estimate." : "The 3D model is drawn by us from its published size and the mission's photos.");
   if (lm || c.model === "moon_luna16" || c.model === "moon_change5") out.push("It is shown as it landed. The upper half took off again, and the lower half still stands there.");
   if (uncertain) out.push("Its exact spot was never found, so it stands at the reported one.");
+  const r = parkedRover(siteId);
+  if (r) {
+    const o = groundOffsetM(c.lon, c.lat, r.lon, r.lat), way = ["north", "northeast", "east", "southeast", "south", "southwest", "west", "northwest"][Math.round(((Math.atan2(o.e, o.n) / D2R + 360) % 360) / 45) % 8];
+    out.push(`Its rover stands where it was parked, ${fmtMeters(Math.round(Math.hypot(o.e, o.n) / 10) * 10)} to the ${way}. Press Rover to go there.`);
+  }
   if (!c.faceKnown) out.push("Which way it faces is not known.");
   out.push("Very close up the ground's fine grain is drawn, not photographed.");
   return out.join(" ");
