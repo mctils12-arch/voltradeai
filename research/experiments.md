@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-30 (owner: "let's implement that today, right now, all of this", the approved trading design's Find screen) [PRODUCT] — FIND: COMPANIES BY THE PLACES THEY RUN AND WHAT IS HAPPENING THERE (client/src/stock/{FindPage.tsx,find.ts,find.test.ts} new; facts.ts, TodayPage.tsx, chart/useChart.ts, stock.css, home.tsx, scripts/visual_check.mjs) (v1.0.2006)
+- **What it does.** Eight things to tick, each with its count: a reactor under half power, a weather warning over a site, an insider who bought in 30 days; nuclear, gas, coal, solar/wind/hydro, 25 sites or more. A company shows when it matches everything ticked, with the fact behind each match. With the insider tick, the largest buys in the newest filings are listed for any company.
+- **For the owner only:** prices, order by today's move, and up to four companies sent to the stock page's chart.
+- **What it is not.** No score and no pick: nothing here has passed a research gate, so it orders only by size, count, today's move or name.
+- **Which companies.** The 27 the entity map matches to their sites, minus any with none left (24 on 2026-12-29's registry in the test). Plants FirstEnergy no longer runs stay out, as on the stock page.
+- **Counts wait.** A count shows only once its source has answered; a failed source says so instead of reading as none.
+- **Cost:** 27 small reads of our own record on opening, kept five minutes and shared with the stock and Today pages. No new route, no server change.
+- **Checked** on the real registry and the real reactor report of 2026-12-29, with sample prices, warnings and buys: every control at 360, 412, 780, 820, 915 and 1440 px; as a member (no prices, no compare), with every source down, and with every source still filling. Not checked: a real phone, and the live site.
+- ROLLBACK: revert.
+
 ## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — The Plan page: what a trade could lose, before it is placed (client/src/stock/{PlanPage.tsx,plan.ts} new; client/src/pages/home.tsx) (v1.0.2004)
 
 **Before.** The Planner took shares only, sent the account size to the server for each answer, and gave targets in "R".

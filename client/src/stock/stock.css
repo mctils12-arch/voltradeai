@@ -193,6 +193,22 @@ body:has(.sp-page)::after, body:has(.sp-page)::before { background: none; }
 .sp-range::-moz-range-thumb { width: 10px; height: 10px; border: 5px solid var(--bg-primary); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
 .sp-at { font-size: 19px; letter-spacing: -.01em; font-variant-numeric: tabular-nums; } .sp-page .sp-at + .sp-lead { margin-top: 4px; }
 .sp-taxes { max-width: 440px; } .sp-could > .sp-src { max-width: 76ch; }
+/* Find (FindPage) */
+.sp-find fieldset { margin: 26px 0 0; padding: 0; border: 0; min-width: 0; } .sp-find legend { padding: 0 0 6px; font-size: 14px; color: var(--sp-quiet); }
+.sp-tick { display: flex; align-items: center; gap: 14px; min-height: 48px; border-top: 1px solid var(--sp-line); color: var(--text-secondary); cursor: pointer; transition: color .15s; }
+.sp-tick input { appearance: none; -webkit-appearance: none; flex: none; width: 18px; height: 18px; margin: 0; border: 1px solid var(--sp-line2); border-radius: 5px; background: none; cursor: pointer; transition: background-color .15s, border-color .15s; }
+.sp-tick input:checked { border-color: var(--accent); background: var(--accent) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='%23050a13' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M3.5 8.5l3 3 6-7'/%3E%3C/svg%3E") center / 14px no-repeat; }
+.sp-tick span { flex: 1; min-width: 0; } .sp-tick b { color: var(--sp-quiet); font-variant-numeric: tabular-nums; } .sp-tick:has(input:checked) { color: var(--text-primary); }
+.sp-foundhead { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 68px; } .sp-page .sp-foundhead .sp-say { font-size: clamp(21px, 2vw, 26px); line-height: 1.3; letter-spacing: -.02em; font-weight: 400; } .sp-find .sp-link, .sp-pickbar .sp-link { min-width: 44px; } .sp-hitline .sp-link { justify-content: flex-end; } .sp-page .sp-found > .sp-lead { margin-top: 10px; }
+.sp-orders button { flex: none; margin-bottom: 0; } .sp-foundhead .sp-link { justify-content: flex-end; } .sp-orders { margin-top: 10px; overflow-x: auto; scrollbar-width: none; } .sp-orders::-webkit-scrollbar { display: none; }
+.sp-hits > li { padding: 8px 0 14px; border-bottom: 1px solid var(--sp-line); }
+.sp-hit { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; width: 100%; min-height: 44px; padding: 10px 0 0; border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
+.sp-hitline { display: flex; justify-content: space-between; align-items: center; gap: 16px; min-height: 30px; } .sp-hitline .sp-link { flex: none; margin-block: -7px; color: var(--sp-quiet); } .sp-hitline .sp-link[aria-pressed="true"] { color: var(--accent); } .sp-hitline .sp-link:disabled { opacity: .4; cursor: default; }
+.sp-hitwhy { max-width: 64ch; padding-top: 4px; line-height: 1.5; color: var(--text-secondary); overflow-wrap: anywhere; } .sp-page .sp-hitwhy a { color: inherit; }
+.sp-anybuys { margin-top: 56px; } .sp-buys li { grid-template-columns: minmax(0, 1fr) 90px 84px; }
+.sp-pickbar { position: sticky; bottom: 0; z-index: 20; border-top: 1px solid var(--sp-line2); background: var(--bg-primary); } .sp-pickbar .sp-in { display: flex; align-items: center; gap: 20px; min-height: 68px; } .sp-pickbar p { flex: 1; min-width: 0; }
+.sp-pickbar .sp-btn:disabled { opacity: .55; cursor: default; }
+@media (hover: hover) { .sp-tick:hover { color: var(--text-primary); } .sp-hit:hover b, .sp-hitline .sp-link:not(:disabled):hover, .sp-page .sp-hitwhy a:hover { color: var(--accent-bright); } }
 @media (max-width: 1020px) { .sp-plan { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-bottom: 44px; } .sp-two, .sp-today { grid-template-columns: minmax(0, 1fr); } .sp-bar { flex-direction: column; align-items: stretch; gap: 0; } .sp-ranges { justify-content: space-between; margin-inline: -12px; } .sp-tools { justify-content: space-between; margin-inline: -12px; border-top: 1px solid var(--sp-line); } }
 @media (max-width: 639px) {
   .page-container:has(> .sp-page) { padding: 48px 0 calc(64px + 16px) !important; }
@@ -206,6 +222,7 @@ body:has(.sp-page)::after, body:has(.sp-page)::before { background: none; }
   .sp-legend { gap: 2px 18px; font-size: 13.5px; }
   .sp-todayhead { padding-top: 6px; padding-bottom: 30px; } .sp-todaybody { padding-bottom: 44px; }
   .sp-page .sp-today { padding-top: 40px; padding-bottom: 44px; gap: 44px; }
+  .sp-tickpair { display: grid; grid-template-columns: 1fr 1fr; column-gap: 24px; } .sp-tickpair legend { grid-column: 1 / -1; } .sp-pickbar { bottom: calc(64px + env(safe-area-inset-bottom)); } .sp-pickbar .sp-in { gap: 12px; min-height: 60px; } .sp-orders { gap: 18px; }
   .sp-tabs { top: 48px; scroll-margin-top: 48px; } .sp-tabs .sp-in { gap: 24px; }
   .sp-body { padding-top: 34px; padding-bottom: 44px; }
   .sp-table.four th:nth-child(2), .sp-table.four td:nth-child(2) { display: none; } /* three columns fit; the oldest year waits for a wider screen */
