@@ -1,0 +1,374 @@
+{
+ "_doc": "Newer published figures and a few sentences for single systems; build_systems.py lays them over the catalogue. T0 = a timed transit, BJD. look = which picture family (looks.ts) where the measured size and warmth alone would pick the wrong one.",
+ "systems": {
+  "trappist-1": {
+   "rank": 9,
+   "L": 0.000553,
+   "rev": "2026-12",
+   "star": {
+    "m": 0.0898,
+    "r": 0.1192,
+    "t": 2566,
+    "sp": "M8 V",
+    "age": 7.6
+   },
+   "about": "Seven rocky worlds about the size of Earth, all closer to their star than Mercury is to the Sun. The star is barely larger than Jupiter and glows a deep orange. Three or four of the planets get about as much warmth as Venus, Earth and Mars do. From any of them the neighbors look as large as our Moon, or larger.",
+   "src": [
+    {
+     "label": "Sizes, masses and densities: Agol and others, 2021",
+     "href": "https://arxiv.org/abs/2010.01074"
+    },
+    {
+     "label": "No thick air on b and c: Nature Astronomy, 2026",
+     "href": "https://www.nature.com/articles/s41550-026-02806-9"
+    },
+    {
+     "label": "All published figures: NASA Exoplanet Archive",
+     "href": "https://exoplanetarchive.ipac.caltech.edu/overview/TRAPPIST-1"
+    }
+   ],
+   "planets": {
+    "b": {
+     "r": 1.116,
+     "m": 1.374,
+     "a": 0.01154,
+     "P": 1.5108843,
+     "T0": 2460501.405464,
+     "i": 89.728,
+     "e": 0.006,
+     "w": 337,
+     "T": 398,
+     "x": "n",
+     "look": "char",
+     "note": "The Webb telescope measured its day side at about {490K} and found no heat at all on the night side. That means bare, dark rock with no thick air."
+    },
+    "c": {
+     "r": 1.097,
+     "m": 1.308,
+     "a": 0.0158,
+     "P": 2.42179346,
+     "T0": 2460501.385348,
+     "i": 89.778,
+     "e": 0.007,
+     "w": 282,
+     "T": 340,
+     "x": "n",
+     "look": "rock",
+     "note": "It gets about as much light as Venus, but Webb saw no thick air: about {369K} by day and very cold at night. The rock may be paler than on b, or there is a thin trace of air."
+    },
+    "d": {
+     "r": 0.788,
+     "m": 0.388,
+     "a": 0.02227,
+     "P": 4.04978035,
+     "T0": 2457670.1463014,
+     "i": 89.896,
+     "e": 0.008,
+     "w": 351,
+     "T": 286,
+     "x": "n",
+     "look": "dry",
+     "note": "It gets only a little more light than Earth does and has two fifths of Earth's mass. Whether it has air is not known."
+    },
+    "e": {
+     "r": 0.92,
+     "m": 0.692,
+     "a": 0.02925,
+     "P": 6.09956479,
+     "T0": 2457660.3676621,
+     "i": 89.793,
+     "e": 0.005,
+     "w": 108,
+     "T": 250,
+     "x": "n",
+     "look": "eye",
+     "note": "The best candidate here for water on the ground: almost Earth's size, with two thirds of the light. The picture shows one idea, an open sea under the star and ice everywhere else. Nobody knows yet whether it has air."
+    },
+    "f": {
+     "r": 1.045,
+     "m": 1.039,
+     "a": 0.03849,
+     "P": 9.20659399,
+     "T0": 2457671.3737299,
+     "i": 89.74,
+     "e": 0.01,
+     "w": 9,
+     "T": 218,
+     "x": "n",
+     "look": "ice",
+     "note": "Nearly Earth's twin in size and mass, with about as much light as Mars gets. If it holds water, most of it is probably ice."
+    },
+    "g": {
+     "r": 1.129,
+     "m": 1.321,
+     "a": 0.04683,
+     "P": 12.3535557,
+     "T0": 2457665.3628439,
+     "i": 89.742,
+     "e": 0.002,
+     "w": 191,
+     "T": 197,
+     "x": "n",
+     "look": "ice",
+     "note": "The largest of the seven. It gets a quarter of Earth's light, so its ground is far below freezing unless thick air keeps it warm."
+    },
+    "h": {
+     "r": 0.755,
+     "m": 0.326,
+     "a": 0.06189,
+     "P": 18.7672745,
+     "T0": 2457662.5741486,
+     "i": 89.805,
+     "e": 0.006,
+     "w": 339,
+     "T": 172,
+     "x": "n",
+     "look": "ice",
+     "note": "The outermost and smallest, colder than Mars. A year here still lasts only 19 days."
+    }
+   }
+  },
+  "proxima-centauri": {
+   "rank": 9,
+   "about": "The nearest star to the Sun, and it has planets. It is a small red dwarf that often flares, and it belongs to the Alpha Centauri system. The light you see from it left a little over four years ago.",
+   "planets": {
+    "b": {
+     "note": "About Earth's mass or a little more, with roughly two thirds of the light Earth gets. Its star's flares may have stripped any air away. Nobody knows yet."
+    }
+   }
+  },
+  "51-peg": {
+   "rank": 7,
+   "about": "The first planet found around a star like the Sun, in 1995. It won its finders a Nobel Prize in 2019. Nobody had expected a giant planet so close to its star."
+  },
+  "55-cancri-a": {
+   "rank": 6,
+   "about": "Five planets around a star much like the Sun. The innermost takes less than a day to go round, so close that its ground is thought to be molten.",
+   "planets": {
+    "e": {
+     "look": "lava"
+    }
+   }
+  },
+  "hr-8799": {
+   "rank": 8,
+   "about": "Four giant planets that telescopes have photographed directly, and watched moving along their orbits. They are only about 30 million years old and still glow from the heat of their birth."
+  },
+  "kepler-90": {
+   "rank": 8,
+   "about": "Eight known planets, as many as our own solar system has. They are packed so close that all eight would fit inside Earth's orbit or just past it."
+  },
+  "toi-178": {
+   "rank": 6,
+   "about": "Six planets whose years keep time with each other like a rhythm: while one goes round, its neighbors complete whole numbers of their own turns."
+  },
+  "beta-pic": {
+   "rank": 6,
+   "about": "A young star with a wide disc of dust and giant planets, about 20 million years old. Astronomers watch it to see how planetary systems form."
+  },
+  "kepler-16": {
+   "rank": 7,
+   "about": "The first planet found going round two stars at once. From its cloud tops you would see two suns set."
+  },
+  "kepler-452": {
+   "rank": 6,
+   "about": "One planet, a little larger than Earth, on a 385 day year around a star very like the Sun."
+  },
+  "kepler-186": {
+   "rank": 6,
+   "about": "The fifth planet, f, was the first Earth-sized world found where water could be liquid.",
+   "planets": {
+    "f": {
+     "note": "The first planet of Earth's size found in its star's temperate band, in 2014. Its star's light is red, and noon there would be about as bright as the hour before our sunset."
+    }
+   }
+  },
+  "kepler-22": {
+   "rank": 5,
+   "about": "The first planet the Kepler telescope confirmed in the temperate band of a star like the Sun."
+  },
+  "kepler-11": {
+   "rank": 5,
+   "about": "Six planets, five of them closer to their star than Mercury is to the Sun, and all light for their size."
+  },
+  "kepler-51": {
+   "rank": 6,
+   "about": "Three planets nearly as wide as Saturn or Jupiter and a few times as heavy as Earth. They are among the lightest worlds for their size ever measured.",
+   "planets": {
+    "b": {
+     "look": "haze"
+    },
+    "c": {
+     "look": "haze"
+    },
+    "d": {
+     "look": "haze"
+    }
+   }
+  },
+  "tau-ceti": {
+   "rank": 7,
+   "about": "One of the nearest stars like the Sun, visible to the naked eye. Its planets are known only from a very faint wobble, so their figures may still change."
+  },
+  "ross-128": {
+   "rank": 6,
+   "about": "A quiet red dwarf eleven light years away with one planet about as heavy as Earth."
+  },
+  "lhs-1140": {
+   "rank": 7,
+   "about": "Two rocky or watery worlds round a red dwarf 49 light years away. Planet b is one of the best places to look for water on another world.",
+   "planets": {
+    "b": {
+     "look": "eye",
+     "T": 226,
+     "note": "Its weight says it is not a small gas planet. It may be rock with a large share of water, frozen except under its star. The picture shows that idea."
+    }
+   }
+  },
+  "toi-700": {
+   "rank": 7,
+   "about": "A calm red dwarf with small planets. Planet d is close to Earth's size and gets nearly as much light as we do.",
+   "planets": {
+    "d": {
+     "look": "sea"
+    }
+   }
+  },
+  "wasp-12": {
+   "rank": 7,
+   "about": "A giant planet being pulled apart by its star. It is stretched toward the star, loses gas to it, and its orbit is slowly shrinking."
+  },
+  "wasp-76": {
+   "rank": 7,
+   "about": "A giant so hot that iron turns to vapor on its day side. Measurements hint that it condenses again toward the night side, like iron rain.",
+   "planets": {
+    "b": {
+     "look": "furnace"
+    }
+   }
+  },
+  "wasp-121": {
+   "rank": 6,
+   "about": "A very hot giant whose air holds metal vapors. It is close enough to its star to be pulled out of round."
+  },
+  "hd-189733-a": {
+   "rank": 7,
+   "about": "A giant planet whose real color is known: deep blue, from light scattered in its hot, hazy air. Winds there blow at thousands of miles an hour.",
+   "planets": {
+    "b": {
+     "look": "blue",
+     "note": "One of the very few planets beyond our Sun whose color has been measured. The blue comes from haze, not from seas."
+    }
+   }
+  },
+  "hd-209458": {
+   "rank": 6,
+   "about": "The first planet seen crossing its star, in 1999, and the first whose air was detected. Its upper air is boiling off into space."
+  },
+  "gliese-1214": {
+   "rank": 6,
+   "about": "A small planet wrapped in thick haze or clouds, between Earth and Neptune in size.",
+   "planets": {
+    "b": {
+     "look": "haze"
+    }
+   }
+  },
+  "gliese-876": {
+   "rank": 6,
+   "about": "Four planets around a red dwarf 15 light years away. The two giants sit in or near the temperate band, and big moons there could be mild."
+  },
+  "gliese-581": {
+   "rank": 5,
+   "about": "A nearby red dwarf that made headlines for planets that later turned out to be the star's own spots. These three stood up to checking."
+  },
+  "wasp-107": {
+   "rank": 5,
+   "about": "A planet nearly as wide as Jupiter with about a tenth of its mass, so light that its air is puffed far out."
+  },
+  "wasp-39": {
+   "rank": 6,
+   "about": "The first planet outside our solar system in whose air the Webb telescope found carbon dioxide, in 2022."
+  },
+  "wasp-43": {
+   "rank": 5,
+   "about": "A heavy giant that goes round its star in under 20 hours. Webb mapped its weather: hot by day, cloudy at night."
+  },
+  "hd-80606": {
+   "rank": 6,
+   "about": "The most stretched orbit of any large planet here. It falls in almost to its star, heats up by hundreds of degrees in hours, and swings far out again."
+  },
+  "psr-1257-12": {
+   "rank": 7,
+   "about": "The first planets ever found outside our solar system, in 1992. They circle a pulsar, the spinning core of an exploded star, and are bathed in its radiation.",
+   "name": "PSR B1257+12"
+  },
+  "pds-70": {
+   "rank": 7,
+   "about": "Two giant planets caught while they are still forming, in the gap of a disc of gas and dust. They are only a few million years old."
+  },
+  "51-eri": {
+   "rank": 4,
+   "about": "A young giant photographed directly, something like Jupiter soon after its birth."
+  },
+  "kepler-10": {
+   "rank": 5,
+   "about": "Planet b was the first rocky planet the Kepler telescope found. Its day side is hot enough to melt rock."
+  },
+  "corot-7": {
+   "rank": 5,
+   "about": "Planet b was the first rocky planet to be measured outside our solar system. Its day side is likely an ocean of molten rock."
+  },
+  "lhs-3844": {
+   "rank": 5,
+   "about": "A bare rock hotter than an oven. Telescopes measured no air on it, and its ground seems to be dark, like lava that has cooled.",
+   "planets": {
+    "b": {
+     "look": "char",
+     "note": "Its heat was measured on both sides: a hot day side, a cold night side, and so no thick air between them. Its ground reflects little light, like basalt."
+    }
+   }
+  },
+  "ltt-9779": {
+   "rank": 5,
+   "about": "A rare Neptune-sized planet so close to its star that its air should have blown away. It is very bright, probably from clouds of metal and glass."
+  },
+  "k2-141": {
+   "rank": 6,
+   "about": "A world of molten rock. On its day side rock may boil into the air and fall again as rain.",
+   "planets": {
+    "b": {
+     "look": "lava"
+    }
+   }
+  },
+  "l-98-59": {
+   "rank": 6,
+   "about": "Small rocky planets 35 light years away, one of them about half as heavy as Venus."
+  },
+  "wolf-1061": {
+   "rank": 4,
+   "about": "Three planets round a red dwarf only 14 light years away."
+  },
+  "yz-cet": {
+   "rank": 4,
+   "about": "Three planets about Earth's size on orbits of two to five days, 12 light years away."
+  },
+  "upsilon-andromedae-a": {
+   "rank": 5,
+   "about": "The first system of several planets found around a star like the Sun. Its giants circle at steep angles to each other."
+  },
+  "k2-138": {
+   "rank": 5,
+   "about": "A chain of planets that keep time with each other, first spotted by volunteers looking through telescope data."
+  },
+  "kepler-36": {
+   "rank": 5,
+   "about": "Two very different planets on orbits so close that each fills more of the other's sky than our Moon does of ours."
+  },
+  "epsilon-indi-a": {
+   "rank": 5,
+   "about": "A cold giant around one of our nearest neighbors. Webb photographed it directly in 2024."
+  }
+ }
+}
