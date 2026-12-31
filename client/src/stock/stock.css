@@ -170,7 +170,30 @@ body:has(.sp-page)::after, body:has(.sp-page)::before { background: none; }
 .sp-low li > span:first-child { min-width: 0; } .sp-low small { display: block; font-size: 13px; color: var(--sp-quiet); overflow-wrap: anywhere; } .sp-low b { text-align: right; font-variant-numeric: tabular-nums; } .sp-low li > :last-child { justify-content: flex-end; text-align: right; }
 .sp-low .sp-on > span:first-child { color: var(--accent-bright); }
 .sp-storms li { grid-template-columns: minmax(0, 1fr) 52px; padding-block: 12px; }
-@media (max-width: 1020px) { .sp-two, .sp-today { grid-template-columns: minmax(0, 1fr); } .sp-bar { flex-direction: column; align-items: stretch; gap: 0; } .sp-ranges { justify-content: space-between; margin-inline: -12px; } .sp-tools { justify-content: space-between; margin-inline: -12px; border-top: 1px solid var(--sp-line); } }
+/* Plan (PlanPage) */
+.sp-plan { display: grid; grid-template-columns: minmax(0, 340px) minmax(0, 1fr); gap: 48px 96px; align-items: start; padding-top: 14px; padding-bottom: 80px; }
+.sp-plan h1 { font-size: clamp(32px, 3.4vw, 42px); line-height: 1.1; letter-spacing: -.035em; font-weight: 400; text-wrap: balance; }
+.sp-page .sp-plan h1 + .sp-lead { margin: 12px 0 18px; }
+.sp-kinds { display: flex; gap: 22px; border-bottom: 1px solid var(--sp-line); }
+.sp-kinds button { min-height: 44px; min-width: 44px; padding: 0; margin-bottom: -1px; border: 0; border-bottom: 1px solid transparent; background: none; color: var(--sp-quiet); font: inherit; white-space: nowrap; cursor: pointer; transition: color .15s, border-color .15s; }
+.sp-kinds button[aria-pressed="true"] { color: var(--text-primary); border-color: var(--accent); }
+.sp-boxes { display: grid; grid-template-columns: 1fr 1fr; gap: 18px 28px; margin: 24px 0 18px; }
+.sp-box { display: flex; flex-direction: column; justify-content: flex-end; min-width: 0; font-size: 14px; color: var(--sp-quiet); }
+.sp-box input { width: 100%; height: 44px; padding: 0; border: 0; border-bottom: 1px solid var(--sp-line2); border-radius: 0; outline: 0; background: none; color: var(--text-primary); font: inherit; font-size: 19px; font-variant-numeric: tabular-nums; transition: border-color .15s; }
+.sp-box input:focus { border-color: var(--accent); }
+.sp-say { font-size: clamp(21px, 2vw, 26px); line-height: 1.3; letter-spacing: -.02em; max-width: 30ch; text-wrap: balance; }
+.sp-page .sp-say + .sp-lead, .sp-page .sp-warnline { margin-top: 10px; } .sp-warnline { color: var(--sp-warm); }
+.sp-out { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 24px; }
+.sp-page .sp-out { margin: 30px 0 14px; }
+.sp-out dt { font-size: 14px; color: var(--sp-quiet); } .sp-out dd { font-size: clamp(21px, 2.6vw, 32px); line-height: 1.3; letter-spacing: -.025em; font-variant-numeric: tabular-nums; }
+.sp-pic { height: 270px; } .sp-pic svg { display: block; touch-action: pan-y; cursor: ew-resize; -webkit-user-select: none; user-select: none; } .sp-pic text { fill: var(--sp-quiet); font-size: 12px; font-variant-numeric: tabular-nums; }
+.sp-slide { display: block; margin-top: 18px; font-size: 14px; color: var(--sp-quiet); }
+.sp-range { appearance: none; -webkit-appearance: none; display: block; width: 100%; height: 44px; margin: 0; background: linear-gradient(var(--sp-line2), var(--sp-line2)) center / 100% 1px no-repeat; cursor: pointer; }
+.sp-range::-webkit-slider-thumb { -webkit-appearance: none; width: 20px; height: 20px; border: 5px solid var(--bg-primary); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sp-range::-moz-range-thumb { width: 10px; height: 10px; border: 5px solid var(--bg-primary); border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 1px var(--accent); }
+.sp-at { font-size: 19px; letter-spacing: -.01em; font-variant-numeric: tabular-nums; } .sp-page .sp-at + .sp-lead { margin-top: 4px; }
+.sp-taxes { max-width: 440px; } .sp-could > .sp-src { max-width: 76ch; }
+@media (max-width: 1020px) { .sp-plan { grid-template-columns: minmax(0, 1fr); gap: 36px; padding-bottom: 44px; } .sp-two, .sp-today { grid-template-columns: minmax(0, 1fr); } .sp-bar { flex-direction: column; align-items: stretch; gap: 0; } .sp-ranges { justify-content: space-between; margin-inline: -12px; } .sp-tools { justify-content: space-between; margin-inline: -12px; border-top: 1px solid var(--sp-line); } }
 @media (max-width: 639px) {
   .page-container:has(> .sp-page) { padding: 48px 0 calc(64px + 16px) !important; }
   .sp-in { padding-inline: 18px; }

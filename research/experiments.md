@@ -3,6 +3,22 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — The Plan page: what a trade could lose, before it is placed (client/src/stock/{PlanPage.tsx,plan.ts} new; client/src/pages/home.tsx) (v1.0.2004)
+
+**Before.** The Planner took shares only, sent the account size to the server for each answer, and gave targets in "R".
+
+**Built.** `#/planner` is a page of its own: shares, a call, a put or a call spread. It answers in one sentence what could be lost, then the most to lose, the break-even, the most to make, and a picture of every price in between with a marker to drag. A gain is shown after tax, within a year and after one.
+
+**How.** Arithmetic in plan.ts, in the browser. Nothing typed is sent or kept. The price now fills the first boxes for the owner only. An option's price before its last day is not guessed, and the page says so.
+
+**Unchanged.** The cockpit's own plan panel, with its volatility stop and short trades, opens from Analyze as before. No server file. No pick, score or direction.
+
+**Checked.** plan.test.ts (every kind, every wrong entry, prices from $0.40 to $5,200); every control at 1440 and 360 px; 412, 780, 820 and 915 px.
+
+**Not checked.** Real prices in the owner's account; a real phone.
+
+ROLLBACK: revert.
+
 ## 2026-12-29 (owner-asked, 16:11Z: "How can we modernise this and give better uses to the user"; 18:22Z: "let's implement that today") [PRODUCT] — The Today page: your stocks with what is new about each, and the reactors behind them (client/src/stock/{TodayPage.tsx,today.ts} new; client/src/pages/home.tsx; scripts/visual_check.mjs) (v1.0.2002)
 
 **Before.** The watchlist showed prices only. To learn that a company's reactor was off you had to open that company.

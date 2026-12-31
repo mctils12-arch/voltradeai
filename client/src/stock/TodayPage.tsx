@@ -1,10 +1,10 @@
 // TodayPage: your own stocks with what is new about each, and the power plants in the news of the day with the stock behind each.
 // Every line comes from a record the site already reads and says which. Prices are asked for only for the owner, as on the stock page.
 import { lazy, Suspense, useMemo, useState } from "react";
-import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQueries, useQueryClient } from "@tanstack/react-query";
 import { dayWords, insidersOf, money, shortCompany, signedPct, sitesOf, type GraphReply, type Site } from "./facts";
 import { countWord, headline, lowReactors, myStocks, offSince, reactorCount, runsPlant, placeOf, warnedPlants, type LowReactor, type Mine, type MyStock } from "./today";
-import { graphQuery, read, useInsiders, useList, useReactors, useWarnings } from "./useStock";
+import { graphQuery, lastPrice, useInsiders, useList, usePrices, useReactors, useWarnings, type Snap } from "./useStock";
 import { useShutdowns } from "./chart/useChart";
 import { LookUp } from "./StockPage";
 import "./stock.css";
@@ -18,14 +18,6 @@ const nameOf = (g: GraphReply | undefined, t: string, seen: string | null | unde
   const a = g?.nodes?.find((x) => x.id === `company:${t}`)?.attrs, n = a?.name ?? a?.parent;
   return shortCompany(typeof n === "string" ? n : seen, t);
 };
-
-interface Snap { latestTrade?: { p?: number }; dailyBar?: { c?: number }; prevDailyBar?: { c?: number } }
-function usePrices(tickers: readonly string[], on: boolean) {
-  return useQuery<Record<string, Snap>>({
-    queryKey: ["/api/market/snapshots", "today", tickers.join(",")], enabled: on && tickers.length > 0, staleTime: 30_000, refetchInterval: 60_000, retry: 1,
-    queryFn: () => read(`/api/market/snapshots?symbols=${encodeURIComponent(tickers.join(","))}`),
-  });
-}
 
 export default function TodayPage({ isOwner, authenticated, openStock }: { isOwner: boolean; authenticated: boolean; openStock: (sym: string) => void }) {
   const [nowMs] = useState(Date.now), client = useQueryClient(), [sel, setSel] = useState<string | null>(null);
@@ -95,7 +87,7 @@ export default function TodayPage({ isOwner, authenticated, openStock }: { isOwn
 }
 
 function StockRow({ r, snap, open }: { r: MyStock; snap: Snap | undefined; open: (sym: string) => void }) {
-  const last = snap?.latestTrade?.p ?? snap?.dailyBar?.c, prev = snap?.prevDailyBar?.c, chg = last && prev ? (last / prev - 1) * 100 : null;
+  const last = lastPrice(snap), prev = snap?.prevDailyBar?.c, chg = last && prev ? (last / prev - 1) * 100 : null;
   return (
     <li>
       <button type="button" onClick={() => open(r.ticker)}>
