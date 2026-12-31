@@ -30,3 +30,22 @@ export function spotAt<T extends NamedSpot>(spots: readonly T[], x: number, y: n
   }
   return best;
 }
+
+export interface NameBox { x: number; y: number; w: number; h: number }
+export type NameSide = "right" | "left" | "above" | "below";
+const SIDES: readonly NameSide[] = ["right", "left", "below", "above"];
+export const boxesMeet = (a: NameBox, b: NameBox): boolean => a.x < b.x + b.w && a.x + a.w > b.x && a.y < b.y + b.h && a.y + a.h > b.y;
+
+/** Where a name goes beside its symbol: the first side that is clear of everything written so far, trying the side it had
+ *  last so names do not hop about while the view turns. Null where there is no room: the symbol stands without it. */
+export function placeName(s: { x: number; y: number }, r: number, w: number, taken: readonly NameBox[], last?: NameSide): { box: NameBox; side: NameSide } | null {
+  const h = 15, at = (side: NameSide): NameBox => ({
+    x: side === "right" ? s.x + r + 1 : side === "left" ? s.x - r - 1 - w : s.x - w / 2,
+    y: side === "above" ? s.y - r - h : side === "below" ? s.y + r : s.y - 8, w, h,
+  });
+  for (const side of last ? [last, ...SIDES.filter((x) => x !== last)] : SIDES) {
+    const box = at(side);
+    if (!taken.some((b) => boxesMeet(box, b))) return { box, side };
+  }
+  return null;
+}

@@ -7,7 +7,7 @@ import zlib from "zlib";
 import {
   parseMetarCsv, parseTafXml, parseStations, windFromRaw, ceilingOf, splitCsvLine, pushRing, trendPoint,
   refreshAirportWx, airportWxSnapshot, airportWxDetail, airportWxWind, resolveStationId, loadState, parseHistoryJson,
-  altimeterRows, backfillRing, _resetAirportWxForTests, METAR_CSV_URL, TAF_XML_URL, STATIONS_JSON_URL, RING_MAX, BACKFILL_PER_MIN,
+  altimeterRows, cloudBaseRows, backfillRing, _resetAirportWxForTests, METAR_CSV_URL, TAF_XML_URL, STATIONS_JSON_URL, RING_MAX, BACKFILL_PER_MIN,
   type TrendPoint,
 } from "./airportWx";
 import { metarFetcher } from "./procedures";
@@ -173,4 +173,19 @@ test("altimeterRows: what each airport reports, without old reports, typing erro
   const rows = altimeterRows([o(40.64, -73.76, 995.7), o(40.78, -73.87, 996), o(40.69, -74.17, 996.4), o(40.85, -74.06, 996.2), o(41.07, -73.71, 1096 - 61), // the last is 39 hPa off all its neighbors
     o(35.22, -80.95, 1012.3), o(39.85, -104.66, null), o(25.79, -80.32, 1015.7, 5), o(-33.9, 151.2, 820)], now);
   assert.deepEqual(rows, [4064, -7376, 9957, 4078, -7387, 9960, 4069, -7417, 9964, 4085, -7406, 9962, 3522, -8095, 10123]);
+});
+
+test("cloudBaseRows: the lowest layer that covers a real part of the sky, never an old report or a station with no place", () => {
+  const now = Date.parse("2026-12-16T09:05:00.000Z"), rows = cloudBaseRows(parseMetarCsv(CSV).values(), now), of = (id: string) => rows.find((r) => r[0] === id);
+  assert.deepEqual(of("CYQZ"), ["CYQZ", 53.027, -122.506, 300, "OVC", 548, Date.parse("2026-12-16T08:49:00.000Z")]);
+  assert.equal(of("KJFK")?.[3], 7500, "a few clouds at 3,700 ft are not the base of the overcast");
+  assert.equal(of("KQFX"), undefined, "-99.99 and 9999 m stand for an unknown place");
+  assert.equal(of("NCPL"), undefined);
+  assert.equal(of("KJDN"), undefined, "said nothing about the sky");
+  assert.deepEqual(cloudBaseRows(parseMetarCsv(CSV).values(), now + 3 * 3600_000), []);
+});
+test("cloudBaseRows: only a few clouds, or a sky hidden by fog, still give a height", () => {
+  const now = 1_798_489_200_000, o = (id: string, sky: unknown[], vertVisFt: number | null = null) => ({ id, lat: 40, lon: -75, elevM: 10, t: now - 60_000, sky, vertVisFt }) as unknown as Parameters<typeof cloudBaseRows>[0] extends Iterable<infer M> ? M : never;
+  const rows = cloudBaseRows([o("A", [{ cover: "FEW", baseFt: 2500 }, { cover: "FEW", baseFt: 1200 }]), o("B", [], 200), o("C", [{ cover: "BKN", baseFt: 9000 }, { cover: "SCT", baseFt: 3000 }]), o("D", [{ cover: "CLR", baseFt: null }])], now);
+  assert.deepEqual(rows.map((r) => [r[0], r[3], r[4]]), [["A", 1200, "FEW"], ["B", 200, "OVX"], ["C", 3000, "SCT"], ["D", null, "CLR"]], "a clear sky is a report with no height");
 });
