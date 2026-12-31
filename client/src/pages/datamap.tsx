@@ -3600,7 +3600,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
     const read = () => {
       if (kind === "moonsite") return surfaceSiteCard(id);
       const b = spaceHandleRef.current?.getBodyCard(id);
-      return b ? bodyCard(b) : null;
+      return b ? bodyCard(b) : spaceHandleRef.current?.getDeepCard(id) ?? null;    // a star, the middle of the galaxy
     };
     const card = read(), site = kind === "moonsite" ? LUNAR_SITES.find((x) => x.id === id) ?? marsSite(id) : null;
     if (!card) return;
@@ -20024,7 +20024,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
                     { key: "galaxy", name: "Milky Way", icon: <Sparkles size={15} />,
                       on: celGalaxy, toggle: () => setMilkyWayPref(!celGalaxy),
                       status: celGalaxy
-                        ? "on — fades in past 8 AU camera altitude"
+                        ? "In 3D. Shows once you leave the Earth and the Moon; zoom all the way out to see the whole galaxy"
                         : "off — black sky (honest: no decorative stars)" },
                     { key: "grid", name: "Ecliptic grid", icon: <Grid3x3 size={15} />,
                       on: celGrid, toggle: () => setEclipticGridPref(!celGrid),

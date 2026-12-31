@@ -33,6 +33,9 @@ export interface DeepView {
   lowPower: boolean;
   /** names are wanted (the panel's Labels switch). */
   labels: boolean;
+  /** 0..1: the panel's Milky Way and Stars switches, and the sky's fade near the Earth (1 when left out). */
+  gas?: number;
+  stars?: number;
 }
 
 export type DeepKind = "star" | "system" | "planet" | "blackhole" | "nebula" | "cluster" | "galaxy" | "place";

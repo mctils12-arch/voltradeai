@@ -285,6 +285,13 @@ import { drawSiteGlyph, GLYPH_HIT_R } from "./lunarSymbols.js";
 import { boxesMeet, placeName, spotAt, type NameBox, type NamedSpot, type NameSide } from "./spaceTargets.js";
 import { shootEase, shootPath, shootPoint, type ShootPath } from "./shootPath.js";
 import { edgedText, spaceFont } from "./spaceText.js";
+// everything past the planets: the 3D Milky Way, the real stars, and how the view behaves out there
+import {
+  DEEP_MAX_M, FOLD_M, LY_FROM_M, SKY_FROM_M, deepUp, drawNames, drawRings, farGain, fmtLightYears, liftOut, lookDrift, skyShare, undrift,
+} from "../galaxy/spaceDeep";
+import { LY_M, type DeepTarget, type DeepView } from "../galaxy/types";
+import type { DeepSky } from "../galaxy/deepSky";
+import type { SpaceCard } from "./spaceCards";
 import { fmtDateTime, getTimeMode } from "../timeDisplay.js";
 
 // B2 scale system: the user-controlled layout mapping is re-exported so the
@@ -1087,7 +1094,9 @@ export function layoutLabelStacks(
 export function fmtSpaceDistance(meters: number): string {
   if (meters < SMALL_M) return fmtMeters(meters, 0);           // beside a lander: feet or metres
   if (meters < 0.01 * AU_M) return fmtKm(meters / 1000, meters < 16_000 ? 1 : 0).replace(/^\d{4,}/, (n) => Number(n).toLocaleString("en-US"));
+  if (meters >= LY_FROM_M) return fmtLightYears(meters);
   const au = meters / AU_M;
+  if (au >= 1000) return `${Math.round(au).toLocaleString("en-US")} AU`;
   return `${au.toFixed(au >= 10 ? 1 : au >= 1 ? 2 : 3)} AU`;
 }
 
@@ -1139,7 +1148,10 @@ export function spaceScaleBar(
   const maxM = mpp * maxWidthPx;
   let unitM: number;
   let suffix: string;
-  if (maxM >= SCALE_BAR_AU_SWITCH_M) {
+  if (maxM >= LY_FROM_M) {
+    unitM = LY_M;
+    suffix = " light years";
+  } else if (maxM >= SCALE_BAR_AU_SWITCH_M) {
     unitM = AU_M;
     suffix = " AU";
   } else if (maxM < SMALL_M) {
@@ -1156,7 +1168,7 @@ export function spaceScaleBar(
   const label =
     nice >= 1000
       ? `${nice.toLocaleString("en-US")}${suffix}`
-      : `${Number(nice.toFixed(3))}${suffix}`; // 0.02 AU stays "0.02", never "0.020"
+      : `${Number(nice.toFixed(3))}${nice === 1 && unitM === LY_M ? " light year" : suffix}`; // 0.02 AU stays "0.02", never "0.020"
   return { widthPx: (nice * unitM) / mpp, label };
 }
 
@@ -1448,6 +1460,8 @@ export interface SpaceFrameOptions {
    *  the 8 planets). Must contain exactly one emissive body (the light
    *  source) and at most one mapAnchor body. */
   bodies?: SpaceBodyDef[];
+  /** deep space (default: ../galaxy, fetched once the camera leaves the Earth and the Moon; null = the flat sky stays). */
+  loadDeep?: (() => Promise<(onUpdate: () => void) => DeepSky | null>) | null;
   /** the GPU Moon (default: mountMoonGlobe; the camera test puts a stand-in here, which needs no graphics chip). */
   mountMoon?: typeof mountMoonGlobe;
   /** the same for Mars. */
@@ -1541,6 +1555,8 @@ export interface SpaceFrameHandle {
   projectSkyRaDec(raDeg: number, decDeg: number): { x: number; y: number; front: boolean };
   /** display-ready card data for a body at the frame's current instant. */
   getBodyCard(id: string): BodyCardInfo | null;
+  /** the card of something past the planets: a star, the middle of the galaxy. */
+  getDeepCard(id: string): SpaceCard | null;
   getState(): SpaceFrameState;
   dispose(): void;
 }
@@ -1646,6 +1662,9 @@ export interface SpaceFrameState {
   /** Apollo landing-site markers as drawn (click → site card + fly-to).
    *  Circular hit targets; empty whenever the Moon face is not showing. */
   siteRects: NamedSpot[];
+  /** what can be tapped past the planets, as drawn, and whether the 3D sky is on. */
+  deepSpots: NamedSpot[];
+  deep: { ready: boolean; opacity: number; busy: boolean };
   /** where the view's middle is, CSS px from the canvas's own (a card pushes it aside). */
   middle: { x: number; y: number };
   view: SpaceView | null;
@@ -1694,6 +1713,8 @@ interface FlightState {
   turnDeg: number;
   /** the way to another body (shootPath.ts); null for a hop on the one the camera is at. */
   way: ShootPath | null;
+  /** where the camera looked beside the place it left: from far out that slides to the middle of the galaxy (lookDrift). */
+  lift: Vec3;
 }
 
 type SurfaceSite = LunarSite | MarsSite;
@@ -1719,10 +1740,13 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   canvas.style.pointerEvents = "none"; // input rides the container (bubbling)
   container.insertBefore(canvas, container.firstChild);
   const ctx = canvas.getContext("2d");
+  // the 3D sky lies under this canvas, which is cleared and not painted black while it is on
+  let deep: DeepSky | null = null, deepAsked = false, deepFailed = opts.loadDeep === null, deepBusy = false, deepShown = 0;
+  let UP: Vec3 = CAMERA_UP_ECL;      // turns to the galaxy's own north on the way out (deepUp)
 
   // ── the registry: which bodies exist, who lights them, who carries the
   // live map (Earth today) — declaration, not architecture ──
-  const defs = opts.bodies && opts.bodies.length ? opts.bodies : defaultBodyRegistry();
+  const defs = [...(opts.bodies && opts.bodies.length ? opts.bodies : defaultBodyRegistry())];
   const defById = new Map(defs.map((d) => [d.id, d] as const));
   const sunDef = defs.find((d) => d.emissive) ?? defs[0];
   const anchorDef = defs.find((d) => d.mapAnchor === "maplibre") ?? defs[0];
@@ -1761,6 +1785,42 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     }
     return layoutMemo.pos;
   };
+  // ── FAR TARGETS: a star, a black hole, a galaxy joins the registry while the camera flies to it or is at it, so that
+  // flights, zoom, Back and the plate work on it as on a planet. It is drawn by the deep sky, never here. ──
+  const far = new Map<string, DeepTarget>();
+  function adopt(id: string): boolean {
+    if (far.has(id)) return true;
+    const t = deep?.target(id);
+    if (!t) return false;
+    const out = [...far.keys()].filter((k) => k !== focusId && k !== flight?.fromId && k !== flight?.toId);
+    for (const k of out) {
+      far.delete(k); defById.delete(k); delete trueMemo.pos[k]; delete layoutMemo.pos[k];
+      defs.splice(defs.findIndex((d) => d.id === k), 1); scaleInput.splice(scaleInput.findIndex((d) => d.id === k), 1);
+    }
+    const d: SpaceBodyDef = { id, name: t.name, radiusKm: t.radiusM / 1000, color: "#ffffff", mapAnchor: null, ephemeris: (at: number) => t.at(at) };
+    far.set(id, t); defs.push(d); defById.set(id, d);
+    scaleInput.push({ id, parentId: null, pos: v3(0, 0, 0) });
+    layoutMemo.pos[id] = v3(0, 0, 0);
+    trueMemo.t = layoutMemo.t = Number.NaN;
+    return true;
+  }
+  /** a body of ours: from far out the view of it is a view of the galaxy. */
+  const atHome = (id: string): boolean => !far.has(id);
+  function askDeep(): void {
+    if (deepAsked || deepFailed) return;
+    deepAsked = true;
+    const load = opts.loadDeep ?? (async () => (await import("../galaxy/index")).mountGalaxy);
+    load().then((mk) => {
+      if (disposed) return;
+      deep = mk(() => kick());
+      if (!deep) throw new Error("no WebGL2");
+      deep.canvas.className = "vt-space-deep";
+      deep.canvas.style.cssText = "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;background:#020409;opacity:0";
+      container.insertBefore(deep.canvas, canvas);
+      kick();
+    }).catch((e) => { deepFailed = true; texman.wantMilkyWay(); console.error("[space] no 3D sky, the flat one stays", e); kick(); });
+  }
+
   // rendered disc from the true radius at the LAYOUT distance, through the
   // B2 size pipeline (anchor exempt, Sun capped, apparent cap; s=1 identity;
   // reference response curve m^0.78·rel^−0.22 — rel in Earth radii)
@@ -1838,7 +1898,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       if (!c || !pp) continue;
       // skip when the whole local orbit is sub-pixel from here
       const pDist = Math.hypot(pp.x - camPos.x, pp.y - camPos.y, pp.z - camPos.z);
-      if (def.parentId && pDist > 0 && (c.maxR / pDist) * k < 2) continue;
+      if (pDist > 0 && (c.maxR / pDist) * k < 2) continue;
       c2d.strokeStyle = pathStroke(def.color, trail ? 0.7 : 0.3);
       c2d.beginPath();
       if (trail) c.draw(c2d, view, pp.x, pp.y, pp.z, timeMs, pos[def.id], timeMs - (c.periodMs * TRAIL_ARC_DEG) / 360, timeMs);
@@ -2270,6 +2330,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   const canTilt = (): boolean => globeOn(focusId);
 
   function floorDistM(id: string, n: Vec3): number {
+    const t = far.get(id);
+    if (t) return t.nearM;
     if (!globeOn(id)) return MIN_ZOOM_RADII * radiusM(id);
     const ll = lonLatOf(id, n);
     const usual = solids[id].minAltM(ll.lonDeg, ll.latDeg, perspectiveScalePx(fovDeg, cssSize().h));
@@ -2278,8 +2340,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   /** Camera offset from a body's centre, and its axes. The lean backs off by itself when a mountain would be in it. */
   function poseOffset(id: string, n: Vec3, d: number, R: number, tilt: number, heading: number): { off: Vec3; basis: CamBasis; tilt: number } {
-    if (tilt < 0.01 && Math.abs(heading) < 0.01) return { off: scale3(n, d), basis: camBasis(n, CAMERA_UP_ECL), tilt: 0 };
-    const at = (t: number) => surfaceCamera({ n, dist: d, tiltDeg: t, headingDeg: heading }, R, CAMERA_UP_ECL);
+    if (tilt < 0.01 && Math.abs(heading) < 0.01) return { off: scale3(n, d), basis: camBasis(n, UP), tilt: 0 };
+    const at = (t: number) => surfaceCamera({ n, dist: d, tiltDeg: t, headingDeg: heading }, R, UP);
     // 250 m of air under the camera, and beside a lander a tenth of the way to it
     const low = Math.max(0, Math.min(1, (400 - (d - R)) / 250));
     const room = Math.max(250 * (1 - low) + 0.1 * (d - R) * low, 0.04 * (d - R));
@@ -2301,14 +2363,16 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     }
     return { ...c, tilt: t };
   }
+  const driftNow = (): Vec3 => (atHome(focusId) ? lookDrift(dist) : ORIGIN);
   /** the camera in force (no flight): offset from the focus body's centre, and its axes. */
   function poseNow(): { off: Vec3; basis: CamBasis; tilt: number } {
     if (!overGround(focusId)) {
-      const basis = Math.abs(headingDeg) < 0.01 ? camBasis(dir, CAMERA_UP_ECL)
-        : surfaceCamera({ n: dir, dist, tiltDeg: 0, headingDeg }, radiusM(focusId), CAMERA_UP_ECL).basis;
-      return { off: add(focusOff, scale3(dir, dist)), basis, tilt: 0 };
+      const basis = Math.abs(headingDeg) < 0.01 ? camBasis(dir, UP)
+        : surfaceCamera({ n: dir, dist, tiltDeg: 0, headingDeg }, radiusM(focusId), UP).basis;
+      return { off: add(add(focusOff, scale3(dir, dist)), driftNow()), basis, tilt: 0 };
     }
-    return poseOffset(focusId, dir, dist, pivotR(focusId, dir), tiltDeg, headingDeg);
+    const p = poseOffset(focusId, dir, dist, pivotR(focusId, dir), tiltDeg, headingDeg);
+    return { ...p, off: add(p.off, driftNow()) };
   }
   const wrap180 = (v: number): number => ((v % 360) + 540) % 360 - 180;
   /** How far a view is turned from a body's own north, as a map's bearing; null for a body with no known axis. */
@@ -2319,9 +2383,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     return wrap180(-Math.atan2(dot(Z, basis.r), dot(Z, ahead)) * RAD);
   }
   /** the heading that puts a body's north up. */
-  const northHeading = (id: string, n: Vec3): number => -(bearingOf(id, n, camBasis(n, CAMERA_UP_ECL)) ?? 0);
+  const northHeading = (id: string, n: Vec3): number => -(bearingOf(id, n, camBasis(n, UP)) ?? 0);
   /** the heading of a view whose up is `u` over ground point `n`. */
-  const headingOf = (n: Vec3, u: Vec3): number => { const b = camBasis(n, CAMERA_UP_ECL); return Math.atan2(dot(u, b.r), dot(u, b.u)) * RAD; };
+  const headingOf = (n: Vec3, u: Vec3): number => { const b = camBasis(n, UP); return Math.atan2(dot(u, b.r), dot(u, b.u)) * RAD; };
   const nearGround = (): boolean => overGround(focusId) && tiltWeight(dist, radiusM(focusId)) > 0;
   /** a flight's camera at time `raw` (0..1), relative to the moving point it looks at. */
   function flightPose(f: FlightState, raw: number): { off: Vec3; basis: CamBasis; dir: Vec3; dist: number; tilt: number; heading: number; on: { gone: number; left: number } } {
@@ -2342,14 +2406,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     }
     const tilt = Math.min(f.fromTilt + (f.toTilt - f.fromTilt) * s, leanCeilingDeg(d, R));
     // the view keeps its turn along the way (a path over a pole would spin it), and what is left to turn is spread evenly
-    const heading = keepTurn(f.fromDir, n, f.fromHeading, CAMERA_UP_ECL, 1) + f.turnDeg * sTurn;
+    UP = deepUp(d, CAMERA_UP_ECL);
+    const heading = keepTurn(f.fromDir, n, f.fromHeading, UP, 1) + f.turnDeg * sTurn;
     const o = poseOffset(f.toId, n, d, R, tilt, heading);
     return { off: o.off, basis: o.basis, dir: n, dist: d, tilt, heading, on: on ?? { gone: s, left: 1 - s } };
   }
   /** where a flight's camera is, among `pos`: counted from the nearer end, or it would jump at a star. */
   const flightAt = (f: FlightState, fp: { off: Vec3; on: { gone: number; left: number } }, pos: Record<string, Vec3>): Vec3 => {
     const p = shootPoint(pos[f.fromId], pos[f.toId], fp.on);
-    return add(pos[p.end === "from" ? f.fromId : f.toId], add(p.v, fp.off));
+    return add(pos[p.end === "from" ? f.fromId : f.toId], add(add(p.v, scale3(f.lift, fp.on.left)), fp.off));
   };
 
   // ── sprite cache: per-body shaded sphere, keyed on quantized size+light ──
@@ -3128,6 +3193,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
   // in progress first, freezing its blended camera as the new start) ──
   function beginFlight(toId: string, o?: { view?: SpaceView;  toDist?: number; toDir?: Vec3; exitOnArrival?: boolean; siteClaim?: boolean; toTilt?: number }): void {
     cancelFlight();
+    const lift = driftNow(), t = far.get(toId);
     ensureGlobe(toId);    // its maps load while the camera travels
     // a fly-to lands looking at the target body's centre — drop any
     // zoom-to-cursor / pan look-at offset carried from the prior focus
@@ -3155,28 +3221,30 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // distance in that case.
       const outbound = sub(to, from);
       const away = len3(outbound) > 1 ? norm3(outbound) : dir;
-      toDir = rotateAbout(away, camBasis(away, CAMERA_UP_ECL).u, ARRIVAL_LOOKBACK_OFFSET_DEG);
+      toDir = rotateAbout(away, camBasis(away, UP).u, ARRIVAL_LOOKBACK_OFFSET_DEG);
       // The Moon and Mars: straight in, to the face you came toward (from Earth, the one everybody knows, with most of the
       // landings), turned toward the Sun until at least half of it is lit. Swinging past it kept the Moon off the
       // screen for most of the flight and then spun it into view (owner, 2026-12-29).
       if (solids[toId] && len3(outbound) > 1) toDir = litArrivalDir(scale3(away, -1), norm3(sub(pos[sunDef.id], to)), 0.5);
+      if (t?.from) toDir = norm3(t.from(timeMs));
       const { w, h } = cssSize();
-      toDist = o?.toDist ?? Math.max(
+      toDist = o?.toDist ?? (t ? Math.max(t.viewM, (2.1 * t.radiusM * perspectiveScalePx(fovDeg, h)) / (w * freeW)) : Math.max(
         MIN_DISTANCE_RADII * radiusM(toId),
         distanceForDiscPx(
           radiusM(toId),
           FRAME_DISC_FRACTION * Math.min(w * freeW, h * freeH),
           perspectiveScalePx(fovDeg, h),
         ),
-      );
+      ));
     }
     const swing = Math.acos(Math.max(-1, Math.min(1, dot(dir, toDir)))) * RAD;
     // north up on arrival, except at a site near a pole, where any way is as good and a turn is only a turn
-    const kept = keepTurn(dir, toDir, headingDeg, CAMERA_UP_ECL, 1);
+    const upEnd = deepUp(toDist, CAMERA_UP_ECL);
+    const kept = keepTurn(dir, toDir, headingDeg, upEnd, 1);
     const north = solids[toId] ? northHeading(toId, toDir) : 0;   // (another planet keeps its lean against the orbits)
-    const toHeading = o?.siteClaim ? north + wrap180(kept - north) * keepTurnShare(toDir, CAMERA_UP_ECL) : north;
+    const toHeading = o?.siteClaim ? north + wrap180(kept - north) * keepTurnShare(toDir, upEnd) : north;
     headGoal = leanGoal = null;
-    const way = toId === focusId ? null : shootPath(len3(sub(to, from)), Math.max(1, dist - pivotR(focusId, dir)), Math.max(1, toDist - pivotR(toId, toDir)), swing);
+    const way = toId === focusId ? null : shootPath(len3(sub(to, add(from, lift))), Math.max(1, dist - pivotR(focusId, dir)), Math.max(1, toDist - pivotR(toId, toDir)), swing);
     flight = {
       fromId: focusId,
       toId,
@@ -3193,6 +3261,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       toHeading,
       turnDeg: toHeading - kept,
       way,
+      lift,
     };
     zoomHold = null;
     setView(o?.exitOnArrival ? null : o?.view ?? "fly");
@@ -3229,9 +3298,10 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       headingDeg = fp.heading;
     } else {
       // re-anchor the frozen pose on the new focus body
-      const rel = sub(cam, pos[focusId]);
-      dist = Math.max(len3(rel), (overGround(focusId) ? MIN_ZOOM_RADII : MIN_DISTANCE_RADII) * radiusM(focusId));
-      dir = norm3(rel);
+      const rel = sub(cam, pos[focusId]), look = atHome(focusId) ? undrift(rel) : { dir: norm3(rel), dist: len3(rel) };
+      dist = Math.max(look.dist, far.get(focusId)?.nearM ?? (overGround(focusId) ? MIN_ZOOM_RADII : MIN_DISTANCE_RADII) * radiusM(focusId));
+      dir = look.dir;
+      UP = deepUp(dist, CAMERA_UP_ECL);
       tiltDeg = 0;
       headingDeg = headingOf(dir, fp.basis.u);
     }
@@ -3261,6 +3331,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     for (const b of Object.values(solids)) b.drew = b.busy = false;
     nearId = null;
     turnWithGround();
+    if (!flight) UP = deepUp(dist, CAMERA_UP_ECL);
     // on the way out the lean goes for good, so the next zoom in stays straight
     if (!flight && tiltDeg > 0 && overGround(focusId)) tiltDeg = Math.min(tiltDeg, leanCeilingDeg(dist, radiusM(focusId)));
 
@@ -3321,8 +3392,6 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     // REAL Yale BSC bright stars (starCatalog.ts) as they leave the inner
     // solar system. Both are the one real sky, at true directions through the
     // real galactic/ecliptic frame — never a fabricated random starfield. ──
-    ctx.fillStyle = "#020409";
-    ctx.fillRect(0, 0, w, h);
     // low over a body the ground fills the view: nothing behind it is worth drawing
     const skyHidden = solidIds.some((id) => globeOn(id) && [[0, 0], [w, 0], [0, h], [w, h]].every(([x, y]) =>
       raycastSphere(camPos, screenRayDir(x, y, kNow, cx, cy, basis), pos[id], radiusM(id) - solids[id].deepM) !== null));
@@ -3330,23 +3399,44 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     const easeDt = lastDrawAt ? nowDraw - lastDrawAt : 1e9;
     lastDrawAt = nowDraw;
     const camAUtrue = len3(camTrue) / AU_M;
+    // THE 3D SKY (galaxy/): fetched once the Earth and the Moon are behind you, on its own canvas under this one
+    const earthM = len3(sub(camTrue, posT[anchorDef.id]));
+    if (earthM > SKY_FROM_M && (milkyOn || starsOn)) askDeep();
+    const share = skyShare(earthM), gas = milkyOn ? share : 0, points = starsOn ? share : 0;
+    let deepView: DeepView | null = null;
+    deepBusy = false;
+    if (deep) {
+      const on = !skyHidden && Math.max(gas, points) > 0.003;
+      deepShown = on ? Math.max(gas, points) : 0;
+      if (on) {
+        const moving = !!flight || dragging || pinchDist > 0 || zoomEaseActive() || camView === "orbit" || midMoving() || headGoal !== null || nowDraw - lastInputAt < 120
+          || Math.abs(orbitVelYaw) > ORBIT_INERTIA_EPS_DEG || Math.abs(orbitVelPitch) > ORBIT_INERTIA_EPS_DEG;
+        deepView = { cam: camTrue, basis, k: kNow, cx, cy, w, h, dpr: surfacePixelRatio(), timeMs, moving, lowPower: false, labels: labelsOn, gas, stars: points };
+        deepBusy = deep.render(deepView, deepShown);
+      }
+      const o = on && deep.ready ? "1" : "0";
+      if (deep.canvas.style.opacity !== o) deep.canvas.style.opacity = o;
+    }
+    const deepOn = !!deep?.ready && deepShown > 0;
+    if (deepOn) ctx.clearRect(0, 0, w, h);
+    else { ctx.fillStyle = "#020409"; ctx.fillRect(0, 0, w, h); }
     const milkyTarget = milkyOn ? milkyWayOpacity(camAUtrue) : 0;
     if (easeDt > 1000) milkyShown = milkyTarget;
     else milkyShown += (milkyTarget - milkyShown) * (1 - Math.exp(-easeDt / MILKY_WAY_EASE_MS));
     if (Math.abs(milkyTarget - milkyShown) < 0.005) milkyShown = milkyTarget;
     milkyEasePending = Math.abs(milkyTarget - milkyShown) > 0.01;
-    if (skyHidden) skyRenderPending = false;
+    if (skyHidden || !deepFailed) skyRenderPending = false;
     else drawMilkyWay(w, h, basis);
     // real bright stars fade in EARLIER than the faint galactic glow (they pop
     // as the camera leaves the inner system); lazily loaded once the field
     // would show, additively composited over the panorama.
     const starTarget = starsOn ? starFieldOpacity(camAUtrue) : 0;
-    if (starTarget > 0) ensureStars();
+    if (starTarget > 0 && deepFailed) ensureStars();
     if (easeDt > 1000) starsShown = starTarget;
     else starsShown += (starTarget - starsShown) * (1 - Math.exp(-easeDt / MILKY_WAY_EASE_MS));
     if (Math.abs(starTarget - starsShown) < 0.005) starsShown = starTarget;
     starEasePending = Math.abs(starTarget - starsShown) > 0.01;
-    if (!skyHidden) drawStarfield(w, h, basis, kNow, cx, cy);
+    if (!skyHidden && deepFailed) drawStarfield(w, h, basis, kNow, cx, cy);
 
     // ── ecliptic grid (default OFF): AU rings + bearing spokes ──
     if (gridOn && !skyHidden) drawEclipticGrid(ctx, pos[sunDef.id], camPos, basis, kNow, cx, cy, w, h);
@@ -3386,8 +3476,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     drawn.sort((a, b) => b.layoutDistM - a.layoutDistM);
 
     const margin = 60;
+    const sunD = drawn.find((d) => d.id === sunDef.id)!, farOut = sunD.distM > FOLD_M;
     const onScreen = drawn.filter(
-      (d) => !d.behind && d.p.x > -margin && d.p.x < w + margin && d.p.y > -margin && d.p.y < h + margin,
+      (d) => !far.has(d.id) && !(farOut && d.id !== sunDef.id) && !d.behind && d.p.x > -margin && d.p.x < w + margin && d.p.y > -margin && d.p.y < h + margin,
     );
     // close to a body its CENTRE can be far off screen, or behind a leaning camera, while its ground fills the view
     const moonD = drawn.find((x) => x.id === "moon");
@@ -3787,7 +3878,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const moonsNote = folded ? ` · +${folded} moon${folded > 1 ? "s" : ""}` : "";
       // reference label typography: bright name, dim real-distance readout
       // (the number is the TRUE camera→body distance — never layout space)
-      const name = defById.get(d.id)!.name;
+      const name = farOut && isSunBody ? "Solar system" : defById.get(d.id)!.name;
       const dim = ` · ${fmtSpaceDistance(d.distM)}${extra}${moonsNote}`;
       const nameW = ctx.measureText(name).width, dimW = ctx.measureText(dim).width;
       // beside the Moon's own names it goes to the other side of its body, or waits until there is room
@@ -3801,6 +3892,15 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // the label text is a fly-to hit target (reference: click a label)
       labelRects.push({ id: d.id, x: anchorX, y: ly - 7, w: nameW + dimW, h: 14 });
     });
+
+    // ── past the planets: distance rings, and the names of what is out there ──
+    let deepSpots: NamedSpot[] = [];
+    if (deepOn && deepView) {
+      const boxes: NameBox[] = [{ x: 60, y: 6, w: 260, h: 54 }, { x: 0, y: h - 48, w: 140, h: 48 }, ...labelRects, ...siteBoxes];
+      if (orbitsOn) drawRings(ctx, deepView, boxes);
+      deepSpots = drawNames(ctx, deepView, deep!.spots(deepView), boxes, flight ? "" : focusId);
+      ctx.font = spaceFont(12);
+    }
 
     // ── chrome (x=72 clears the page's left button rail; the bottom-left
     // caption slot is free because the parent hides the map-meta overlays
@@ -3829,6 +3929,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         const tId = flight ? flight.toId : focusId;
         const dC = flight ? len3(sub(camTrue, posT[flight.toId])) : focus.distM;
         const up = scale3(sub(camPos, pos[tId]), 1 / (len3(sub(camPos, pos[tId])) || 1));
+        if (far.has(tId) || dC > FOLD_M) return `${flight ? "Flying to " : ""}${far.has(tId) ? hudName : "Solar system"} · ${fmtSpaceDistance(dC)} away`;
         return `${flight ? "Flying to " : ""}${hudName} · ${fmtSpaceDistance(Math.max(0, dC - pivotR(tId, up)))} up`;
       })();
     ctx.font = spaceFont(13, 600);
@@ -3848,7 +3949,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const credits: SpaceCaption["credits"] = [];
       for (const id of solidIds) if (solids[id].drew && drawn.find((x) => x.id === id)!.discPx >= 160) credits.push(...globeOf(id)!.credits());
       if (moonPatchDrewThisFrame && moonCreditOn && patchCreditText) credits.push({ text: patchCreditText });
-      if (milkyShown > 0.02) credits.push({ text: MILKY_WAY_CREDIT });
+      if (deepOn && deepView) credits.push(...deep!.credits(deepView));
+      else if (deepFailed && milkyShown > 0.02) credits.push({ text: MILKY_WAY_CREDIT });
       const c: SpaceCaption = { credits, trueScale: isTrueScale(scaleSt), squeezePct: Math.round(scaleSt.c * 100), sizeTimes: Math.round(scaleSt.s), sunCap: SUN_SIZE_MULT_CAP };
       const key = JSON.stringify(c);
       if (key !== captionKey) { captionKey = key; opts.onCaption(c); }
@@ -4008,6 +4110,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       },
       labelRects,
       siteRects,
+      deepSpots,
+      deep: { ready: !!deep?.ready, opacity: deepShown, busy: deepBusy },
       middle: { x: midX, y: midY },
       view: camView,
       anchor: anchorOut,
@@ -4089,7 +4193,11 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // focusOffTarget; each frame eases dist (log space) and the look-at
       // offset toward them — maplibre-style momentum, no hard snap. Pan writes
       // focusOff == focusOffTarget so this is a no-op mid-pan.
-      if (!flight) { advanceZoomEase(); goRound(); easeTurn(); }
+      if (!flight) {
+        const was = dist;
+        advanceZoomEase(); goRound(); easeTurn();
+        if (dist > was && atHome(focusId) && !dragging) dir = liftOut(dir, was, dist);
+      }
       easeMiddle();
       inLoop = true;
       try { draw(); } finally { inLoop = false; }
@@ -4097,7 +4205,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // sky fades (milky/star ease) + skyRenderPending (progressive panorama
       // build) + zoomEaseActive (smooth zoom-to-cursor easing to rest)
       const moving = !!flight || coasting || zoomEaseActive() || midMoving() || camView === "orbit" || headGoal !== null || leanGoal !== null || performance.now() - lastInputAt < 200;
-      if (moving || globeBusy() || milkyEasePending || starEasePending || skyRenderPending || orbitsPending) {
+      if (moving || globeBusy() || deepBusy || milkyEasePending || starEasePending || skyRenderPending || orbitsPending) {
         rafId = requestAnimationFrame(loop);
       } else {
         lastLoopAt = 0;
@@ -4205,7 +4313,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const R = pivotR(focusId, dir);
       if (!zoomEaseActive()) { dist = distTarget; zoomHold = null; return; }
       dist = R + smoothZoomStep(Math.max(1, dist - R), Math.max(1, distTarget - R), ZOOM_EASE_ALPHA);
-      if (zoomHold) takePose(holdGround(surfacePose(), R, CAMERA_UP_ECL, liveK(), zoomHold.dx, zoomHold.dy, zoomHold.g));
+      if (zoomHold) takePose(holdGround(surfacePose(), R, UP, liveK(), zoomHold.dx, zoomHold.dy, zoomHold.g));
       return;
     }
     if (!zoomEaseActive()) {
@@ -4235,7 +4343,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   /** clamp a distance to the manual zoom band [the body's floor, MAX]. */
   function clampDist(d: number): number {
-    return Math.min(MAX_CAMERA_DISTANCE_M, Math.max(floorDistM(focusId, dir), d));
+    return Math.min(deep?.ready ? DEEP_MAX_M : MAX_CAMERA_DISTANCE_M, Math.max(floorDistM(focusId, dir), d));
   }
 
   /** Exponential zoom applied to the SURFACE-RELATIVE distance. Multiplying
@@ -4249,7 +4357,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
    *  (dist >> R) it converges to the old dist*g within a fraction of a
    *  notch, so approach/seam behaviour at planetary range is unchanged. */
   function stepDist(d: number, g: number): number {
-    return surfaceRelativeStep(d, pivotR(focusId, dir), g);
+    return surfaceRelativeStep(d, pivotR(focusId, dir), deep?.ready ? g ** farGain(d) : g);
   }
 
   /** the LIVE camera pose (layout space) for a raycast: look-at = focus centre
@@ -4291,9 +4399,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const R = pivotR(focusId, dir);
       // (going round a place, the zoom is toward that place)
       const px = camView === "orbit" ? 0 : mx - w / 2 - midX, py = camView === "orbit" ? 0 : h / 2 + midY - my;
-      const over = !!groundUnder(surfacePose(), R, CAMERA_UP_ECL, liveK(), px, py);
+      const over = !!groundUnder(surfacePose(), R, UP, liveK(), px, py);
       const { dx, dy } = tiltDeg < 0.01 && over ? holdPoint(dist, R, liveK(), px, py) : { dx: px, dy: py };
-      const gHit = g < 1 || dist - R < 0.5 * R ? groundUnder(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy) : null;
+      const gHit = g < 1 || dist - R < 0.5 * R ? groundUnder(surfacePose(), R, UP, liveK(), dx, dy) : null;
       zoomHold = gHit ? { g: gHit, dx, dy } : null;
       kick();
       return;
@@ -4374,7 +4482,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
 
   /** near the ground a drag and its coast go over the ground, in the camera's own directions; elsewhere they orbit. */
   function turnBy(a: number, b: number): void {
-    if (nearGround()) takePose(goOver(surfacePose(), a, b, CAMERA_UP_ECL));
+    if (nearGround()) takePose(goOver(surfacePose(), a, b, UP));
     else applyOrbit(a, b);
   }
 
@@ -4383,7 +4491,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
    *  only widens — roll impossible in both, camBasis rebuilds up). Shared by
    *  live drag and the inertial coast — the ONLY pitch-bounding site. */
   function applyOrbit(yawDeg: number, pitchDeg: number): void {
-    const axis = CAMERA_UP_ECL; // yaw about the ecliptic pole — level = the solar system's plane
+    const axis = UP; // yaw about the ecliptic pole — level = the solar system's plane
     const b = camBasis(dir, axis);
     let nd = rotateAbout(dir, axis, yawDeg);
     nd = rotateAbout(nd, b.r, pitchDeg);
@@ -4440,8 +4548,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       const dy = h / 2 + midY - (cy2 - rect.top);
       const R = pivotR(focusId, dir);
       if (!overGround(focusId)) { /* it turns about its own middle */ }
-      else if (two.g) takePose(holdGround(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy, two.g));
-      else two.g = groundUnder(surfacePose(), R, CAMERA_UP_ECL, liveK(), dx, dy);
+      else if (two.g) takePose(holdGround(surfacePose(), R, UP, liveK(), dx, dy, two.g));
+      else two.g = groundUnder(surfacePose(), R, UP, liveK(), dx, dy);
     }
     two.ang = ang;
     pinchDist = d2;
@@ -4493,7 +4601,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
         const rect = container.getBoundingClientRect();
         two = {
           mode: "?", d0: d2, a0: Math.atan2(b.y - a.y, b.x - a.x) * RAD, ang: 0, cx0: cx2, cy0: cy2,
-          g: overGround(focusId) ? groundUnder(surfacePose(), pivotR(focusId, dir), CAMERA_UP_ECL, liveK(), cx2 - rect.left - w / 2 - midX, h / 2 + midY - (cy2 - rect.top)) : null,
+          g: overGround(focusId) ? groundUnder(surfacePose(), pivotR(focusId, dir), UP, liveK(), cx2 - rect.left - w / 2 - midX, h / 2 + midY - (cy2 - rect.top)) : null,
         };
       }
       twoFingers(a, b);
@@ -4588,7 +4696,9 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       if (b.id === focusId && !flight && nearGround()) continue;
       if (Math.hypot(mx - b.screenX, my - b.screenY) <= Math.max(b.discPx / 2, 10) + 4) best = { id: b.id, d: b.layoutDistM };
     }
-    return best && { body: best.id };
+    // the stars and what else is out there, by their light or their name
+    const star = !best || best.d > LY_M / 100 ? spotAt(lastState.deepSpots, mx, my, touch) : null;
+    return star ? { body: star.id } : best && { body: best.id };
   };
   const onClick = (e: MouseEvent): void => {
     if ((e.target as Element | null)?.closest?.("button, a, .maplibregl-control-container")) return;
@@ -4604,7 +4714,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
     if (hit?.body) {
       if (hit.body === anchorDef.id) flyHome();
       else if (flight?.toId === hit.body) return;                 // the second half of a double click
-      else if (hit.body !== focusId || flight) beginFlight(hit.body);
+      else if (hit.body !== focusId || flight) { if (defById.has(hit.body) || adopt(hit.body)) beginFlight(hit.body); }
       else opts.onFocusBody?.(hit.body);     // already here: its card opens again
       return;
     }
@@ -4700,7 +4810,7 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       draw();
     },
     flyTo(id: string, view: SpaceView = "fly"): void {
-      if (exited || !defById.has(id)) return;
+      if (exited || (!defById.has(id) && !adopt(id))) return;
       if (id === anchorDef.id) return flyHome();
       if (view === "inspect" && overGround(id)) {
         // down to its ground, under where you are looking from
@@ -4806,6 +4916,12 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       lastInputAt = performance.now();
       kick();
     },
+    getDeepCard(id: string): SpaceCard | null {
+      const t = far.get(id) ?? deep?.target(id);
+      if (!t || !deep) return null;
+      const pos = positionsNow(timeMs), cam = flight ? flightAt(flight, flightPose(flight, (performance.now() - flight.startedAt) / flight.durMs), pos) : add(pos[focusId], poseNow().off);
+      return deep.card(id, timeMs, len3(sub(cam, t.at(timeMs))));
+    },
     getBodyCard(id: string): BodyCardInfo | null {
       return bodyCardInfo(id, timeMs);
     },
@@ -4865,6 +4981,8 @@ export function mountSpaceFrame(container: HTMLElement, opts: SpaceFrameOptions)
       // leaving space unloads every texture (the directive's eviction
       // contract; __vtSpaceTexBytes drops to 0 — drive-observable)
       texman.dispose();
+      if (deep) { try { deep.canvas.remove(); } catch { /* detached */ } deep.dispose(); deep = null; }
+      far.clear();
       opts.applyEarthAnchor(null); // release the map canvas (styles reset)
       try { canvas.remove(); } catch { /* detached */ }
     },

@@ -317,6 +317,8 @@ export interface SpaceTextureManager {
   getMoonBump(): TexImage | null;
   getRing(): { color: TexImage; alpha: TexImage } | null;
   getMilkyWay(): TexImage | null;
+  /** the flat picture of the Milky Way is needed after all. */
+  wantMilkyWay(): void;
   /** per-frame moon view report: drives 2k/8k fetch + 8k eviction. */
   noteMoonView(discPx: number, focused: boolean): void;
   stats(): SpaceTexStats;
@@ -454,7 +456,7 @@ export function createSpaceTextureManager(base: string = SPACE_TEXTURE_BASE): Sp
       if (started || disposed) return;
       started = true;
       // hero-first order: sun + moon carry the entry view, ring strips are
-      // tiny, planets follow, the (largest) milky way panorama last
+      // tiny, planets follow
       enqueue("sun", SPACE_TEXTURE_FILES.sun, DECODE_CAPS.low, "1k");
       enqueue("moon", MOON_TIER_FILES["1k"], DECODE_CAPS.low, "1k");
       enqueue("moon:bump", MOON_BUMP_FILE, DECODE_CAPS.low, "1k");
@@ -463,8 +465,9 @@ export function createSpaceTextureManager(base: string = SPACE_TEXTURE_BASE): Sp
       for (const id of ["mercury", "venus", "mars", "jupiter", "saturn", "uranus", "neptune"]) {
         enqueue(id, SPACE_TEXTURE_FILES[id], DECODE_CAPS.low, "1k");
       }
-      enqueue("milkyway", MILKY_WAY_FILE, DECODE_CAPS.milkyway, "2k");
     },
+    // 1.9 MB, and only for a browser that can't draw the 3D one (galaxy/)
+    wantMilkyWay(): void { if (!disposed) enqueue("milkyway", MILKY_WAY_FILE, DECODE_CAPS.milkyway, "2k"); },
     get(id: string): TexImage | null {
       if (id === "moon") {
         return store.get("moon:8k") ?? store.get("moon:2k") ?? store.get("moon") ?? null;

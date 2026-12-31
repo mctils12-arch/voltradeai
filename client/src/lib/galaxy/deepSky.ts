@@ -87,8 +87,8 @@ export function mountDeepSky(onUpdate: () => void, sky: PartMaker, later: readon
     get ready() { return drawn; },
     render(v, alpha) {
       if (gone || gl.isContextLost()) return false;
-      if (v.cam && alpha > 0) ask();
-      const b = v.basis, k = [v.cam.x, v.cam.y, v.cam.z, b.f.x, b.f.y, b.f.z, b.u.x, b.u.y, b.u.z, v.k, v.cx, v.cy, v.w, v.h, v.dpr, v.timeMs, v.moving, alpha].join();
+      if (alpha > 0) ask();
+      const b = v.basis, k = [v.cam.x, v.cam.y, v.cam.z, b.f.x, b.f.y, b.f.z, b.u.x, b.u.y, b.u.z, v.k, v.cx, v.cy, v.w, v.h, v.dpr, v.timeMs, v.moving, alpha, v.gas, v.stars].join();
       size(v);
       if (!stale && !busy && k === key) return false;
       const S = show.ready(), B = bright.ready(), U = blur.ready();

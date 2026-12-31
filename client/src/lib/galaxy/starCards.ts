@@ -52,3 +52,12 @@ export function centreCard(camDistM: number): SpaceCard {
     sourceUrl: "https://www.aanda.org/articles/aa/full_html/2019/05/aa35656-19/aa35656-19.html",
   };
 }
+
+export function galaxyCard(camDistM: number): SpaceCard {
+  const c = centreCard(camDistM);
+  return {
+    ...c, title: "The Milky Way", subtitle: "Our galaxy, a barred spiral", peek: "About 100,000 light years wide",
+    stats: [{ label: "Width", value: "About 100,000 light years" }, { label: "Stars", value: "100 to 400 billion" }, { label: "We are", value: "26,700 light years from the middle" }],
+    facts: [{ label: "The middle is", value: `${lightYears(camDistM / LY_M)} away` }, { label: "One turn at the Sun", value: "About 230 million years" }],
+  };
+}

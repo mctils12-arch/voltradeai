@@ -8,8 +8,9 @@ import { FULL_VERT, bindTex, noiseCube, program, target, canHalfFloat, type Targ
 import { GAS_FRAG, LAY_FRAG, MAP_FRAG, SPARK_FRAG, SPARK_VERT, STAR_FRAG, STAR_VERT } from "./galaxyShaders";
 import { ARMS, CENTRE_M, NEAR, armPoint, dirToGalaxy, fromGalaxy, nearDust, toGalaxy } from "./galaxyModel";
 import { decodeStars, starAt, type StarList, type StarNames } from "./starList";
-import { centreCard, starCard, starRadiusM } from "./starCards";
-import { AU_M, LY_M, PC_M, len, toScreen, type DeepPart, type DeepPartDeps, type DeepSpot, type DeepTarget, type DeepView, type Vec3 } from "./types";
+import { centreCard, galaxyCard, starCard, starRadiusM } from "./starCards";
+import { GAL } from "./frames";
+import { AU_M, LY_M, PC_M, add, len, mul, toScreen, type DeepPart, type DeepPartDeps, type DeepSpot, type DeepTarget, type DeepView, type Vec3 } from "./types";
 
 /** pixels walked while moving, and at rest, computer and phone */
 export const GAS_PIXELS = { move: [170_000, 70_000], rest: [1_500_000, 900_000] } as const;
@@ -27,6 +28,9 @@ export const insideShare = (sunDistM: number): number => 1 - smooth(Math.log(1_2
 /** The made-up sparkle comes in only once the Sun's own sky is behind you. */
 export const sparkShare = (sunDistM: number): number => smooth(Math.log(1_500 * LY_M), Math.log(12_000 * LY_M), Math.log(Math.max(1, sunDistM)));
 
+/** a direction over the disc: degrees round from the Sun's side, degrees up from it */
+const above = (az: number, el: number): Vec3 => { const D = Math.PI / 180, c = Math.cos(el * D); return add(add(mul(GAL.X, c * Math.cos(az * D)), mul(GAL.Y, c * Math.sin(az * D))), mul(GAL.Z, Math.sin(el * D))); };
+
 export function milkyWay({ gl, lowPower, signal, onUpdate }: DeepPartDeps): DeepPart {
   const tier = lowPower ? 1 : 0, half = canHalfFloat(gl);
   const mapP = program(gl, "map", FULL_VERT, MAP_FRAG), gasP = program(gl, "gas", FULL_VERT, GAS_FRAG), layP = program(gl, "lay", FULL_VERT, LAY_FRAG);
@@ -43,7 +47,8 @@ export function milkyWay({ gl, lowPower, signal, onUpdate }: DeepPartDeps): Deep
 
   // ── the stars ──
   let stars: StarList | null = null, names: StarNames | null = null, starVao: WebGLVertexArrayObject | null = null, bufs: WebGLBuffer[] = [], gone = false, asked = false;
-  const things: DeepTarget[] = [{ id: "place:centre", name: "The middle of the Milky Way", kind: "place", at: () => CENTRE_M, radiusM: 30 * LY_M, viewM: 9_000 * LY_M, nearM: 60 * LY_M }];
+  const things: DeepTarget[] = [{ id: "place:centre", name: "The middle of the Milky Way", kind: "place", at: () => CENTRE_M, radiusM: 30 * LY_M, viewM: 9_000 * LY_M, nearM: 60 * LY_M, from: () => above(200, 28) },
+    { id: "place:galaxy", name: "The Milky Way", kind: "place", at: () => CENTRE_M, radiusM: 52_000 * LY_M, viewM: 130_000 * LY_M, nearM: 2_000 * LY_M, from: () => above(195, 52) }];
   const nameOf = new Map<string, number>();
   const load = (): void => {
     if (asked) return;
@@ -128,22 +133,23 @@ export function milkyWay({ gl, lowPower, signal, onUpdate }: DeepPartDeps): Deep
         } else if (fade < FADE_FRAMES) { fade++; busy = fade < FADE_FRAMES; }
         home();
         const t = row >= S.h ? smooth(0, FADE_FRAMES, fade) : 0;
-        if (t < 1 && quick) lay(quick, 1 - t, 1);
-        if (t > 0 && sharp) lay(sharp, t, 1);
+        const g = v.gas ?? 1;
+        if (t < 1 && quick && g > 0) lay(quick, (1 - t) * g, 1);
+        if (t > 0 && sharp && g > 0) lay(sharp, t * g, 1);
       }
       home();
       const view = [2 * v.k / v.w, 2 * v.k / v.h, 2 * v.cx / v.w - 1, 1 - 2 * v.cy / v.h] as const;
       const share = sparkShare(far), k = sparkP.ready();
       if (share > 0 && strip >= MAP_STRIPS && k) {
         gl.useProgram(k.p); gl.bindVertexArray(empty); vec(k.at("cam"), toGalaxy(v.cam)); vec(k.at("right"), dirToGalaxy(v.basis.r)); vec(k.at("up"), dirToGalaxy(v.basis.u)); vec(k.at("fwd"), dirToGalaxy(v.basis.f));
-        gl.uniform4f(k.at("view"), ...view); gl.uniform1f(k.at("dpr"), v.dpr); gl.uniform1f(k.at("gain"), share * tilt); gl.uniform1i(k.at("map"), 0); bindTex(gl, 0, map!.tex);
+        gl.uniform4f(k.at("view"), ...view); gl.uniform1f(k.at("dpr"), v.dpr); gl.uniform1f(k.at("gain"), share * tilt * (v.gas ?? 1)); gl.uniform1i(k.at("map"), 0); bindTex(gl, 0, map!.tex);
         gl.drawArrays(gl.POINTS, 0, SPARKS[tier]); bindTex(gl, 0, null);
       } else if (share > 0 && !k) busy = busy || !sparkP.failed();
       const q = starP.ready();
       if (stars && starVao && q) {
         gl.useProgram(q.p); gl.bindVertexArray(starVao); gl.uniform3f(q.at("cam"), v.cam.x / PC_M, v.cam.y / PC_M, v.cam.z / PC_M);
         vec(q.at("right"), v.basis.r); vec(q.at("up"), v.basis.u); vec(q.at("fwd"), v.basis.f); gl.uniform4f(q.at("view"), ...view);
-        gl.uniform1f(q.at("dpr"), v.dpr); gl.uniform1f(q.at("gain"), 1); gl.uniform1f(q.at("skip"), 0);
+        gl.uniform1f(q.at("dpr"), v.dpr); gl.uniform1f(q.at("gain"), v.stars ?? 1); gl.uniform1f(q.at("skip"), 0);
         // inside the planets the Sun is a body of the space view's own, so its point waits till you are well away
         gl.drawArrays(gl.POINTS, 0, stars.count + (far > 3_000 * AU_M ? 1 : 0));
       } else if (stars && !q) busy = busy || !starP.failed();
@@ -152,7 +158,7 @@ export function milkyWay({ gl, lowPower, signal, onUpdate }: DeepPartDeps): Deep
     },
     spots(v) {
       const out: DeepSpot[] = [], far = len(v.cam);
-      if (stars && names && far < 3_000 * LY_M) {
+      if (stars && names && far < 3_000 * LY_M && (v.stars ?? 1) > 0.5) {
         const fade = 1 - smooth(Math.log(900 * LY_M), Math.log(3_000 * LY_M), Math.log(Math.max(1, far)));
         for (const [i, hip, name] of names.names) {
           const m = mag(i, v.cam);
@@ -173,6 +179,7 @@ export function milkyWay({ gl, lowPower, signal, onUpdate }: DeepPartDeps): Deep
     targets: () => things,
     card(id, _t, camDistM): SpaceCard | null {
       if (id === "place:centre") return centreCard(camDistM);
+      if (id === "place:galaxy") return galaxyCard(camDistM);
       const k = nameOf.get(id);
       if (k === undefined || !stars || !names) return null;
       const [i, hip, name, bayer] = names.names[k];
