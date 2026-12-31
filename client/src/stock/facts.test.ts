@@ -3,7 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
-  dayWords, expectedMoves, fleetOf, insidersOf, leadMove, nextReport, optionsAgainstPast, personName, salesSentence, shortCompany,
+  dayWords, expectedMoves, fleetOf, insidersOf, leadMove, nextReport, optionsAgainstPast, personName, missingQuarter, salesSentence, shortCompany,
   siteName, sitesOf, statementsOf, tabsFor, toneOf, whatToKnow, type GraphReply, type InsiderFiling, type KnowInput,
 } from "./facts";
 import { frameOf, MAP_W, placeLabels, project } from "./usMap";
@@ -100,6 +100,15 @@ test("the company's numbers: years then the newest quarter, balances at the peri
   assert.equal(salesSentence(s), "Sales rose 6% in 2025, and it kept 11 cents of each dollar.");
   assert.deepEqual(statementsOf([]), { columns: [], rows: [], filing: null });
   assert.equal(salesSentence(statementsOf([])), null);
+});
+
+test("a quarter our record lacks is named, once it had time to come out", () => {
+  const at = (...p: string[]) => ({ columns: p.map((period) => ({ period, label: "" })), rows: [], filing: null });
+  assert.equal(missingQuarter(at("CY2025", "CY2026Q2"), NOW), "Q3 2026");
+  assert.equal(missingQuarter(at("CY2025", "CY2026Q3"), NOW), null, "a fourth quarter is reported as the year");
+  assert.equal(missingQuarter(at("CY2025", "CY2026Q2"), Date.parse("2026-11-01")), null);
+  assert.equal(missingQuarter(at("CY2025"), NOW), "Q1 2026");
+  assert.equal(missingQuarter(at(), NOW), null);
 });
 
 test("tabs: no Sites without sites, no Options without the market data licence", () => {

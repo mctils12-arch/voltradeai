@@ -298,6 +298,15 @@ export function statementsOf(facts: readonly CompanyFact[]): Statements {
   const newest = columns.length ? facts.find((f) => f.period === columns[columns.length - 1].period) : undefined;
   return { columns, rows, filing: newest?.filing ?? null };
 }
+/** The quarter after the newest one shown, once a company has had 45 days to report it: our record can lack a filing that is out.
+ *  A fourth quarter is left alone, because companies report the year instead. */
+export function missingQuarter(s: Statements, nowMs: number): string | null {
+  const m = /^CY(\d{4})(?:Q([1-4]))?$/.exec(s.columns[s.columns.length - 1]?.period ?? "");
+  if (!m) return null;
+  const year = Number(m[1]) + (m[2] ? 0 : 1), q = m[2] ? Number(m[2]) + 1 : 1;
+  if (q > 3) return null;
+  return nowMs > Date.UTC(year, q * 3, 1) + 45 * DAY ? `Q${q} ${year}` : null;
+}
 /** "Sales rose 7% in 2025, and it kept 11 cents of each dollar." Only from two full years it reported. */
 export function salesSentence(s: Statements): string | null {
   const sales = s.rows.find((r) => r.label === "Sales"), profit = s.rows.find((r) => r.label === "Profit after everything");
