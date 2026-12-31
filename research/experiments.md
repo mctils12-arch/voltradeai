@@ -3,6 +3,16 @@
 Append-only. Newest at top. Never rewrite history (CLAUDE.md — MEMORY PROTOCOL).
 Each entry: date · change · version tag · backtest result · hypothesis · (later) live-vs-backtest.
 
+## 2026-12-29 (owner-asked, on a call, 18:05 to 18:14 ET) [REPAIR] — AN X CLOSES A CARD AND ALL THAT BELONGS TO IT; SHRUNK, IT IS ONE SMALL BOX (client/src/pages/datamap.tsx, components/FlightProfilePanel.tsx, index.css) (v1.0.2001)
+TERRITORY: T-CLIENT, the map's one detail card. No server file, no data source, no layer.
+ASK (the owner): "I click X on the card … it still shows like a separate card afterwards"; "you have to do it twice to get rid of something"; "you press minimize, and it could just go to that small little one … it doesn't have to pop up the other one with the other one"; "it's any of the cards that when you click on anything".
+FOUND: since 2026-12-15 the card's X only folded it to the selection bar, whose own X ended the selection. Folded, a plane's altitude chart came up beside the bar (on a phone it had been hidden until then), and so did a satellite's camera buttons.
+CHANGED: 1 every X, and Escape, end the selection in one press (endSelection: card, bar, chart, track, ring, follow, satellite camera). This replaces the 2026-12-15 behaviour, at his word. 2 a shrunk card is the bar alone; the chart or the camera buttons come on a button of the bar, stay when he used them himself, and always for a past flight (it is played with them) and on board a satellite (its way off is there). A chart that goes puts the plane back at its live end. 3 a phone's half card has an arrow down that shrinks it; it could only be dragged. 4 the small box on a computer is as wide as what it says. A tap on empty map still shrinks, "Show on map" too. 5 a second tap where the X was lands on nothing for half a second (lib/tapShield.ts): a map button slid under the finger there, or the tap picked what lay below.
+TESTS: detailCard (2 changed); visual_check --page cardclose (new): a plane, a ship, a place, a satellite and a Moon site, each opened, shrunk, opened again, closed from the card, from the bar and with Escape, at 412 x 915, 360 x 780, 780 x 360, 820 x 1180, 1280 x 551 and 1440 x 900; also that an X leaves the middle of the map where it was. --page detailcard follows the new X.
+FALSIFIED BY: anything about the picked thing left on the page after one X.
+ROLLBACK: revert.
+STARVED: no.
+
 ## 2026-12-29 (owner: "It takes me a while to get down to the render. On the moon", "let's see if I can see the rovers") [PRODUCT] — ONE TAP GOES DOWN TO THE LANDER, AND A ROVER BUTTON GOES TO THE PARKED ROVER (client/src/lib/celestial/{spaceFrame,spaceCards,moonCraft,moonGlobe,moonLanders}.ts, datamap.tsx) (v1.0.1997)
 - A tap on a site with a 3D craft goes all the way down to it in one flight of about 3 seconds. It used to stop 95 km (59 mi) up, and Inspect was a second step on the card. "Fly to" still shows the surroundings.
 - New button "Rover" on the cards of Apollo 15, 16 and 17 and Chang'e 3: beside the rover where it was parked. Inspect goes to the lander, and nothing led to those rovers before; they stand 22 to 139 m from it. The card says how far and which way.

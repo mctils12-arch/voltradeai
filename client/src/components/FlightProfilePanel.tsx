@@ -49,6 +49,10 @@ export interface FlightProfilePanelProps {
   onClockChange?: () => void;
   /** phone: expanding the chart should minimize the card bottom-sheet. */
   onPhoneExpand?: () => void;
+  /** the card is shrunk and the reader did not ask for the chart: it steps off the screen, back at the live end */
+  hidden?: boolean;
+  /** the reader pressed something here (play, the chart, its fold arrow) */
+  onUsed?: () => void;
   /** track source note for the title row (honesty label). */
   sourceNote?: string;
   /** true = replaying a CLOSED archived trip. History has no live edge, so
@@ -113,6 +117,8 @@ export default function FlightProfilePanel({
   clockRef,
   onClockChange,
   onPhoneExpand,
+  hidden = false,
+  onUsed,
   sourceNote,
   historical,
   tzMarks,
@@ -400,6 +406,7 @@ export default function FlightProfilePanel({
   }, [playing, span, t1]);
 
   const togglePlay = () => {
+    onUsed?.();
     const c = clockRef.current;
     if (playing) {
       c.playing = false;
@@ -446,6 +453,7 @@ export default function FlightProfilePanel({
     onClockChange?.();
   };
   const onScrubDown = (e: React.PointerEvent) => {
+    onUsed?.();
     scrubbing.current = true;
     (e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
     scrubTo(e);
@@ -464,10 +472,17 @@ export default function FlightProfilePanel({
     onClockChange?.();
   };
 
+  // off the screen it has no controls, so the plane may not be left standing in its own past
+  useEffect(() => {
+    if (hidden) { if (!historical && !clockRef.current.live) backToLive(); return; }
+    return () => { if (window.innerWidth < 768) setExpanded(true); }; // asked for again on a phone, it opens as the chart, not as a strip
+  }, [hidden]);
+
   if (samples.length < 2 || !paths) return null;
 
   return (
-    <div ref={rootRef} className={`vt-flight-profile${expanded ? "" : " vt-flight-profile-min"}`} data-vt-flight-profile>
+    <div ref={rootRef} className={`vt-flight-profile${expanded ? "" : " vt-flight-profile-min"}`} hidden={hidden}
+         data-vt-flight-profile={hidden ? undefined : ""}>
       <div className="vt-flight-profile-top">
         <button className="vt-flight-play" data-vt-flight-play onClick={togglePlay}
                 aria-label={playing ? "Pause replay" : "Replay track"} title="Play / pause — Space">
@@ -498,6 +513,7 @@ export default function FlightProfilePanel({
                 aria-label={expanded ? "Collapse altitude profile" : "Expand altitude profile"}
                 onClick={() => {
                   const v = !expanded;
+                  onUsed?.();
                   setExpanded(v);
                   savePanelPrefs("flight-profile", { min: !v });
                   if (v && window.innerWidth < 768) onPhoneExpand?.();

@@ -276,7 +276,7 @@ test("RATCHET: the side card ends above the altitude/time panel, from a ResizeOb
   const z = page.indexOf("}, [profileShown, tripReplay, detailMin, cardFull, cardScale, detail?.title, detail?.kind]);", a);
   assert.ok(a > 0 && z > a, "the fitting effect is in datamap.tsx");
   const fx = page.slice(a, z);
-  assert.match(fx, /const profileShown = detail\?\.kind === "aircraft" && !!flightProfile && !spaceActive;/);
+  assert.match(fx, /const profileShown = detail\?\.kind === "aircraft" && !!flightProfile && !spaceActive && \(!detailMin \|\| profileKept\);/); // 2026-12-29: away with a shrunk card, unless it is in use
   assert.match(fx, /cardRoomAbove\(\{ cardTop: card\.offsetTop, panelTop: panel\.offsetTop, scale: cardScale \}\)/);
   assert.match(fx, /card\.style\.setProperty\("--vt-card-room", `\$\{room\.maxHeight\}px`\)/);
   assert.match(fx, /const ro = new ResizeObserver\(fit\);\s*ro\.observe\(panel\);\s*ro\.observe\(page\);/);
