@@ -20,8 +20,9 @@ import { CITY_PREF_KEY, readCityPref } from "@/lib/city3d/worldGrid";
 import { columnFact, columnsOf, columnStatusNote } from "@/lib/tfrColumns/tfrColumnModel";
 import { ClassAirspaceLayer } from "@/lib/classAirspace/classAirspaceLayer";
 import { versioned } from "@/lib/fileVersions";
+import { LeanShapes, shapesSource } from "@/lib/leanShapes";
 import { DeviceStoreRow } from "@/components/DeviceStoreRow";
-import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, SHEET_COLOR, SHEET_KIND_ORDER, SHEET_LABEL, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, outlineFeatures, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
+import { AIRSPACE_CLASS_COLOR, AIRSPACE_CLASS_DASHED, AIRSPACE_CLASS_LABEL, AIRSPACE_CLASS_ORDER, CLASS_AIRSPACE_LINE_LAYERS, SHEET_COLOR, SHEET_KIND_ORDER, SHEET_LABEL, CLASS_AIRSPACE_SOURCE_ID, CLASS_AIRSPACE_URL, classAirspaceCard, classAirspaceStatusNote, columnsOf as airspaceColumnsOf, dropCorners, outlineShapes, outlineLayerDefs, removeClassAirspaceOutlines, type CaDoc } from "@/lib/classAirspace/classAirspaceModel";
 import { burstsOf, burstStatusNote, METEOR_HEIGHT_NOTE } from "@/lib/meteorBurst/meteorBurstModel";
 import { auroraCard, auroraCellsOf, shellStatusNote, AURORA_HEIGHT_NOTE } from "@/lib/auroraShell/auroraShellModel";
 import { GNSS_CLASS_COLOR } from "@/lib/replay/gnssReplay";
@@ -14173,15 +14174,14 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
         const d: CaDoc = await r.json();
         if (signal.aborted || stop) return;
         doc = d;
-        const fc = outlineFeatures(d);
-        const geo = fc as unknown as GeoJSON.FeatureCollection;
-        const src = map.getSource(CLASS_AIRSPACE_SOURCE_ID) as { setData?: (d: GeoJSON.FeatureCollection) => void } | undefined;
-        if (src?.setData) src.setData(geo);
-        else {
-          map.addSource(CLASS_AIRSPACE_SOURCE_ID, { type: "geojson", data: geo });
-          for (const def of outlineLayerDefs()) map.addLayer(def as unknown as Parameters<typeof map.addLayer>[0]);
-        }
-        columnLayer.setDoc(d); // stored; the frame loop raises the columns
+        const lib = glRef.current;
+        if (!lib) throw new Error("no map library");
+        const shelves = airspaceColumnsOf(d);
+        removeClassAirspaceOutlines(map);
+        map.addSource(CLASS_AIRSPACE_SOURCE_ID, shapesSource(lib, CLASS_AIRSPACE_SOURCE_ID, new LeanShapes(outlineShapes(d))));
+        for (const def of outlineLayerDefs()) map.addLayer(def as unknown as Parameters<typeof map.addLayer>[0]);
+        columnLayer.setDoc(d, shelves); // stored; the frame loop raises the columns
+        dropCorners(d); // the outlines and the columns have theirs (lib/leanShapes.ts)
         if (!detach.length) {
           // a shelf's top drawn at the tap point wins over a surface outline behind it: tilted, a raised
           // ceiling stands in front of the ground where some other shelf's outline (or this one's) runs
@@ -14191,7 +14191,7 @@ export default function DataMapPage({ planes }: { planes?: PlanesHost } = {}) {
             if (Number.isFinite(i)) openShelf(i);
           }));
         }
-        setStatus("class_airspace", "active", d.rows?.length, withDatasetAge(classAirspaceStatusNote(d, airspaceColumnsOf(d)), "class_airspace"));
+        setStatus("class_airspace", "active", d.rows?.length, withDatasetAge(classAirspaceStatusNote(d, shelves), "class_airspace"));
       },
       (failures) => setStatus("class_airspace", "error", undefined,
         failures === 0 ? "load failed — retrying automatically…" : "still retrying automatically…"),

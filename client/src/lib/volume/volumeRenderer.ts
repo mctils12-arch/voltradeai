@@ -13,12 +13,17 @@
 // Uint32 triangle indices. vtProject3D (glElev) places each vertex at its
 // height in the current projection phase, so the same buffer draws on the
 // globe and on the flat map; the camera transforms it every frame and it is
-// never rebuilt on a camera event (Law I).
+// never rebuilt on a camera event (Law I). Only the runs of it that are in
+// view are drawn (volumeParts.ts).
 //
 // Draw state (the flight curtains' rule, kept for every volume): blended,
 // both faces, no depth write and no depth test — the terrain-off depth buffer
 // fails every fragment at far camera distances — with the far side of the
 // globe culled in the vertex shader instead.
+//
+// The arrays go to the graphics chip once. A layer that can build them again
+// says how, and they are let go of after that; without it they stay, for a lost
+// graphics context.
 //
 // Law IV: dispose() frees every GL object and the CPU arrays; it is
 // idempotent and safe after the GL context is lost.
@@ -27,6 +32,7 @@ import type { CustomRenderMethodInput, Map as MapLibreMap } from "maplibre-gl";
 import { craftShaderKind } from "../models/programCache.ts";
 import { VT_PROJ_ELEV_GLSL, VT_PROJECT_3D_GLSL, FrameProjection, customLayerTransition, projectFrameToScreen } from "../glElev.ts";
 import { lonLatToMercator } from "../orbital/satBuffer.ts";
+import { drawnRuns, partsOf, type VolumeParts } from "./volumeParts.ts";
 import { cameraAltitudeKmFromMap, lodOpacity, type LodEnvelope, type MapLike } from "../lod.ts";
 
 type AnyGl = WebGLRenderingContext | WebGL2RenderingContext;
@@ -99,6 +105,10 @@ export class VolumeMesh {
   private readonly map: MapLibreMap;
   private verts: Float32Array | null = null;
   private indices: Uint32Array | null = null;
+  private again: (() => { verts: Float32Array; indices: Uint32Array }) | null = null;
+  private corners = 0;
+  private parts: VolumeParts | null = null;
+  private readonly runs: number[] = [];
   private dirty = false;
   private gl: AnyGl | null = null;
   private program: WebGLProgram | null = null;
@@ -115,17 +125,21 @@ export class VolumeMesh {
     this.map = map;
   }
 
-  /** Swap in new world-space geometry; uploaded on the next render. */
-  setGeometry(verts: Float32Array, indices: Uint32Array): void {
+  /** Swap in new world-space geometry; uploaded on the next render. With `again`, which builds the very same
+   *  arrays, they aren't kept after that. */
+  setGeometry(verts: Float32Array, indices: Uint32Array, again?: () => { verts: Float32Array; indices: Uint32Array }): void {
     if (this.disposed) return;
     if (verts.length % VOLUME_STRIDE !== 0) throw new Error(`${this.label}: vertex array is not a multiple of ${VOLUME_STRIDE} floats`);
     this.verts = verts;
     this.indices = indices;
+    this.again = again ?? null;
+    this.corners = indices.length;
+    this.parts = partsOf(verts, indices, VOLUME_STRIDE);
     this.dirty = true;
   }
 
   /** triangles currently held (0 = nothing to draw) */
-  triangleCount(): number { return this.indices ? Math.floor(this.indices.length / 3) : 0; }
+  triangleCount(): number { return Math.floor(this.corners / 3); }
 
   /** CSS px (map container) of a lon/lat at a height as the last frame drew
    *  it; null before the first frame, behind the camera or off screen. */
@@ -152,13 +166,13 @@ export class VolumeMesh {
   onRemove(gl: AnyGl): void { this.dropGl(gl); }
 
   render(glIn: AnyGl, args: CustomRenderMethodInput, alpha: number): void {
-    if (this.disposed || !this.verts || !this.indices || this.indices.length === 0 || this.renderErrors > VOLUME_MAX_RENDER_ERRORS) return;
+    if (this.disposed || this.corners === 0 || this.renderErrors > VOLUME_MAX_RENDER_ERRORS) return;
     const gl = glIn as WebGL2RenderingContext;
     try {
       const sd = craftShaderKind(gl, this.map, args.shaderData); // one program for globe and flat: a zoom across never waits for a new one
       if (!this.program || this.variant !== sd.variantName) {
         this.compile(gl, sd.vertexShaderPrelude, sd.define, sd.variantName);
-        this.dirty = true;
+        if (this.verts) this.dirty = true; // arrays that are gone are on the chip, and a program doesn't change them
       }
       if (!this.program) return;
       if (!this.vbo) { this.vbo = gl.createBuffer(); this.dirty = true; }
@@ -167,14 +181,19 @@ export class VolumeMesh {
       gl.bindBuffer(gl.ARRAY_BUFFER, this.vbo);
       gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, this.ibo);
       if (this.dirty) {
-        gl.bufferData(gl.ARRAY_BUFFER, this.verts, gl.STATIC_DRAW);
-        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, this.indices, gl.STATIC_DRAW);
+        const g = this.verts && this.indices ? { verts: this.verts, indices: this.indices } : this.again?.();
+        if (!g) return;
+        gl.bufferData(gl.ARRAY_BUFFER, g.verts, gl.STATIC_DRAW);
+        gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, g.indices, gl.STATIC_DRAW);
         this.dirty = false;
+        if (this.again) this.verts = this.indices = null;
       }
       const pd = args.defaultProjectionData;
       const t = customLayerTransition(this.map, pd);
       this.frameProj.capture(pd, t);
-      if (alpha < VOLUME_MIN_DRAW_ALPHA) return; // faded out: projection kept, nothing drawn
+      if (alpha < VOLUME_MIN_DRAW_ALPHA || !this.parts) return; // faded out: projection kept, nothing drawn
+      const pieces = drawnRuns(this.parts, this.frameProj.main, this.frameProj.fallback, t, this.runs, pd.clippingPlane); // what is in view, in the same order
+      if (pieces === 0) return;
       if (this.u.matrix) gl.uniformMatrix4fv(this.u.matrix, false, pd.mainMatrix);
       if (this.u.tile) gl.uniform4f(this.u.tile, pd.tileMercatorCoords[0], pd.tileMercatorCoords[1], pd.tileMercatorCoords[2], pd.tileMercatorCoords[3]);
       if (this.u.clip) gl.uniform4f(this.u.clip, pd.clippingPlane[0], pd.clippingPlane[1], pd.clippingPlane[2], pd.clippingPlane[3]);
@@ -191,7 +210,7 @@ export class VolumeMesh {
       gl.disable(gl.DEPTH_TEST);
       gl.depthMask(false);
       gl.disable(gl.CULL_FACE);
-      gl.drawElements(gl.TRIANGLES, this.indices.length, gl.UNSIGNED_INT, 0);
+      for (let i = 0; i < pieces; i++) gl.drawElements(gl.TRIANGLES, this.runs[i * 2 + 1], gl.UNSIGNED_INT, this.runs[i * 2] * 4);
       gl.disableVertexAttribArray(this.loc.pos);
       gl.disableVertexAttribArray(this.loc.color);
     } catch (e) {
@@ -263,6 +282,7 @@ export class VolumeMesh {
     this.disposed = true;
     this.dropGl(this.gl);
     this.gl = null;
-    this.verts = this.indices = null;
+    this.verts = this.indices = this.parts = this.again = null;
+    this.corners = 0;
   }
 }
