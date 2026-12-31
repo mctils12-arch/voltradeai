@@ -129338,6 +129338,18 @@ ROLLBACK: revert.
 
 **Rollback:** clear the watch paths on the Railway service. No code to revert.
 
+## 2026-12-29 (after the first full night) [REPAIR] — When the free storage is full, the newest recorded day still gets its place (server/skyNightJob.ts) (v1.0.2003)
+
+**Measured on the first full night (01:14 to 01:35 ET).** Six days stored, 91 to 138 MB each (121 on average), 145 to 229 s each, 737 MB of memory at most. Beside them the bucket holds 144,983 files with 5.07 GB. So about 23 days fit under the step's own stop at 9.5 GB, not 30.
+
+**The problem that would come in about three nights.** With the bucket full, the step added nothing until its oldest day turned 30: the newest days, the ones asked for most, would be missing.
+
+**Built.** A new day that finds no room takes the place of the oldest day files, as many as it needs, deleted only once the new day is made. A day older than all that is held never pushes another out, and comes in only with room to spare, so a day is not made one night to go the next. The bucket still never passes 9.5 GB. "The newest N days are stored and fill the room" is a good night; no room for even one day is still a fault.
+
+**Tested.** Sixty nights at the limit with the rest of the bucket growing by 14 MB a day: yesterday is always in, no gaps, never past the stop, at most 66 days made. A day that is not published yet, or fails, pushes nothing out.
+
+**Rollback:** revert.
+
 STARVED: no.
 
 ## 2026-12-29 (owner-asked, 03:52Z: "Can it not record in the background some how even with updates so we can keep improving"; 05:17Z: "Start the free fixes") [REPAIR] — The weekend tests and night jobs start again two to four minutes after a release, not ten to thirty (server/firstTick.ts new; fifteen job modules; server/exitRecorder.ts)
